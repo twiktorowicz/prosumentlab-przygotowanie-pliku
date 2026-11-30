@@ -365,11 +365,12 @@ Sprawdza też, że strona nie wysyła żadnego zapytania poza własne pliki i `P
 `/zgloszenie/`, nie pisze błędów w konsoli i niczego nie zostawia w przeglądarce. Nie należy do
 `node --test`, bo wymaga zainstalowanej przeglądarki.
 
-Prawie cały czas próby to stałe przerwy na zdarzenia strony, więc pełna próba trwa lokalnie ponad
-11 minut. Dlatego w CI biegną dwa zadania `proba-przegladarki`, po jednym na część (`--czesc
-kreator` i `--czesc ogolna`). Każde ma własne końcowe sprawdzenie sieci, konsoli i pamięci
-przeglądarki i używa Chrome z obrazu runnera, bez `--no-sandbox`. Na końcu skrypt wypisuje liczbę
-sprawdzeń i czas próby.
+Próba czeka na stan strony, a nie na stałe przerwy, więc pełna próba trwa lokalnie około minuty.
+Ponad połowę tego czasu próba zostawia celowo: odliczanie przy braku odpowiedzi na dwóch szerokościach,
+odpowiedzi „brak-odpowiedzi” z limitem skróconym do 2 s i przygotowanie plików na starcie. W CI nadal biegną dwa zadania `proba-przegladarki`, po jednym na część (`--czesc kreator`
+i `--czesc ogolna`). Każde ma własne końcowe sprawdzenie sieci, konsoli i pamięci przeglądarki
+i używa Chrome z obrazu runnera, bez `--no-sandbox`. Na końcu skrypt wypisuje liczbę sprawdzeń
+i czas próby.
 
 ```sh
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \

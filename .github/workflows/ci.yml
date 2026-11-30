@@ -23,8 +23,8 @@ jobs:
       - name: Sumy kontrolne app/
         run: node narzedzia/sumy.mjs --sprawdz
 
-  # Próba trwa ponad 11 minut (prawie cały czas to stałe przerwy na zdarzenia strony), więc biegnie jako
-  # dwa zadania: każda część ma własne końcowe sprawdzenie sieci, konsoli i pamięci przeglądarki.
+  # Próba czeka na stan strony i trwa około minuty. Biegnie jako dwa zadania, po jednym na część, każde z własnym
+  # końcowym sprawdzeniem sieci, konsoli i pamięci przeglądarki; czy zostawić podział, rozstrzyga przebieg w CI.
   proba-przegladarki:
     name: proba-przegladarki (${{ matrix.czesc }})
     runs-on: ubuntu-24.04

@@ -1183,9 +1183,9 @@ test("dane wpisu: bajty za końcem strumienia deflate oblewają test, dla metody
   assert.deepEqual(trafienia(zbudujZip(CZESCI.map((c) => ({ ...c, metoda: 0 })))), []);
 });
 
-// Próba w przeglądarce trwa ponad 11 minut, bo prawie cały czas to stałe przerwy na zdarzenia strony, więc
-// w CI biegnie jako dwa zadania (macierz): każda część próby osobno, z własnym końcowym sprawdzeniem sieci
-// i konsoli. Obie części muszą być w macierzy i znać je musi skrypt próby.
+// Próba w przeglądarce czeka na stan strony i trwa około minuty. W CI biegnie jako dwa zadania (macierz):
+// każda część próby osobno, z własnym końcowym sprawdzeniem sieci i konsoli; czy zostawić podział, rozstrzyga
+// przebieg w CI. Obie części muszą być w macierzy i znać je musi skrypt próby.
 test("CI: próba w przeglądarce w dwóch częściach (macierz), każda część znana skryptowi próby", () => {
   const ci = readFileSync(join(KORZEN, ".github", "workflows", "ci.yml"), "utf8");
   const proba = readFileSync(join(KORZEN, "narzedzia", "proba-przegladarki.mjs"), "utf8");

@@ -62,12 +62,19 @@
 // Na końcu: karta ze stroną nie wysyła żadnego zapytania poza 127.0.0.1 i poza własne pliki oraz
 // POST pod /zgloszenie/, nie pisze w konsoli błędów i nie zostawia niczego w przeglądarce.
 //
-// Czas i podział na dwa zadania CI: prawie cały czas próby to stałe przerwy na zdarzenia strony (czekaj), więc
-// próba nie jest szybsza bez ich skracania. Opcja --czesc dzieli ją na dwie części, każdą z końcowym sprawdzeniem
+// Czas i podział na dwa zadania CI: próba czeka na stan strony (czekajNaStan, spokoj, zdarzenia przeglądarki), nie na
+// stałe przerwy, więc pełna próba trwa lokalnie około minuty (części „kreator” około 45 s i „ogolna” około 20 s, każda
+// uruchomiona osobno). Ponad połowę tego czasu próba zostawia celowo: odliczanie przy braku odpowiedzi na dwóch szerokościach,
+// odpowiedzi „brak-odpowiedzi” z limitem skróconym do 2 s i przygotowanie plików wejściowych na starcie. To stałe czasy
+// wybrane przez próbę, nie przez stronę: limit 2 s (podmiana `setTimeout`), limit 10 s w próbie odliczania
+// (window.__probaLimitWysylki) i czas przygotowania plików (generator) ustawia próba; strona narzuca tylko 5 s do
+// pierwszej linii odliczania.
+// Opcja --czesc dzieli próbę na dwie części, każdą z końcowym sprawdzeniem
 // sieci, konsoli i pamięci przeglądarki: „kreator” (strona, kreator, wysyłka, zapis, formularz, listy plików,
 // zmiany z kolejnych wydań, czas przeliczenia) i „ogolna” (tryb ogólny, wiadomość bez pliku, nowe pola i grupy
 // taryfowe, serie dodatkowe, wyścig liczenia opisu układu, bomba ZIP). Bez opcji biegnie wszystko, jedna po drugiej.
-// Na końcu skrypt wypisuje liczbę sprawdzeń i czas próby.
+// Na końcu skrypt wypisuje liczbę sprawdzeń, czas próby i liczbę przekroczonych limitów czekania (dopisek, nie
+// sprawdzenie; na zdrowej maszynie 0).
 //
 // Wszystko, co skrypt tworzy, leży w jednym katalogu tymczasowym (pliki wejściowe, profil
 // przeglądarki, pobrany ZIP, zrzuty). Katalog jest usuwany, a przeglądarka i serwer zamykane
@@ -115,6 +122,9 @@ if (!CHROME) {
 
 const CZAS_STARTU_MS = 20000;
 const CZAS_POLECENIA_MS = 30000;
+// Zegar przeliczenia po zdarzeniu `input` w stronie i jego czas w próbie (podmiana `setTimeout` niżej).
+const ZEGAR_PRZELICZENIA_STRONY_MS = 250;
+const ZEGAR_PRZELICZENIA_W_PROBIE_MS = 20;
 
 // Stan do sprzątania. Każdy element może nie istnieć, jeśli próba przerwała się wcześniej.
 let PRACA = null;
@@ -170,6 +180,10 @@ for (const sygnal of ["SIGINT", "SIGTERM"]) {
 
 const wyniki = [];
 const sprawdz = (opis, warunek, szczegoly = "") => wyniki.push(`${warunek ? "OK  " : "BŁĄD"} ${opis}${szczegoly ? ` (${szczegoly})` : ""}`);
+// Czekania na stan strony, które skończyły się limitem zamiast spełnionym warunkiem: spokój strony po
+// działaniu, załadowanie strony po przejściu i koniec zapisu pliku. Limity są długie, więc na zdrowej
+// maszynie licznik zostaje na zerze; wynik trafia do podsumowania jako dopisek, nie jako sprawdzenie.
+const przekroczenia = { "spokój strony": 0, "załadowanie strony": 0, "zapis pliku": 0 };
 
 // Struktura strony w DOM: kolejność i atrybuty elementów, od których zależy to, co widzi klient
 // i co czyta czytnik ekranu (kolejność pól i zdań, podpisy, opisy, numery przy polach, rozwijane
@@ -497,13 +511,31 @@ async function proba() {
   const strona = (m, p) => cdp(m, p, sessionId);
   for (const d of ["Page", "Runtime", "Log", "Network", "DOM"]) await strona(`${d}.enable`);
   await cdp("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: join(PRACA, "pobrane"), eventsEnabled: true });
-  // Limit czasu wysyłki (60 s) skrócony w próbie do 2 s, żeby odpowiedź „brak-odpowiedzi” nie
-  // trzymała próby minuty. Próba odliczania ustawia na chwilę window.__probaLimitWysylki (dłużej
-  // niż 5 s, po których pojawia się linia z odliczaniem). Podmiana dotyczy tylko tej jednej
-  // wartości i działa przed skryptami strony; kod strony zostaje bez zmian, więc odliczanie liczy
-  // sekundy do końca prawdziwego limitu.
-  await strona("Page.addScriptToEvaluateOnNewDocument", { source: `(() => { const st = window.setTimeout;
-    window.setTimeout = function (f, ms, ...a) { return st.call(window, f, ms === ${CZAS_WYSYLKI_MS} ? (window.__probaLimitWysylki ?? 2000) : ms, ...a); }; })()` });
+  // Podmiana `setTimeout` działa przed skryptami strony; kod strony zostaje bez zmian. Zamienia dwie
+  // wartości: 60 000 ms (limit czasu wysyłki) na 2 s, żeby odpowiedź „brak-odpowiedzi” nie trzymała
+  // próby minuty, a 250 ms (zegar przeliczenia po `input`, niżej) na 20 ms. Próba odliczania ustawia
+  // na chwilę window.__probaLimitWysylki (dłużej niż 5 s, po których pojawia się linia z odliczaniem),
+  // więc odliczanie liczy sekundy do końca prawdziwego limitu. Ta sama wartość 60 000 ms jest też
+  // w stronie przy zwolnieniu adresu pobranego pliku (`URL.revokeObjectURL`), więc i to zwolnienie
+  // przychodzi po 2 s (albo 10 s) zamiast po minucie; wyniki się nie zmieniają, bo pobieranie zaczyna
+  // się wcześniej.
+  // Ta sama podmiana liczy oczekujące zegary strony krótsze niż 1 s (u nas to przeliczenie po
+  // zdarzeniu `input`): `spokoj` czeka, aż ich nie będzie, zamiast stałej przerwy. Zegary o innych
+  // czasach (limit wysyłki i zwolnienie adresu pliku po podmianie, 2 s albo 10 s) się nie liczą.
+  // Zegar przeliczenia po `input` (250 ms w stronie) działa w próbie 20 ms: po każdym wpisanym polu
+  // próba i tak czeka na przeliczenie, więc przy 250 ms ponad 60 takich czekań to około 15 s samego
+  // czekania. Sprawdzenia nie zależą od długości zegara, tylko od tego, że przeliczenie następuje
+  // po zdarzeniu, a nie w jego trakcie (sprawdzenie zmiany pola tuż przed zapisem działa w jednym
+  // zadaniu karty, więc też). Żeby próba używała prawdziwych 250 ms, ustaw `ZEGAR_PRZELICZENIA_W_PROBIE_MS` na 250.
+  await strona("Page.addScriptToEvaluateOnNewDocument", { source: `(() => { const st = window.setTimeout, ct = window.clearTimeout; const czeka = new Set();
+    window.__probaSetTimeout = st; window.__probaZegary = czeka;
+    window.setTimeout = function (f, ms, ...a) {
+      const m = ms === ${CZAS_WYSYLKI_MS} ? (window.__probaLimitWysylki ?? 2000) : ms === ${ZEGAR_PRZELICZENIA_STRONY_MS} ? ${ZEGAR_PRZELICZENIA_W_PROBIE_MS} : ms;
+      if (typeof f !== "function" || !(m < 1000)) return st.call(window, f, m, ...a);
+      const id = st.call(window, (...b) => { czeka.delete(id); return f(...b); }, m, ...a);
+      czeka.add(id);
+      return id; };
+    window.clearTimeout = function (id) { czeka.delete(id); return ct.call(window, id); }; })()` });
 
   const czekaj = (ms) => new Promise((ok) => setTimeout(ok, ms));
   async function js(wyrazenie) {
@@ -511,9 +543,31 @@ async function proba() {
     if (w.exceptionDetails) throw new Error(`JS: ${w.exceptionDetails.exception?.description ?? w.exceptionDetails.text}`);
     return w.result.value;
   }
+  // Spokój strony po działaniu: kolejne zadanie karty (zdarzenia `toggle` i `focus` oraz mikrozadania
+  // z kliknięcia są już obsłużone; z `ramka` także następna klatka, dla zdarzenia `resize`), potem brak
+  // oczekujących zegarów strony (przeliczenie po `input`) i, na krokach 5 i 6, rozstrzygnięty ZIP:
+  // strona buduje go asynchronicznie po każdej zmianie, a rozstrzygnięty znaczy, że stoi powód blokady
+  // (także zip_blad) albo przycisk zapisu jest aktywny (ZIP gotowy). Limit to 10 s; gdy go przekroczy,
+  // zwiększa licznik `przekroczenia` (wynik w podsumowaniu próby). Własny zegar używa niepodmienionego
+  // `setTimeout`, więc się nie liczy.
+  const spokoj = async (ramka = false) => {
+    const nastapil = await czekajNaSpokoj(ramka);
+    if (!nastapil) przekroczenia["spokój strony"]++;
+    return nastapil;
+  };
+  const czekajNaSpokoj = (ramka) => js(`(async () => { const st = window.__probaSetTimeout ?? setTimeout; const koniec = performance.now() + 10000;
+    const tura = () => new Promise((ok) => { let gotowe = false; const dalej = () => { if (!gotowe) { gotowe = true; st(ok, 0); } };
+      if (${ramka}) { requestAnimationFrame(dalej); st(dalej, 100); } else dalej(); });
+    const zipRozstrzygniety = () => Number(document.querySelector('section.krok:not([hidden])')?.dataset.krok ?? 0) < 5 ||
+      document.querySelector('#zapis-powod').textContent !== '' || !document.querySelector('#zapisz').disabled;
+    const cisza = () => !(window.__probaZegary?.size > 0) && zipRozstrzygniety();
+    await tura();
+    while (!cisza() && performance.now() < koniec) await new Promise((ok) => st(ok, 5));
+    await tura();
+    return cisza(); })()`);
   async function szerokosc(px) {
     await strona("Emulation.setDeviceMetricsOverride", { width: px, height: 900, deviceScaleFactor: 1, mobile: px < 600 });
-    await czekaj(300);
+    await spokoj(true);
   }
   let biezacaSzerokosc = 1280;
   async function zrzut(nazwa) {
@@ -521,11 +575,15 @@ async function proba() {
     const { data } = await strona("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: biezacaSzerokosc, height: Math.ceil(cssContentSize.height), scale: 1 } });
     writeFileSync(join(PRACA, "zrzuty", `${nazwa}.png`), Buffer.from(data, "base64"));
   }
-  async function ustawPliki(sciezki, ms = 1500) {
+  // Ustawia pliki w polu wyboru i czeka na skutek: zdarzenie `change` pola (przeglądarka wysyła je
+  // po ustawieniu plików, a strona od razu zdejmuje pole z użytku na czas odczytu), potem koniec
+  // odczytu (pole znów aktywne). Z `czekac` = false tylko ustawia pliki (próba sama obserwuje odczyt w toku).
+  async function ustawPliki(sciezki, czekac = true) {
     const { root } = await strona("DOM.getDocument");
     const { nodeId } = await strona("DOM.querySelector", { nodeId: root.nodeId, selector: "#wybor-plikow" });
+    if (czekac) await js("(() => { window.__probaZmianaPliku = false; document.querySelector('#wybor-plikow').addEventListener('change', () => { window.__probaZmianaPliku = true; }, { once: true }); })()");
     await strona("DOM.setFileInputFiles", { nodeId, files: sciezki });
-    await czekaj(ms);
+    if (czekac) await czekajNaStan("window.__probaZmianaPliku && !document.querySelector('#wybor-plikow').disabled", 40000);
   }
   // Przejście na adres. Gdy strona pyta przed opuszczeniem (beforeunload, przeglądarka pokazuje
   // pytanie tylko po działaniu użytkownika na stronie), przejście czeka na odpowiedź: próba
@@ -537,39 +595,52 @@ async function proba() {
       skonczone = true;
     });
     let okno = null;
-    for (let i = 0; i < 50 && !skonczone && !okno; i++) {
+    for (let i = 0; i < 1000 && !skonczone && !okno; i++) {
       okno = zdarzenia.slice(od).find((z) => z.method === "Page.javascriptDialogOpening")?.params.type ?? null;
-      if (!okno) await czekaj(100);
+      if (!okno) await czekaj(5);
     }
     if (okno) await strona("Page.handleJavaScriptDialog", { accept: true });
     await przejscie;
-    await czekaj(1500);
+    // Strona buduje się synchronicznie w skrypcie modułu, który kończy się przed zdarzeniem `load`.
+    // (Bez `spokoj`: z wyłączonym skryptem strony zegary w karcie nie działają.)
+    if (!await czekajNa(async () => zdarzenia.slice(od).some((z) => z.method === "Page.loadEventFired"), 15000)) przekroczenia["załadowanie strony"]++;
     return okno;
   }
   // Strona przelicza zgłoszenie po zdarzeniu `input` z opóźnieniem 250 ms (zegar karty), a po zdarzeniu
   // `change` od razu. Odczyt stanu zaraz po `input` zobaczyłby stan sprzed przeliczenia, a stałe
-  // czekanie w Node nie wystarcza na wolnej maszynie. Dlatego po `input` czeka sam zegar karty:
-  // zegar na 300 ms ustawiony po zdarzeniu odpala się po zegarze przeliczenia (zegary odpalają w
-  // kolejności terminów, niezależnie od obciążenia procesora). Pole adresu e-mail nie wchodzi do
-  // przeliczenia, więc po nim nie czeka.
-  const POCZEKAJ_NA_PRZELICZENIE = "await new Promise((ok) => setTimeout(ok, 300));";
-  const poPrzeliczeniu = () => js(`(async () => { ${POCZEKAJ_NA_PRZELICZENIE} })()`);
+  // czekanie w Node nie wystarcza na wolnej maszynie. Dlatego po `input` czeka sama karta, aż zegar
+  // przeliczenia odpali: podmieniony `setTimeout` (nagłówek próby) liczy zegary strony krótsze niż 1 s,
+  // więc czekanie kończy się zaraz po przeliczeniu, bez zgadywania czasu i niezależnie od obciążenia
+  // procesora. Pole adresu e-mail nie wchodzi do przeliczenia, więc po nim nie czeka.
+  const POCZEKAJ_NA_PRZELICZENIE = `await new Promise((ok) => { const st = window.__probaSetTimeout ?? setTimeout; const koniec = performance.now() + 10000;
+    const pytaj = () => (window.__probaZegary?.size > 0 && performance.now() < koniec ? st(pytaj, 5) : ok()); pytaj(); });`;
+  // Sprawdzenia „nic się nie stało” (brak żądania, brak nowego pliku): po zegarze strony jeszcze 50 ms
+  // zegara karty, bo strona rozstrzyga w zdarzeniu kliknięcia, a ewentualne żądanie zaczyna się
+  // w tym samym zadaniu albo po kompresji maleńkiego ZIP-a wiadomości; stan do sprawdzenia nie istnieje.
+  const poPrzeliczeniu = () => js(`(async () => { ${POCZEKAJ_NA_PRZELICZENIE}
+    await new Promise((ok) => (window.__probaSetTimeout ?? setTimeout)(ok, 50)); })()`);
   const wpisz = (wybor, wartosc, zdarzenie = "change") =>
     js(`(async () => { const e = document.querySelector(${JSON.stringify(wybor)}); e.value = ${JSON.stringify(wartosc)}; e.dispatchEvent(new Event(${JSON.stringify(zdarzenie)}, { bubbles: true }));
       ${zdarzenie === "input" && !/adres/.test(wybor) ? POCZEKAJ_NA_PRZELICZENIE : ""} })()`);
   // Czekanie na stan strony zamiast stałego czasu: warunek (wyrażenie JavaScript wykonywane w karcie)
-  // jest sprawdzany co 50 ms, aż się spełni albo minie limit; zwraca, czy się spełnił. Wyjątek w
+  // jest sprawdzany co 5 ms, aż się spełni albo minie limit; zwraca, czy się spełnił. Wyjątek w
   // warunku (na przykład brak elementu) liczy się jak niespełniony warunek; sprawdzenie po
   // czekaniu samo czyta stan i oblewa tak jak przy stałym czasie.
   const czekajNaStan = (warunek, ms = 5000) =>
     js(`new Promise((ok) => { const koniec = performance.now() + ${ms};
       const krok = () => { let spelniony = false; try { spelniony = Boolean(${warunek}); } catch { spelniony = false; }
-        if (spelniony || performance.now() >= koniec) ok(spelniony); else setTimeout(krok, 50); };
+        if (spelniony || performance.now() >= koniec) ok(spelniony); else (window.__probaSetTimeout ?? setTimeout)(krok, 5); };
       krok(); })`);
+  // Po działaniu, które zmienia listę plików (usunięcie pliku, przycisk grupy): strona zdejmuje pole
+  // wyboru z użytku na czas odczytu, więc koniec odczytu to znów aktywne pole.
+  const poOdczycie = async () => {
+    await czekajNaStan("!document.querySelector('#wybor-plikow').disabled", 40000);
+    await spokoj();
+  };
   const tekstEl = (wybor) => js(`document.querySelector(${JSON.stringify(wybor)})?.textContent ?? ""`);
   const klik = async (wybor) => {
     await js(`document.querySelector(${JSON.stringify(wybor)}).click()`);
-    await czekaj(300);
+    await spokoj();
   };
   const widoczny = (wybor) => js(`(() => { const e = document.querySelector(${JSON.stringify(wybor)}); return Boolean(e) && !e.hidden && e.getClientRects().length > 0; })()`);
   const bezPrzewijaniaWPoziomie = async (px) => (await js("document.documentElement.scrollWidth")) <= px;
@@ -581,11 +652,11 @@ async function proba() {
   const krok = () => js("Number(document.querySelector('section.krok:not([hidden])')?.dataset.krok ?? 0)");
   const dalej = async () => {
     await js("document.querySelector('#kreator-dalej').click()");
-    await czekaj(400);
+    await spokoj();
   };
   const wstecz = async () => {
     await js("document.querySelector('#kreator-wstecz').click()");
-    await czekaj(400);
+    await spokoj();
   };
   // Przejście do kroku `n` przyciskami kreatora; false, gdy „Dalej” zatrzymało.
   async function naKrok(n) {
@@ -671,9 +742,13 @@ async function proba() {
   const zapisy = () => zdarzenia.filter((z) => z.method === "Browser.downloadWillBegin").length;
   const czekajNaZapis = async (przed, numer) => {
     const jest = () => readdirSync(join(PRACA, "pobrane")).includes(`prosumentlab_${numer}.zip`);
-    for (let i = 0; i < 40 && !(zapisy() > przed && jest()); i++) await czekaj(250);
-    // Plik pojawia się w katalogu, zanim przeglądarka skończy go pisać.
-    await czekaj(300);
+    // Plik pojawia się w katalogu, zanim przeglądarka skończy go pisać: koniec zapisu to zdarzenie
+    // `Browser.downloadProgress` każdego nowego pobrania ze stanem `completed`.
+    const skonczone = () => {
+      const nowe = zdarzenia.filter((z) => z.method === "Browser.downloadWillBegin").slice(przed);
+      return nowe.every((n) => zdarzenia.some((z) => z.method === "Browser.downloadProgress" && z.params.guid === n.params.guid && z.params.state === "completed"));
+    };
+    if (!await czekajNa(async () => zapisy() > przed && jest() && skonczone(), 10000)) przekroczenia["zapis pliku"]++;
     return zapisy() - przed;
   };
   const numerStrony = async () => (await tekstEl("#numer")).match(/[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}/)?.[0] ?? "";
@@ -690,16 +765,18 @@ async function proba() {
   // z numerem licznika i kolumną opisów tekstem).
   const plakietkiStrony = () => js("[...document.querySelectorAll('.plakietka')].map(e => e.textContent)");
   const czekajNa = async (warunek, ms = 10000) => {
-    for (let i = 0; i < ms / 100; i++) {
+    const koniec = Date.now() + ms;
+    for (;;) {
       if (await warunek()) return true;
-      await czekaj(100);
+      if (Date.now() >= koniec) return false;
+      await czekaj(5);
     }
-    return false;
   };
   // Dodaje pliki i czeka, aż lista ma co najmniej `ile` pozycji, a odczyt się skończy.
-  const dodaj = async (sciezki, ile, ms = 40000) => {
-    await ustawPliki(sciezki, 0);
-    return czekajNa(async () => (await js("document.querySelectorAll('#lista-plikow > li').length")) >= ile && !(await js("document.querySelector('#wybor-plikow').disabled")), ms);
+  // (Koniec odczytu, czyli aktywne pole wyboru, czeka już `ustawPliki`.)
+  const dodaj = async (sciezki, ile) => {
+    await ustawPliki(sciezki);
+    return czekajNa(async () => (await js("document.querySelectorAll('#lista-plikow > li').length")) >= ile, 40000);
   };
   // Karta i lista kolumn pliku z listy (według pozycji).
   const karta = (i = 0) => js(`(() => { const li = document.querySelectorAll('#lista-plikow > li')[${i}]; if (!li) return null;
@@ -722,15 +799,15 @@ async function proba() {
   const kolumnaDom = (nazwa) => `[...document.querySelectorAll('.kolumna')].find((k) => k.querySelector('.kol-nazwa-tekst').textContent === ${JSON.stringify(nazwa)})`;
   const kliknijKolumne = async (nazwa) => {
     await js(`${kolumnaDom(nazwa)}.querySelector('input[type=checkbox]').click()`);
-    await czekaj(400);
+    await spokoj();
   };
   const ustawListe = async (selektor, wartosc) => {
     await wpisz(selektor, wartosc, "change");
-    await czekaj(400);
+    await spokoj();
   };
   const zmienRoleKolumny = async (nazwa, wartosc) => {
     await js(`(() => { const s = ${kolumnaDom(nazwa)}.querySelector('select'); s.value = ${JSON.stringify(wartosc)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await czekaj(400);
+    await spokoj();
   };
   const fokusId = () => js("document.activeElement?.id ?? ''");
   const zakresTekst = () => tekstEl("#zakres");
@@ -814,7 +891,6 @@ async function proba() {
     st = await stanKreatora();
     sprawdz(w("krok 5: bez potwierdzenia i z uwagami w limicie „Dalej” prowadzi do kroku 6"), st.krok === 6, JSON.stringify(st));
     await naKrok(5);
-    await czekaj(600);
     const lista = await listaPodgladu();
     sprawdz(w("podgląd w kroku 5: pliki pomiarów i komentarz.txt jako ostatni, uwagi widać w treści"),
       lista[0] === "zgloszenie.json" && lista.at(-1) === "komentarz.txt" && lista.includes("pomiary_1.csv") && (await zPodgladu("komentarz.txt")) === "Uwagi do pliku.\n\nDruga linia.\n", lista.join(", "));
@@ -942,7 +1018,7 @@ async function proba() {
       wejscie.files = lista.files;
       wejscie.dispatchEvent(new Event('change', { bubbles: true }));
       const w = stan();
-      await new Promise((ok) => setTimeout(ok, 1500));
+      await new Promise((ok) => { const koniec = performance.now() + 40000; const pytaj = () => { if (!document.querySelector('#wybor-plikow').disabled || performance.now() > koniec) ok(); else (window.__probaSetTimeout ?? setTimeout)(pytaj, 20); }; pytaj(); });
       return { przed, w, po: stan() };
     })()`);
     sprawdz(w("odczyt w toku: pola kolumn, ról, jednostki i operatora nieaktywne; po odczycie stan sprzed odczytu"),
@@ -1019,7 +1095,6 @@ async function proba() {
     sprawdz(w("nieznany, krok 5: „Dalej” bez potwierdzenia: krok 5 zostaje, ogolny_potwierdzenie_brak, fokus na polu potwierdzenia"),
       st.krok === 5 && st.komunikat === TEKST.ogolny_potwierdzenie_brak && st.fokus === "p-potwierdzenie", JSON.stringify(st));
     await klik("#p-potwierdzenie");
-    await czekaj(500);
     const nieznanyJson = JSON.parse(await zPodgladu("zgloszenie.json"));
     const kolumnyJson = nieznanyJson.pliki[0].kolumny;
     sprawdz(w("zgloszenie.json (nieznany): operator z listy, jednostka Wh ze źródłem klient, rola nie_wiem ze źródłem klient, rola z narzędzia"),
@@ -1071,16 +1146,19 @@ async function proba() {
       await dotyk("touchStart", przed.x);
       for (let i = 1; i <= 12; i++) {
         await dotyk("touchMove", przed.x - i * 20);
+        // Stała przerwa: tempo ruchu palca (20 ms między punktami gestu), nie czekanie na skutek.
         await czekaj(20);
       }
       await dotyk("touchEnd", przed.x - 240);
       await czekajNaStan("document.querySelector('.plik-ogolny .tabela-przewijana').scrollLeft > 0", 3000);
+      // Stała przerwa: animacja przewijania po geście dotykowym nie ma stanu, na który dałoby się czekać
+      // (położenie zmienia się do ustania ruchu), a sprawdzenie niżej czyta położenie końcowe.
       await czekaj(300);
       const po = await js("(() => { const t = document.querySelector('.plik-ogolny .tabela-przewijana'); return { przesuniecie: t.scrollLeft, stronaX: window.scrollX, szerokosc: document.documentElement.scrollWidth, zdarzenia: window.__probaDotyk }; })()");
       sprawdz(w("nieznany z godzinami: przesunięcie palcem przewija tabelę w poziomie we własnej ramce, strona nie przewija się w bok"), przed.przesuniecie === 0 && po.przesuniecie > 0 && po.stronaX === 0 && po.szerokosc <= px, JSON.stringify({ przed, po }));
     }
     await js("document.querySelector('.kolumna button').click()");
-    await czekaj(400);
+    await spokoj();
     k = await karta();
     sprawdz(w("nieznany z godzinami: „Pokaż każdą kolumnę osobno”: 25 pozycji, bez grupy, fokus na kolumnie H01"), k.kolumny.length === 25 && k.kolumny.every((c) => !c.grupa) && k.kolumny[1].nazwa === "H01" && (await fokusId()).startsWith("kol-"), JSON.stringify(nazwyKolumn(k).slice(0, 4)));
     await kliknijKolumne("H05");
@@ -1386,7 +1464,7 @@ async function proba() {
     v = await widokWiadomosci();
     const przedNiedostepna = zgloszeniaWszedzie();
     await js("document.querySelector('#w-wyslij').click()");
-    await czekaj(400);
+    await spokoj();
     sprawdz(w("pod inną nazwą serwera: komentarz_niedostepny zamiast pól, bez wstępu i przycisku wysyłki, przycisk „Wróć” zostaje, kliknięcie ukrytego przycisku nie wysyła"),
       v.niedostepna === TEKSTY.komentarz_niedostepny && !v.pola && !v.wstep && !v.wyslij && v.wroc && zgloszeniaWszedzie() === przedNiedostepna, JSON.stringify(v));
     await otworz();
@@ -1410,7 +1488,7 @@ async function proba() {
     const polaCen = () => js("[...document.querySelectorAll('#cena-pola input')].map((e) => e.value)");
     const wpiszCeny = async (...ceny) => {
       for (const [i, c] of ceny.entries()) await wpisz(`#p-cena-${i}`, c);
-      await czekaj(300);
+      await spokoj();
     };
     const bladPola = (pole) => js(`(() => { const b = document.querySelector('[data-pole="${pole}"] > .blad'); return b && !b.hidden && b.getClientRects().length > 0 ? b.textContent : false; })()`);
     const podpowiedzi = () => js(`(() => { const widac = (s) => { const e = document.querySelector(s); return Boolean(e) && !e.hidden && e.getClientRects().length > 0; };
@@ -1463,7 +1541,7 @@ async function proba() {
       (await tekstEl('#krok-cena [data-tekst="pomoc_taryfa"]')) === TEKST.pomoc_taryfa && (await tekstEl('#krok-cena [data-tekst="pomoc_cena_stala"]')) === TEKST.pomoc_cena_stala &&
       (await tekstEl('#krok-faktura [data-tekst="pomoc_okres"]')) === TEKST.pomoc_okres);
     await js("document.querySelector('#krok-cena details.rysunek-pokaz > summary').click()");
-    await czekaj(400);
+    await spokoj();
     const otwarcie3 = await js(`(() => { const [a, b] = document.querySelectorAll('#krok-cena .rysunek-strony img'); const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
       return { otwarty: document.querySelector('#krok-cena details.rysunek-pokaz').open, krok2Zwiniety: !document.querySelector('#krok-faktura details.rysunek-pokaz').open,
         zaladowane: a.naturalWidth > 0 && b.naturalWidth > 0, obok: Math.abs(ra.top - rb.top) < 1 && rb.left > ra.right, podSoba: rb.top >= ra.bottom }; })()`);
@@ -1852,7 +1930,7 @@ async function proba() {
     await js(`(() => { const D = Date; window.__probaDate = D;
       window.Date = class extends D { getFullYear() { return super.getFullYear() + 1; } }; })()`);
     await wpisz("#p-moc_pv_kwp", "6,5");
-    await czekaj(400);
+    await spokoj();
     const listaPo = await js("[...document.querySelectorAll('#p-produkcja_okres option')].map((o) => o.value)");
     sprawdz(w("przełom roku w kroku 4: lista okresów liczona od nowa, wartość spoza listy nie zostaje w polu, przy polu blad_wyboru"),
       razem(listaPo, ["", "ostatnie_12_miesiecy", String(rok), String(rok - 1), String(rok - 2)]) && (await js("document.querySelector('#p-produkcja_okres').value")) === "" &&
@@ -1897,7 +1975,7 @@ async function proba() {
     sprawdz(w("podgląd zgloszenie.json: uwaga SERIE_USUNIETE przy pliku 0, jedna"),
       (zgl.uwagi ?? []).filter((u) => u.kod === "SERIE_USUNIETE").length === 1 && (zgl.uwagi ?? []).some((u) => u.kod === "SERIE_USUNIETE" && u.gdzie === "pliki[0]"), JSON.stringify(zgl.uwagi));
     await js("document.querySelector('#podglad details[data-plik=\"pomiary_1.csv\"] summary').click()");
-    await czekaj(300);
+    await spokoj();
     const wPodgladzie = await js(`(() => { const d = document.querySelector('#podglad details[data-plik="pomiary_1.csv"]');
       return { tekst: [...d.querySelectorAll('p.drobny')].map((p) => p.textContent), pre: d.querySelector('pre').textContent, usuniete: d.querySelector('dl').textContent }; })()`);
     sprawdz(w("podgląd pliku pomiarów: tekst plik_serie_usuniete pod usuniętymi kolumnami, pierwsze wiersze bez usuniętych serii"),
@@ -1905,7 +1983,6 @@ async function proba() {
     await zrzut(`${wariant}-serie-podglad`);
 
     sprawdz(w("do kroku 6"), await naKrok(6));
-    await czekaj(500);
     const wyslane = await wyslijZAdresem(`jan@${D}`);
     const zip = await zipZadania();
     sprawdz(w("wysyłka: jedno żądanie, ZIP z zgloszenie.json i pomiary_1.csv"), wyslane === 1 && JSON.stringify(zip?.map((x) => x.nazwa)) === JSON.stringify(["zgloszenie.json", "pomiary_1.csv"]), JSON.stringify(zip?.map((x) => x.nazwa)));
@@ -1930,13 +2007,12 @@ async function proba() {
     await js(`(() => { const oryginal = Blob.prototype.arrayBuffer; let wstrzymaj = true;
       window.__probaZwolnij = () => {};
       Blob.prototype.arrayBuffer = function () {
-        if (wstrzymaj && this.size === ${rozmiar}) { wstrzymaj = false; return new Promise((ok) => { window.__probaZwolnij = ok; }).then(() => oryginal.call(this)); }
+        if (wstrzymaj && this.size === ${rozmiar}) { wstrzymaj = false; return new Promise((ok) => { window.__probaZwolnij = ok; }).then(() => oryginal.call(this)).then((b) => { window.__probaStareGotowe = true; return b; }); }
         return oryginal.call(this);
       }; })()`);
     const zgoda = () => js("({ aktywna: !document.querySelector('#w-odcisk').disabled, tresc: document.querySelector('#w-odcisk-tresc').textContent })");
     // Pierwsze liczenie (jeden plik na liście prób) czeka na odczyt pliku.
     await klik("#komentarz-tylko-pokaz");
-    await czekaj(500);
     let z = await zgoda();
     sprawdz(w("pierwsze liczenie czeka na odczyt pliku: zgoda na opis układu nieaktywna"), !z.aktywna && z.tresc === "", JSON.stringify(z));
     // Klient wraca, dodaje drugi plik i wchodzi na ekran ponownie: nowsze liczenie (dwa pliki) kończy się od razu.
@@ -1946,7 +2022,12 @@ async function proba() {
     sprawdz(w("nowsze liczenie (dwa pliki) kończy się, zgoda na opis układu aktywna"), await czekajNa(async () => (await zgoda()).aktywna, 15000));
     // Teraz kończy się starsze liczenie: wynik nowszego zostaje.
     await js("window.__probaZwolnij()");
-    await czekaj(800);
+    await czekajNaStan("window.__probaStareGotowe === true", 15000);
+    await spokoj();
+    // Wynik starszego liczenia ma zostać odrzucony. Plik próby to CSV, a opis układu liczy się dla tekstu
+    // synchronicznie, więc reszta starszego liczenia po odczycie pliku biegnie w tym samym łańcuchu
+    // mikrozadań co ustawienie flagi `__probaStareGotowe`. Próba widzi flagę dopiero w następnym
+    // zadaniu karty, czyli po tym łańcuchu: dodatkowa przerwa nie jest potrzebna.
     z = await zgoda();
     await klik("#w-odcisk-pokaz");
     const opis = JSON.parse(await tekstEl("#w-odcisk-tresc") || "[]");
@@ -1976,12 +2057,14 @@ async function proba() {
         } catch {
           // karta mogła zniknąć: brak pomiaru
         }
+        // Stała przerwa: odstęp próbkowania stosu JS, nie czekanie na skutek.
         await czekaj(5);
       }
     };
     const probkujRss = async () => {
       while (czynny) {
         pomiaryRss.push(rssKarty());
+        // Stała przerwa: odstęp próbkowania pamięci procesu karty, nie czekanie na skutek.
         await czekaj(200);
       }
     };
@@ -1989,10 +2072,10 @@ async function proba() {
     const rssPrzed = rssKarty();
     const pomiar = Promise.all([probkujStos(), probkujRss()]);
     const t0 = Date.now();
-    await ustawPliki([plikBomba, plikBomba, plikBomba], 0);
+    await ustawPliki([plikBomba, plikBomba, plikBomba], false);
     const gotowe = await czekajNa(async () => (await js("document.querySelectorAll('#lista-plikow > li').length")) >= 3 && !(await js("document.querySelector('#wybor-plikow').disabled")), 60000);
     const czasOdczytu = Date.now() - t0;
-    await czekaj(300);
+    await spokoj();
     czynny = false;
     await pomiar;
     const teksty = await js("[...document.querySelectorAll('#lista-plikow > li')].map((li) => li.textContent)");
@@ -2043,9 +2126,13 @@ async function proba() {
     sprawdz("przechowywanie w przeglądarce puste", (await js("localStorage.length + sessionStorage.length + document.cookie.length")) === 0);
   };
 
-  // Wynik próby: lista sprawdzeń, dopisek (np. pomiar czasu przeliczenia), liczba sprawdzeń i czas próby.
+  // Wynik próby: lista sprawdzeń, dopisek (np. pomiar czasu przeliczenia), liczba sprawdzeń i czas próby,
+  // a na końcu liczba przekroczonych limitów czekania (z podziałem na miejsca, gdy jest większa od 0).
+  // To dopisek, nie sprawdzenie: nie zmienia liczby sprawdzeń ani kodu wyjścia.
   const podsumowanie = (dopisek = "") => {
-    process.stdout.write(`${wyniki.join("\n")}\n${dopisek}\nLiczba sprawdzeń: ${wyniki.length}, czas próby: ${Math.round((Date.now() - poczatek) / 1000)} s\n`);
+    const przekroczone = Object.values(przekroczenia).reduce((a, b) => a + b, 0);
+    const miejsca = przekroczone > 0 ? ` (${Object.entries(przekroczenia).filter(([, n]) => n > 0).map(([m, n]) => `${m}: ${n}`).join(", ")})` : "";
+    process.stdout.write(`${wyniki.join("\n")}\n${dopisek}\nLiczba sprawdzeń: ${wyniki.length}, czas próby: ${Math.round((Date.now() - poczatek) / 1000)} s, przekroczone limity czekania: ${przekroczone}${miejsca}\n`);
     return wyniki.some((x) => x.startsWith("BŁĄD")) ? 1 : 0;
   };
 
@@ -2215,7 +2302,7 @@ async function proba() {
     sprawdz(w("krok 2: rysunek faktury rozwijany, napis faktura_rysunek_pokaz"), faktura.rysunek === "Pokaż rysunek faktury z numerami pól", faktura.rysunek);
     sprawdz(w("numery pól ukryte przed czytnikiem ekranu, Pstryk przed „inny”"), faktura.numery && faktura.sprzedawcy.endsWith("pstryk,inny"), faktura.sprzedawcy);
     await js("document.querySelector('#krok-faktura details.rysunek-pokaz > summary').click()");
-    await czekaj(500);
+    await spokoj();
     const rysunek = await js(`(() => { const [a, b] = document.querySelectorAll('#krok-faktura .rysunek-strony img'); const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
       return { zaladowane: a.naturalWidth > 0 && b.naturalWidth > 0, obok: Math.abs(ra.top - rb.top) < 1 && rb.left > ra.right, podSoba: rb.top >= ra.bottom, szerokosc: ra.width,
         opis: document.querySelector('#krok-faktura .rysunek-strony').getAttribute('aria-label') }; })()`);
@@ -2280,7 +2367,7 @@ async function proba() {
 
     // Błąd w polu zatrzymuje: miesiąc bieżący.
     await wybierzMiesiac(miesiacTeraz, rokTeraz);
-    await czekaj(300);
+    await spokoj();
     await dalej();
     st = await stanKreatora();
     const fokusMiesiaca = await js("document.activeElement === document.querySelector('[data-miesiac=\"okres_miesiac\"] [data-czesc=\"miesiac\"]')");
@@ -2290,7 +2377,7 @@ async function proba() {
     sprawdz(w("komunikat kreatora pod tytułem kroku"), await js("document.querySelector('#krok-faktura h1').nextElementSibling.classList.contains('kreator-komunikat')"));
     await zrzut(`${wariant}-2a-faktura-blad`);
     await wybierzZListy("2026-01");
-    await czekaj(300);
+    await spokoj();
     sprawdz(w("po wyborze z listy komunikat kreatora znika, dwie listy schowane"), (await stanKreatora()).komunikat === false && !(await stanMiesiaca()).dwie);
     sprawdz(w("styczeń 2026 z listy: okres w faktury.json od 2026-01-01 do 2026-01-31, bez uwagi o okresie spoza danych"),
       (await fakturyWPodgladzie()).includes('"okres_od": "2026-01-01",\n    "okres_do": "2026-01-31",') && !(await widoczny("#faktura-poza-zakresem")), await fakturyWPodgladzie());
@@ -2313,7 +2400,7 @@ async function proba() {
       document.querySelector('input[name="system_rozliczenia"][value="net_billing_rce"]').click();
       document.querySelector('input[name="sprzedawca"][value="tauron_sprzedaz"]').click();
     })()`);
-    await czekaj(300);
+    await spokoj();
     await dalej();
 
     // Krok 3: cena energii.
@@ -2340,7 +2427,7 @@ async function proba() {
       st.krok === 3 && st.komunikat === "Popraw zaznaczone pole, aby przejść dalej: opłata mocowa." && oplaty.otwarte && oplaty.fokus === "p-oplata_mocowa_zl_mies", `${JSON.stringify(st)} ${JSON.stringify(oplaty)}`);
     sprawdz(w("przy polu błąd formatu kwoty"), (await tekstEl('[data-pole="oplata_mocowa_zl_mies"] .blad')).includes("na przykład 12,34"));
     await wpisz("#p-oplata_mocowa_zl_mies", "12,34000");
-    await czekaj(300);
+    await spokoj();
     sprawdz(w(`krok 3, ${px} px: bez poziomego przewijania`), await bezPrzewijaniaWPoziomie(px));
     await zrzut(`${wariant}-3-cena`);
     await dalej();
@@ -2367,7 +2454,7 @@ async function proba() {
     await poPrzeliczeniu();
     const rozbudowaPrzed = await js("(() => { const s = document.querySelector('[data-rodzaj=\"rozbudowa_pv\"] .zmiana-szczegoly'); return !s.hidden; })()");
     await js("document.querySelector('[data-rodzaj=\"rozbudowa_pv\"] input[type=\"checkbox\"]').click()");
-    await czekaj(300);
+    await spokoj();
     const rozbudowa = await js(`(() => { const z = document.querySelector('[data-rodzaj="rozbudowa_pv"]'); const widac = (e) => Boolean(e) && !e.hidden && e.getClientRects().length > 0;
       return { szczegoly: widac(z.querySelector('.zmiana-szczegoly')), podpis: z.querySelector('.podpis')?.textContent, listy: z.querySelectorAll('.miesiac-rok select').length,
         etykieta: z.querySelector('label[for="p-moc_przed_kwp"]')?.textContent, pole: widac(z.querySelector('#p-moc_przed_kwp')), pomoc: z.querySelector('#moc-przed-pomoc')?.textContent,
@@ -2386,7 +2473,7 @@ async function proba() {
     sprawdz(w("przy polu mocy przed: instalacja_moc_przed_za_duza"), (await tekstEl('[data-pole="moc_przed_kwp"] .blad')) === "Moc przed rozbudową musi być mniejsza niż obecna moc instalacji." &&
       (await js("document.querySelector('[data-rodzaj=\"rozbudowa_pv\"] > .blad').hidden")));
     await wpisz("#p-moc_przed_kwp", "3,7");
-    await czekaj(300);
+    await spokoj();
     sprawdz(w(`krok 4, ${px} px: bez poziomego przewijania`), await bezPrzewijaniaWPoziomie(px));
     await zrzut(`${wariant}-4-dodatkowe`);
     await dalej();
@@ -2407,7 +2494,7 @@ async function proba() {
     sprawdz(w("z kroku 1 do kroku 5 bez zatrzymania"), await naKrok(5));
 
     // Krok 5: sprawdzenie i zgoda.
-    await czekaj(500);
+    await spokoj();
     st = await stanKreatora();
     const podglad = await js(`(() => {
       const pod = document.querySelector('#podglad');
@@ -2438,7 +2525,6 @@ async function proba() {
     // Pozycja rozwinięta przez klienta zostaje rozwinięta po przeliczeniu (zmiana zgody przebudowuje podgląd).
     await js("document.querySelector('#podglad details[data-plik=\"faktury.json\"]').open = true");
     await klik("#p-zgoda");
-    await czekaj(500);
     sprawdz(w("zgoda zmienia ZIP: podgląd „Zgoda zaznaczona”, rozmiar znów widoczny po kompresji"),
       (await tekstEl("#podglad")).includes("Zgoda zaznaczona") && /^Rozmiar zgłoszenia: \d+ KB\.$/.test(await tekstEl("#podglad-rozmiar")) && !(await js("document.querySelector('#podglad-rozmiar').hidden")));
     const otwartePo = await js("[...document.querySelectorAll('#podglad details[open]')].map((d) => d.dataset.plik)");
@@ -2486,7 +2572,7 @@ async function proba() {
     for (const type of ["keyDown", "keyUp"]) {
       await strona("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, ...(type === "keyDown" && { text: "\r" }) });
     }
-    await czekaj(600);
+    await spokoj();
     s6 = await stan6();
     sprawdz(w("Enter w polu adresu: bez żądania, widok wysyłki bez zmian, fokus w polu"),
       zgloszeniaWszedzie() === przedEnter && s6.wysylka && !s6.wyslane && s6.przycisk === "Wyślij zgłoszenie" && s6.aktywny && s6.fokus === "p-adres" && s6.adres === `jan@${D}`, JSON.stringify(s6));
@@ -2528,7 +2614,7 @@ async function proba() {
     sprawdz(w("kolejna nieudana próba: wysylka_blad_limit"), n === 1 && (await stan6()).komunikat === LIMIT);
     await js("document.querySelector('#p-adres').value = 'jan'");
     await js("document.querySelector('#wyslij').click()");
-    await czekaj(300);
+    await spokoj();
     s6 = await stan6();
     sprawdz(w("„Wyślij zgłoszenie” z błędnym adresem po nieudanej próbie: tylko wysylka_adres_blad, bez komunikatu poprzedniej próby, bez żądania"),
       s6.adresBlad === ADRES_BLAD && s6.komunikat === false && zgloszenia().length - przedBrakiem === 2, JSON.stringify(s6));
@@ -2607,7 +2693,7 @@ async function proba() {
     sprawdz(w(`ekran po wysłaniu, ${px} px: bez poziomego przewijania`), await bezPrzewijaniaWPoziomie(px));
     await zrzut(`${wariant}-7-wyslane`);
     await js("document.querySelector('#wyslane-popraw').click()");
-    await czekaj(300);
+    await spokoj();
     s6 = await stan6();
     sprawdz(w("„popraw go i wyślij zgłoszenie jeszcze raz”: krok 6 z wpisanym adresem, fokus na polu, „Wstecz” widoczne, napis „Krok 6 z 6”"),
       s6.wysylka && s6.formularz && !s6.wyslane && s6.adres === `bez-potwierdzenia@${D}` && s6.fokus === "p-adres" && s6.wstecz && s6.przyciski && s6.aktywny && (await krok()) === 6 &&
@@ -2617,15 +2703,13 @@ async function proba() {
     sprawdz(w("200 z potwierdzeniem (każdy inny adres): wyslane_potwierdzenie z poprawionym adresem"), n === 1 && s6.wyslane &&
       (await tekstEl("#wyslane-potwierdzenie")) === `Potwierdzenie wysłaliśmy na adres jan@${D}. Na ten sam adres przyjdzie raport, w ciągu 10 dni roboczych.`, await tekstEl("#wyslane-potwierdzenie"));
     await js("document.querySelector('#wyslane-popraw').click()");
-    await czekaj(300);
+    await spokoj();
 
     // Droga zapasowa. Zmiana danych po wysłaniu: strona znów pyta przed opuszczeniem.
     await wstecz();
     await klik("#p-zgoda");
-    await czekaj(500);
     sprawdz(w("zmiana danych po wysyłce: strona znów pyta przed opuszczeniem"), await pytaPrzedWyjsciem());
     await dalej();
-    await czekaj(300);
     await klik("#zapasowa-pokaz");
     s6 = await stan6();
     const zapasowa = await js(`(() => { const m = document.querySelector('#mailto');
@@ -2702,7 +2786,6 @@ async function proba() {
     // Inna treść: zmiana zgody w kroku 5, powrót do kroku 6 (widok wysyłki), znów droga zapasowa.
     await wstecz();
     await klik("#p-zgoda");
-    await czekaj(500);
     sprawdz(w("zmiana danych po zapisie: strona znów pyta przed opuszczeniem"), await pytaPrzedWyjsciem());
     await dalej();
     s6 = await stan6();
@@ -2721,7 +2804,6 @@ async function proba() {
     // Zmiana danych chowa także zapis_ponownie (dotyczy zapisanego pliku); kolejny zapis znów go pokazuje.
     await wstecz();
     await klik("#p-zgoda");
-    await czekaj(500);
     await dalej();
     await klik("#zapasowa-pokaz");
     pz = await potwierdzenie();
@@ -2743,7 +2825,6 @@ async function proba() {
   // 3. Wysyłka niedostępna: ta sama strona pod nazwą inną niż 127.0.0.1 i localhost.
   await ustawPliki([plikStyczen]);
   sprawdz("inna nazwa serwera: z kroku 1 do kroku 6", await naKrok(6));
-  await czekaj(500);
   let s6 = await stan6();
   sprawdz("inna nazwa serwera: bez pola adresu i przycisku, wysylka_niedostepna, od razu droga zapasowa bez powrotu do wysyłki",
     s6.wysylka && !s6.formularz && !s6.pokazZapasowa && s6.zapasowa && !s6.wroc && s6.zapisz &&
@@ -2755,7 +2836,7 @@ async function proba() {
   const przedNiedostepna = zgloszeniaWszedzie();
   const ukrytyAktywny = await js("(() => { const b = document.querySelector('#wyslij'); return !b.disabled && b.getClientRects().length === 0; })()");
   await js("document.querySelector('#wyslij').click()");
-  await czekaj(800);
+  await spokoj();
   s6 = await stan6();
   sprawdz("inna nazwa serwera: kliknięcie ukrytego przycisku wysyłki z poprawnym adresem nie wysyła żądania",
     ukrytyAktywny && zgloszeniaWszedzie() === przedNiedostepna && !s6.wyslane && s6.zapasowa && s6.przycisk === "Wyślij zgłoszenie", JSON.stringify({ ukrytyAktywny, s6 }));
@@ -2768,7 +2849,6 @@ async function proba() {
   // same bajty co plik zapisany z tych samych danych.
   await ustawPliki([plikStyczen]);
   sprawdz("wysyłka i zapis: z kroku 1 do kroku 6", await naKrok(6));
-  await czekaj(500);
   const numer3b = await numerStrony();
   // Podwójne kliknięcie myszą z protokołu DevTools. Atrapa nie odpowiada, więc drugie kliknięcie
   // trafia w trakcie wysyłki; po limicie czasu (w próbie 2 s) przycisk jest znów aktywny.
@@ -2796,7 +2876,7 @@ async function proba() {
   const zadania3b = zdarzenia.filter((z) => z.method === "Network.requestWillBeSent" && z.params.request.url === ZGLOSZENIE).slice(-2);
   const ciala3b = await Promise.all(zadania3b.map(cialoZadania));
   await js("document.querySelector('#wyslane-popraw').click()");
-  await czekaj(300);
+  await spokoj();
   await klik("#zapasowa-pokaz");
   const przedZapisem3b = zapisy();
   await js("document.querySelector('#zapisz').click()");
@@ -2812,10 +2892,9 @@ async function proba() {
   // rocznych.
   const { identifier: bezKompresji } = await strona("Page.addScriptToEvaluateOnNewDocument", { source: "delete window.CompressionStream;" });
   await otworz();
-  await ustawPliki(plikiSzesciuLat, 6000);
+  await ustawPliki(plikiSzesciuLat);
   sprawdz("sześć plików rocznych przyjętych", (await js("[...document.querySelectorAll('.plakietka')].filter(e => e.textContent === 'Przyjęty').length")) === 6);
   sprawdz("bez kompresji: do kroku 6", await naKrok(6));
-  await czekaj(1500);
   s6 = await stan6();
   const rozmiarDuzy = await tekstEl("#podglad-rozmiar");
   sprawdz("ZIP ponad 5 MiB: przycisk wysyłki nieaktywny, wysylka_za_duzy, droga zapasowa widoczna",
@@ -2838,7 +2917,6 @@ async function proba() {
   await otworz();
   await ustawPliki([plikStyczen]);
   sprawdz("nieudana kompresja: do kroku 6", await naKrok(6));
-  await czekaj(800);
   s6 = await stan6();
   sprawdz("nieudana kompresja: przycisk wysyłki i zapis aktywne, bez komunikatu, rozmiar w podglądzie",
     s6.aktywny && s6.zapisz && s6.komunikat === false && (await zapisMozliwy()) && /^Rozmiar zgłoszenia: /.test(await tekstEl("#podglad-rozmiar")), JSON.stringify(s6));
@@ -2859,9 +2937,7 @@ async function proba() {
   sprawdz("nieudana budowa ZIP-a: do kroku 4", await naKrok(4));
   await js("(() => { window.__probaSetUint32 = DataView.prototype.setUint32; DataView.prototype.setUint32 = function () { throw new Error('próba: zepsuta budowa ZIP-a'); }; })()");
   await dalej();
-  await czekaj(500);
   await dalej();
-  await czekaj(800);
   s6 = await stan6();
   const ZIP_BLAD = "Nie udało się przygotować plików zgłoszenia. Wybierz „Wstecz”, a potem „Dalej”, żeby spróbować jeszcze raz.";
   sprawdz("nieudana budowa ZIP-a: krok 6 z zip_blad, wysyłka i zapis nieaktywne, bez rozmiaru",
@@ -2869,9 +2945,7 @@ async function proba() {
     (await js("document.querySelector('#podglad-rozmiar').hidden")), JSON.stringify({ powod: await tekstEl("#zapis-powod"), s6 }));
   await js("DataView.prototype.setUint32 = window.__probaSetUint32");
   await wstecz();
-  await czekaj(500);
   await dalej();
-  await czekaj(800);
   s6 = await stan6();
   sprawdz("nieudana budowa ZIP-a: po powrocie na krok próba od nowa, ZIP gotowy, bez komunikatu",
     (await krok()) === 6 && (await tekstEl("#zapis-powod")) === "" && s6.aktywny && s6.zapisz, JSON.stringify({ powod: await tekstEl("#zapis-powod"), s6 }));
@@ -2899,11 +2973,11 @@ async function proba() {
   await poPrzeliczeniu();
   sprawdz("formularz: komplet pól, zapis możliwy", (await zapisMozliwy()) && (await js("document.querySelector('#faktura-brak').hidden")));
   await wpisz('[data-miesiac="magazyn_od"] [data-czesc="miesiac"]', "04");
-  await czekaj(300);
+  await spokoj();
   sprawdz("magazyn: sam miesiąc bez roku daje komunikat i blokuje zapis", (await tekstEl('[data-pole="magazyn_od"] .blad')) === "Wybierz miesiąc i rok albo zostaw oba pola puste." &&
     !(await zapisMozliwy()) && (await tekstEl("#zapis-powod")).includes("od kiedy działa magazyn"));
   await wpisz('[data-miesiac="magazyn_od"] [data-czesc="rok"]', "2022");
-  await czekaj(300);
+  await spokoj();
   const pojemnosc = () => js(`(() => { const u = document.querySelector('#pojemnosc-brak');
     return { widac: !u.hidden, tekst: u.textContent, klasa: u.className, pod: u.previousElementSibling?.id }; })()`);
   await wpisz("#p-magazyn_pojemnosc_kwh", "", "input");
@@ -2962,7 +3036,7 @@ async function proba() {
   await klik("#p-korekta");
   const bladMiesiaca = () => tekstEl('[data-pole="okres_miesiac"] > .blad');
   await wybierzMiesiac("02", "");
-  await czekaj(300);
+  await spokoj();
   sprawdz("„inny miesiąc”, sam miesiąc bez roku: instalacja_miesiac_niepelny i blokada zapisu",
     (await bladMiesiaca()) === "Wybierz miesiąc i rok albo zostaw oba pola puste." && !(await zapisMozliwy()) &&
     (await tekstEl("#zapis-powod")) === "Zanim zapiszesz plik ZIP, popraw albo wyczyść te pola: miesiąc faktury.");
@@ -2971,11 +3045,11 @@ async function proba() {
     (await krok()) === 2 && (await stanKreatora()).komunikat === "Popraw zaznaczone pole, aby przejść dalej: miesiąc faktury." &&
     (await js("document.activeElement === document.querySelector('[data-miesiac=\"okres_miesiac\"] [data-czesc=\"miesiac\"]')")));
   await wybierzMiesiac("02", "2024");
-  await czekaj(300);
+  await spokoj();
   sprawdz("„inny miesiąc”, luty 2024: okres do 2024-02-29, bez błędu, uwaga o okresie spoza danych z plików",
     (await fakturyWPodgladzie()).includes('"okres_od": "2024-02-01",\n    "okres_do": "2024-02-29",') && (await bladMiesiaca()) === "" && (await widoczny("#faktura-poza-zakresem")));
   await wybierzMiesiac("01", "2026");
-  await czekaj(300);
+  await spokoj();
   await klik("#p-okres-inny");
   sprawdz("„inny okres” po styczniu 2026 z dwóch list: daty 2026-01-01 i 2026-01-31 zamiast list, okres w faktury.json ten sam",
     (await widoczny("#p-okres_od")) && (await widoczny("#p-okres_do")) && !(await widoczny('[data-pole="okres_miesiac"]')) &&
@@ -2990,7 +3064,7 @@ async function proba() {
   sprawdz("pola dat okresu: rok przed zakresem i po zakresie narzędzia to błąd pola, granice zakresu przechodzą",
     JSON.stringify(zakresDat) === JSON.stringify(["10/10", "00/00", "00/00", "01/01"]), JSON.stringify(zakresDat));
   await wpisz("#p-okres_do", "2099-12-31");
-  await czekaj(300);
+  await spokoj();
   sprawdz("okres z przyszłości: błąd przy polu i blokada zapisu",
     (await tekstEl('[data-pole="okres_do"] .blad')).startsWith("Koniec okresu jest późniejszy niż dzisiejsza data.") && !(await zapisMozliwy()));
   await dalej();
@@ -2998,7 +3072,7 @@ async function proba() {
     (await krok()) === 2 && (await stanKreatora()).komunikat === "Popraw zaznaczone pole, aby przejść dalej: koniec okresu." && (await js("document.activeElement?.id")) === "p-okres_do");
   await wpisz("#p-okres_do", "2026-01-31");
   await wpisz("#p-okres_od", "2025-10-01");
-  await czekaj(300);
+  await spokoj();
   sprawdz("okres dłuższy niż 62 dni: uwaga, zapis możliwy", (await widoczny("#faktura-okres-dlugi")) && (await zapisMozliwy()));
   await klik("#p-okres-inny");
   sprawdz("odznaczenie „inny okres” wraca do wybranego miesiąca, bez uwagi o długim okresie",
@@ -3017,7 +3091,7 @@ async function proba() {
   let st = await stanKreatora();
   sprawdz("blokada pliku i „Dalej”: krok 1 zostaje z dotychczasowym komunikatem blokady", st.krok === 1 && typeof st.komunikat === "string" && st.komunikat.includes("nadal jest coś, co wygląda na numer") && st.fokus === "komunikat", JSON.stringify(st));
   await js("document.querySelectorAll('.plik')[2].querySelector('button').click()");
-  await czekaj(800);
+  await poOdczycie();
   sprawdz("po usunięciu pliku zapis znów możliwy, komunikat kreatora znika", (await zapisMozliwy()) && (await stanKreatora()).komunikat === false);
   await ustawPliki([plikInnyPunkt]);
   await dalej();
@@ -3030,14 +3104,14 @@ async function proba() {
   await otworz();
   // Liczy odczyty plików przez stronę: pliki spoza pierwszych dwunastu nie mogą trafić do pamięci.
   await js("window.__odczyty = 0; const odczyt = File.prototype.arrayBuffer; File.prototype.arrayBuffer = function () { window.__odczyty++; return odczyt.call(this); };");
-  await ustawPliki(plikiDni, 3000);
+  await ustawPliki(plikiDni);
   const odczytanePliki = await js("window.__odczyty");
   const dwanascie = await plakietkiTeraz();
   sprawdz("14 plików: 12 przyjętych, 13. i 14. odrzucone", dwanascie.length === 14 && dwanascie.slice(0, 12).every((p) => p === "Przyjęty") && dwanascie.slice(12).every((p) => p === "Odrzucony"), dwanascie.join(", "));
   sprawdz("13. plik z komunikatem o limicie 12 plików", (await tekstPliku(12)).includes("Do jednego zgłoszenia możesz dodać najwyżej 12 plików."));
   sprawdz("14 plików: strona odczytała tylko pierwsze 12, pozostałe nie trafiły do pamięci", odczytanePliki === 12, String(odczytanePliki));
   await js("document.querySelectorAll('.plik')[0].querySelector('button').click()");
-  await czekaj(1500);
+  await poOdczycie();
   const poUsunieciu = await plakietkiTeraz();
   sprawdz("po usunięciu pliku z pierwszych dwunastu następny jest czytany", poUsunieciu.length === 13 && poUsunieciu.slice(0, 12).every((p) => p === "Przyjęty") && poUsunieciu[12] === "Odrzucony", poUsunieciu.join(", "));
 
@@ -3054,7 +3128,7 @@ async function proba() {
     wejscie.files = lista.files;
     wejscie.dispatchEvent(new Event('change', { bubbles: true }));
     const w = stan();
-    await new Promise((ok) => setTimeout(ok, 1500));
+    await new Promise((ok) => { const koniec = performance.now() + 40000; const pytaj = () => { if (!document.querySelector('#wybor-plikow').disabled || performance.now() > koniec) ok(); else (window.__probaSetTimeout ?? setTimeout)(pytaj, 20); }; pytaj(); });
     return { przed, w, po: stan() };
   })()`);
   sprawdz("odczyt pliku w toku: pole wyboru plików nieaktywne, po odczycie znów aktywne", !odczyt.przed.wejscie && odczyt.w.wejscie && !odczyt.po.wejscie, JSON.stringify(odczyt));
@@ -3075,7 +3149,7 @@ async function proba() {
   await js(`(() => { const z = document.querySelector('[data-zmiana="0"]'); z.querySelector('input[type="checkbox"]').click(); })()`);
   await wpisz('[data-zmiana="0"] [data-czesc="miesiac"]', "11");
   await wpisz('[data-zmiana="0"] [data-czesc="rok"]', "2024");
-  await czekaj(300);
+  await spokoj();
   sprawdz("po zmianie pola strona dalej działa (zapis możliwy)", await zapisMozliwy());
 
   await otworz();
@@ -3083,15 +3157,15 @@ async function proba() {
   await js(`(() => { const z = document.querySelector('[data-zmiana="0"]'); z.querySelector('input[type="checkbox"]').click(); })()`);
   await wpisz('[data-zmiana="0"] [data-czesc="miesiac"]', "11");
   await wpisz('[data-zmiana="0"] [data-czesc="rok"]', "2024");
-  await czekaj(300);
+  await spokoj();
   const uwagaZmiany = await js(`(() => { const z = document.querySelector('[data-zmiana="0"]'); const u = z.querySelector('.uwaga'), b = z.querySelector(':scope > .blad');
     return { uwaga: !u.hidden && u.textContent, blad: !b.hidden, klasa: u.className }; })()`);
   sprawdz("miesiąc zmiany spoza zakresu: styl uwagi, bez błędu, zapis możliwy", typeof uwagaZmiany.uwaga === "string" && uwagaZmiany.uwaga.startsWith("Ten miesiąc nie mieści się") && !uwagaZmiany.blad && (await zapisMozliwy()), JSON.stringify(uwagaZmiany));
   await js(`document.querySelector('input[name="taryfa"][value="g12"]').click()`);
-  await czekaj(300);
+  await spokoj();
   sprawdz("G12: bez podpowiedzi o kolejności stref", await js("document.querySelector('#strefy-kolejnosc').hidden"));
   await js(`(() => { document.querySelector('input[name="taryfa"][value="inna"]').click(); document.querySelector('input[name="cena_tryb"][value="strefy"]').click(); })()`);
-  await czekaj(300);
+  await spokoj();
   sprawdz("taryfa inna, osobna cena w każdej strefie: podpowiedź o kolejności stref", !(await js("document.querySelector('#strefy-kolejnosc').hidden")));
   const podpowiedziNazw = await js(`Object.fromEntries(["sprzedawca_nazwa", "taryfa_nazwa", "oplaty_stale_inne"].map((p) => { const e = document.querySelector('[data-pole="' + p + '"] > .podpowiedz'); return [p, Boolean(e) && !e.hidden && e.textContent.startsWith("Wpisz tylko nazwę z faktury")]; }))`);
   sprawdz("podpowiedź przy każdym polu na nazwę (sprzedawca, taryfa, opłaty stałe): stale w polu, nie schowana", Object.values(podpowiedziNazw).every(Boolean), JSON.stringify(podpowiedziNazw));
@@ -3110,7 +3184,7 @@ async function proba() {
     (await tekstEl("#blokady")).includes("różnych punktów poboru") && !(await tekstEl("#blokady")).includes(POLA) &&
     (await tekstEl("#zapis-powod")).startsWith(POLA));
   await js("document.querySelectorAll('.plik')[1].querySelector('button').click()");
-  await czekaj(800);
+  await poOdczycie();
   await wpisz("#p-taryfa_nazwa", "Taryfa X", "input");
   sprawdz("po poprawie pola blokada znika, także komunikat kroku", !(await tekstEl("#zapis-powod")).includes(POLA) && (await zapisMozliwy()) && (await stanKreatora()).komunikat === false);
   // Pole w zwiniętych opłatach stałych, w drugim wierszu: „Dalej” rozwija opłaty i daje fokus
@@ -3159,19 +3233,19 @@ async function proba() {
     // „Inny okres” wpisuje daty z wybranego miesiąca (z listy z pliku albo z dwóch list); wpisanych
     // dat nie nadpisuje.
     await wybierzZListy("2026-01");
-    await czekaj(300);
+    await spokoj();
     await klik("#p-okres-inny");
     const daty = () => js("document.querySelector('#p-okres_od').value + '/' + document.querySelector('#p-okres_do').value");
     sprawdz(w("„inny okres” po styczniu 2026 z listy: daty 2026-01-01 i 2026-01-31"), (await daty()) === "2026-01-01/2026-01-31", await daty());
     await wpisz("#p-okres_od", "2026-01-05");
     await klik("#p-okres-inny");
     await wybierzMiesiac("03", "2025");
-    await czekaj(300);
+    await spokoj();
     await klik("#p-okres-inny");
     sprawdz(w("ponowne zaznaczenie po zmianie miesiąca: wpisane daty zostają"), (await daty()) === "2026-01-05/2026-01-31", await daty());
     await klik("#p-okres-inny");
     await wybierzZListy("2026-01");
-    await czekaj(300);
+    await spokoj();
 
     // Opusty chowają pola w krokach 2 i 3.
     await klik('input[name="system_rozliczenia"][value="opusty"]');
@@ -3268,16 +3342,15 @@ async function proba() {
       JSON.stringify(plakietki) === JSON.stringify(["Przyjęty", "Przyjęty"]) && (await tekstEl("#blokady")).includes("Te pliki pochodzą z różnych punktów poboru.") &&
       !(await tekstEl("#lista-plikow")).includes("Taki sam plik") && !(await zapisMozliwy()), `${plakietki.join(", ")} | ${await tekstEl("#blokady")}`);
     await js("document.querySelectorAll('.plik')[1].querySelector('button').click()");
-    await czekaj(800);
+    await poOdczycie();
     sprawdz(w("po usunięciu pliku z innym PPE zapis znów możliwy"), await zapisMozliwy());
 
     // Zmiana pola tuż przed zapisem (w ciągu 250 ms): bez nieaktualnego potwierdzenia.
     await naKrok(6);
-    await czekaj(500);
     await klik("#zapasowa-pokaz");
     const przed = zapisy();
     await js("document.querySelector('#zapisz').click()");
-    for (let i = 0; i < 40 && zapisy() <= przed; i++) await czekaj(250);
+    await czekajNa(async () => zapisy() > przed, 10000);
     const stanZapisu = () => js(`(() => { const widac = (s) => { const e = document.querySelector(s); return !e.hidden && e.getClientRects().length > 0; };
       return { gotowe: widac('#zapis-gotowe'), poZapisie: widac('#po-zapisie'), href: document.querySelector('#mailto').hasAttribute('href') }; })()`);
     sprawdz(w("zapis: potwierdzenie i aktywna wiadomość"), zapisy() === przed + 1 && JSON.stringify(await stanZapisu()) === JSON.stringify({ gotowe: true, poZapisie: true, href: true }), JSON.stringify(await stanZapisu()));
@@ -3438,13 +3511,13 @@ async function proba() {
     const uwagaPoza = async () => (await widoczny("#faktura-poza-zakresem")) && (await tekstEl("#faktura-poza-zakresem")) === POZA;
     const usunPlik = async (i) => {
       await js(`document.querySelectorAll('.plik')[${i}].querySelector('button').click()`);
-      await czekaj(800);
+      await poOdczycie();
     };
     // Klawisz Tab z klawiatury (zdarzenie przeglądarki, nie skrypt strony); zwraca, gdzie jest fokus.
     const tab = async () => {
       await strona("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
       await strona("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
-      await czekaj(100);
+      await spokoj();
       return js("document.activeElement?.id || document.activeElement?.dataset.czesc || document.activeElement?.tagName || ''");
     };
 
@@ -3456,7 +3529,7 @@ async function proba() {
     sprawdz(w("plik bez pełnego miesiąca: dwie puste listy, bez listy z pliku i bez podpowiedzi"), !s.lista && !s.pomoc && s.dwie && s.wartosciDwoch === "/", JSON.stringify(s));
     await zrzut(`${wariant}-2b-miesiac-bez-pelnych`);
     await wybierzMiesiac("05", "2025");
-    await czekaj(300);
+    await spokoj();
     sprawdz(w("bez listy z pliku: maj 2025 z dwóch list w faktury.json, uwaga o okresie spoza danych"), (await okresWPliku("2025-05-01", "2025-05-31")) && (await uwagaPoza()), await fakturyWPodgladzie());
 
     // Plik z pełnym miesiącem dodany po wyborze w dwóch listach: wybór zostaje jako „inny miesiąc”.
@@ -3475,7 +3548,7 @@ async function proba() {
     const tabInny = [await tab(), await tab()];
     sprawdz(w("Tab przy „inny miesiąc”: lista z pliku, potem miesiąc i rok"), JSON.stringify(tabInny) === JSON.stringify(["miesiac", "rok"]), JSON.stringify(tabInny));
     await wybierzZListy("2026-01");
-    await czekaj(300);
+    await spokoj();
     s = await stanMiesiaca();
     sprawdz(w("styczeń 2026 z listy: dwie listy schowane, okres w faktury.json, bez uwagi o okresie spoza danych"),
       !s.dwie && (await okresWPliku("2026-01-01", "2026-01-31")) && !(await widoczny("#faktura-poza-zakresem")), JSON.stringify(s));
@@ -3502,7 +3575,7 @@ async function proba() {
     await ustawPliki([plikRok, plikStyczen]);
     await naKrok(2);
     await wybierzZListy("2025-10");
-    await czekaj(300);
+    await spokoj();
     sprawdz(w("październik 2025 z listy: okres w faktury.json, bez uwagi o okresie spoza danych"),
       (await okresWPliku("2025-10-01", "2025-10-31")) && !(await widoczny("#faktura-poza-zakresem")));
     await naKrok(1);
@@ -3519,10 +3592,10 @@ async function proba() {
     sprawdz(w("plik dodany z powrotem: „inny miesiąc” zostaje z październikiem 2025, bez przenoszenia na listę, uwaga znika"),
       s.wartosc === "inny" && s.wartosciDwoch === "10/2025" && s.pozycje.length === 15 && (await okresWPliku("2025-10-01", "2025-10-31")) && !(await widoczny("#faktura-poza-zakresem")), JSON.stringify(s));
     await wybierzMiesiac("03", "2024");
-    await czekaj(300);
+    await spokoj();
     sprawdz(w("„inny miesiąc”, marzec 2024 w dwóch listach: okres w faktury.json, uwaga o okresie spoza danych"), (await okresWPliku("2024-03-01", "2024-03-31")) && (await uwagaPoza()));
     await wybierzZListy("2025-06");
-    await czekaj(300);
+    await spokoj();
     await naKrok(4);
     await naKrok(1);
     await naKrok(2);
@@ -3533,7 +3606,7 @@ async function proba() {
     await naKrok(2);
     sprawdz(w("plik dodany po wyborze z listy: wybrany miesiąc zostaje wybrany, okres bez zmian"), (await wartoscListy()) === "2025-06" && (await okresWPliku("2025-06-01", "2025-06-30")), await wartoscListy());
     await wybierzZListy("");
-    await czekaj(300);
+    await spokoj();
     sprawdz(w("pusta pozycja: bez okresu w faktury.json"), !(await fakturyWPodgladzie()).includes('"okres_od"'), await fakturyWPodgladzie());
 
     // Lista z pliku znika przy pustej pozycji: dwie listy też są puste, bo wartości schowane w nich
@@ -3543,7 +3616,7 @@ async function proba() {
     await naKrok(2);
     await wybierzMiesiac("05", "2025");
     await wybierzZListy("");
-    await czekaj(300);
+    await spokoj();
     await naKrok(1);
     await usunPlik(1);
     await naKrok(2);
@@ -3557,7 +3630,7 @@ async function proba() {
     await ustawPliki([plikiDni[0]]);
     await naKrok(2);
     await wpisz('[data-miesiac="okres_miesiac"] [data-czesc="miesiac"]', "05");
-    await czekaj(300);
+    await spokoj();
     await naKrok(1);
     await ustawPliki([plikStyczen]);
     await naKrok(2);
@@ -3587,7 +3660,7 @@ async function proba() {
     await ustawPliki([plikiDni[0], plikStyczen]);
     await naKrok(2);
     await wybierzMiesiac("05", "2025");
-    await czekaj(300);
+    await spokoj();
     await naKrok(1);
     await usunPlik(1);
     await naKrok(2);
@@ -3604,7 +3677,7 @@ async function proba() {
     await ustawPliki([plikiDni[0]]);
     await naKrok(2);
     await wybierzMiesiac("05", "2024");
-    await czekaj(300);
+    await spokoj();
     await js(`(() => { const D = Date; window.__probaDate = D;
       window.Date = class extends D { getFullYear() { return super.getFullYear() + 1; } }; })()`);
     await naKrok(1);
@@ -3625,7 +3698,7 @@ async function proba() {
     await ustawPliki([plikBiezacy]);
     await naKrok(2);
     await wybierzZListy(MIESIAC_BIEZACY);
-    await czekaj(300);
+    await spokoj();
     await dalej();
     const st = await stanKreatora();
     sprawdz(w("miesiąc bieżący z listy i „Dalej”: krok 2 zostaje, faktura_miesiac_biezacy, fokus na liście z pliku"),
@@ -3666,7 +3739,7 @@ async function proba() {
 
   // 8. Czas przeliczenia po zmianie jednego pola przy czterech plikach rocznych.
   await otworz();
-  await ustawPliki(plikiRoczne, 5000);
+  await ustawPliki(plikiRoczne);
   // Zmiana pola składa zgłoszenie z gotowego odczytu plików: strona nie dekoduje plików od nowa,
   // więc największy odczyt tekstu przy zmianie pola to mały plik JSON podglądu, nie plik z licznika.
   await js("window.__najwiekszyOdczyt = 0; const dekoduj = TextDecoder.prototype.decode; TextDecoder.prototype.decode = function (b, ...r) { window.__najwiekszyOdczyt = Math.max(window.__najwiekszyOdczyt, b?.byteLength ?? 0); return dekoduj.call(this, b, ...r); };");
