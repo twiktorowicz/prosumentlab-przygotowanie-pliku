@@ -17,11 +17,16 @@
 // `regula6: false`): reguła 6 jest dla kolumn pliku z licznika, a w JSON-ie dwie daty w jednej
 // linii dałyby 16 cyfr.
 
-const REGULY = [
-  /\d{12,}/,
-  /(?<![\p{L}\p{N}_])PPE(?![\p{L}\p{N}_])/iu,
-  /590(?:[ -]?\d){15}/,
-];
+/**
+ * Wyrażenie na kod PPE w standardzie GS1: „590” i 15 cyfr, przed każdą z 15 cyfr może stać odstęp
+ * opisany klasą `separator` (przy bezpieczniku: pojedyncza spacja albo myślnik; wzorce trybu
+ * ogólnego dopuszczają każdy odstęp, kropkę i ukośnik, także podwójne). To jedyne miejsce, w którym
+ * zapisany jest kształt numeru GS1.
+ */
+export const gs1 = (separator = "[ -]?", flagi = "") => new RegExp(`590(?:${separator}\\d){15}`, flagi);
+
+const SLOWO_PPE = /(?<![\p{L}\p{N}_])PPE(?![\p{L}\p{N}_])/iu;
+const REGULY_BAZOWE = [/\d{12,}/, gs1()];
 
 // Reguła 5. Adres e-mail to „@” ze znakiem adresu tuż przed nim i ciągiem znaków adresu tuż za
 // nim, w którym jest kropka z co najmniej jednym znakiem przed nią i za nią. Znak adresu to każda
@@ -31,7 +36,7 @@ const REGULY = [
 // każdym „@” kończy się najpóźniej na następnym „@”, więc każdy znak jest czytany najwyżej dwa
 // razy.
 const ZNAK_ADRESU = /[^\s@;]/;
-function adresEmail(tekst) {
+export function adresEmail(tekst) {
   for (let at = tekst.indexOf("@"); at >= 0; at = tekst.indexOf("@", at + 1)) {
     if (at === 0 || !ZNAK_ADRESU.test(tekst[at - 1])) continue;
     let kropka = -1;
@@ -47,8 +52,11 @@ function adresEmail(tekst) {
 
 // `linie`: [{tekst, linia}], gdzie `linia` to numer linii w pliku wejściowym.
 // `poleZnacznika`: numer pola (od 0, separator średnik) pomijanego w regule 6.
-// `regula6`: false wyłącza regułę 6.
-export function sprawdzBezpiecznik(linie, usunieteWartosci, { poleZnacznika = -1, regula6: zRegula6 = true } = {}) {
+// `regula6`: false wyłącza regułę 6. `slowoPpe`: false wyłącza regułę 3 (słowo „PPE”); tak sprawdzany
+// jest plik wyjściowy trybu ogólnego, bo samo słowo w komórce nie jest numerem (numer łapią pozostałe
+// reguły i wzorce trybu ogólnego). Tryb Taurona zawsze z regułą słowa.
+export function sprawdzBezpiecznik(linie, usunieteWartosci, { poleZnacznika = -1, regula6: zRegula6 = true, slowoPpe = true } = {}) {
+  const reguly = slowoPpe ? [REGULY_BAZOWE[0], SLOWO_PPE, REGULY_BAZOWE[1]] : REGULY_BAZOWE;
   const szukane = new Set();
   const cyfryUsunietych = new Set();
   for (const w of usunieteWartosci) {
@@ -68,7 +76,7 @@ export function sprawdzBezpiecznik(linie, usunieteWartosci, { poleZnacznika = -1
       return cyfry.length >= 12 || listaCyfr.some((w) => cyfry.includes(w));
     });
   for (const { tekst, linia } of linie) {
-    if (lista.some((w) => tekst.includes(w)) || REGULY.some((r) => r.test(tekst)) || adresEmail(tekst) || (zRegula6 && regula6(tekst))) return { linia };
+    if (lista.some((w) => tekst.includes(w)) || reguly.some((r) => r.test(tekst)) || adresEmail(tekst) || (zRegula6 && regula6(tekst))) return { linia };
   }
   return null;
 }

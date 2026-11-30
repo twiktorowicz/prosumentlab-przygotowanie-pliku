@@ -107,7 +107,13 @@ const REGULY = [
 
   // Inne drogi wyjścia danych ze strony poza jednym fetch.
   // Zasób ładowany przez atrybut albo cel żądania ustawiany w kodzie.
-  ["przypisanie do src, srcset, href, action, formAction, data, poster, ping, background", /\.(?:src|srcset|href|action|formAction|data|poster|ping|background)\s*=(?!=)/, js, "obraz.src = adres", "e.srcObject; e.dataset.krok = n; e.href === x"],
+  ["przypisanie do src, srcset, href, action, formAction, data, poster, ping, background (także zapis złożony: +=, ||=, ??=)", /\.(?:src|srcset|href|action|formAction|data|poster|ping|background)\s*(?:\*\*|<<|>>>?|&&|\|\||\?\?|[-+*\/%&|^])?=(?!=)/, js, "obraz.src += adres", "e.srcObject; e.dataset.krok = n; e.href === x; e.src != y; e.data <= 3"],
+  // To samo przez indeks z dosłowną nazwą: obraz["src"] = adres.
+  ["przypisanie do src, srcset, href, action, … przez indeks z dosłowną nazwą", /\[\s*["'`](?:src|srcset|href|action|formAction|data|poster|ping|background)["'`]\s*\]\s*(?:\*\*|<<|>>>?|&&|\|\||\?\?|[-+*\/%&|^])?=(?!=)/, js, 'obraz["src"] = adres', 'x["src"]; x["href"] === y; TEKSTY["poster"]'],
+  // Klucz skrócony ({ src }) ustawia atrybut tak samo jak { src: … }.
+  ["klucz skrócony src albo srcset w obiekcie ({ src })", /[{,]\s*(?:src|srcset)\s*[,}]/, js, 'el("img", { src })', 'el("p", { klasa: "x", tekst: "src" }); const obiekt = { source: 1, srcObject: 2 }'],
+  // Pomocnik el() wywołany tak, że reguły „el(” go nie widzą: el?.(…), el.call, el.apply, el.bind.
+  ["el wywołane przez ?., call, apply albo bind", /\bel\s*\?\.\s*\(|\bel\s*\.\s*(?:call|apply|bind)\b/, js, "el?.('img', opisy)", 'el("p", {}); e.elementy.call; model.apply(x)'],
   // Klucz bez cudzysłowu albo w cudzysłowie, apostrofach i backtickach: el() ustawia każdy
   // nieznany klucz jako atrybut, więc { "http-equiv": … } działa tak samo jak { src: … }.
   ["klucz src, srcset albo http-equiv w obiekcie (el(…, { src: … }), także w cudzysłowie)", /(?<![\w$-])["'`]?(?:src(?:set)?|http-equiv)["'`]?\s*:/i, js, 'el("img", { "src": adres })', 'el("p", { klasa: "x", tekst: "src", "data-src-x": 1 })'],
@@ -175,9 +181,9 @@ const WYJATKI = [
   // Zapis pliku: kliknięcie odnośnika z adresem blob: (plik ZIP w pamięci) i atrybutem download
   // w funkcji zapisz. Jedyne kliknięcie z kodu w app/.
   ["main.js", "  a.click();", 1],
-  // Rysunki faktury w kroku 2: pliki SVG z app/.
-  ["index.html", '<img src="faktura-strona-1.svg" width="262" height="305" alt="">', 1],
-  ["index.html", '<img src="faktura-strona-2.svg" width="262" height="305" alt="">', 1],
+  // Rysunki faktury w krokach 2 i 3 (ten sam rysunek w dwóch blokach): pliki SVG z app/.
+  ["index.html", '<img src="faktura-strona-1.svg" width="262" height="305" alt="">', 2],
+  ["index.html", '<img src="faktura-strona-2.svg" width="262" height="305" alt="">', 2],
   // Arkusz stylów i skrypt strony z app/.
   ["index.html", '<link rel="stylesheet" href="style.css">', 1],
   ["index.html", '<script type="module" src="main.js"></script>', 1],
@@ -228,17 +234,21 @@ test("wyjątki od reguł wyjścia danych: każdy fragment jest w pliku dokładni
   for (const [plik, fragment] of WYJATKI.slice(0, 3)) assert.ok(plik === "main.js" && el.includes(fragment.trim()), fragment);
 });
 
+// Klucz href w obiekcie, bez cudzysłowu albo w cudzysłowie, apostrofach i backtickach.
+const LICZNIK_HREF = /(?<![\w$.-])["'`]?href["'`]?\s*:/;
+
 test("odnośniki budowane w kodzie (el(\"a\", …)): href tylko z listy", () => {
   // Wartości href w el("a", …): dwie strony serwisu w nowej karcie, repozytorium, odnośnik mailto:
   // po zapisie pliku (adres zgłoszeń z tematem i treścią) i adres blob: pliku ZIP przy zapisie.
-  const DOZWOLONE = ['"/prywatnosc/"', '"/jak-pobrac-dane-z-elicznika/"', "ADRES_REPOZYTORIUM", "mailto", "adres"];
+  assert.ok(LICZNIK_HREF.test('el("a", { "href": adres })') && LICZNIK_HREF.test("{ href: a }") && !LICZNIK_HREF.test("a.href = x"), "liczenie kluczy href łapie też klucz w cudzysłowie");
+  const DOZWOLONE = ['"/prywatnosc/"', '"/jak-pobrac-dane-z-licznika/"', "ADRES_REPOZYTORIUM", "mailto", "adres"];
   const main = readFileSync(join(APP, "main.js"), "utf8");
-  const wartosci = [...main.matchAll(/el\("a", \{[^}]*?\bhref: ([^,}]+)/g)].map((m) => m[1].trim());
+  const wartosci = [...main.matchAll(/el\("a", \{[^}]*?["'`]?\bhref["'`]?\s*:\s*([^,}]+)/g)].map((m) => m[1].trim());
   assert.deepEqual(wartosci.sort(), [...DOZWOLONE].sort());
-  // Każdy klucz href w obiekcie w main.js należy do jednego z tych odnośników.
-  assert.equal((main.match(/\bhref:/g) ?? []).length, DOZWOLONE.length);
+  // Każdy klucz href w obiekcie w main.js (także w cudzysłowie) należy do jednego z tych odnośników.
+  assert.equal((main.match(new RegExp(LICZNIK_HREF.source, "g")) ?? []).length, DOZWOLONE.length);
   for (const p of pliki().map(wzgledna).filter((x) => js(x) && x !== "main.js")) {
-    assert.doesNotMatch(readFileSync(join(APP, p), "utf8"), /\bhref:/, p);
+    assert.doesNotMatch(readFileSync(join(APP, p), "utf8"), LICZNIK_HREF, p);
   }
 });
 
@@ -280,6 +290,9 @@ test("reguły wyjścia danych łapią przykłady obejść", () => {
     "const w = window; w.fetch(adres)", "const { fetch: f } = window", "const n = navigator", "const d = document", "const zrob = el",
     "const $ = (wybor, w = document) => w.querySelector(wybor)", "f(window)", "const o = { okno: globalThis }", "return self;",
     "const x = a || top",
+    // Zapis złożony, indeks z dosłowną nazwą, klucz skrócony, el przez ?., call, apply i bind.
+    "obraz.src += adres", "obraz.src ||= adres", "obraz.src ??= adres", "ramka.srcset += x", 'obraz["src"] = adres', "obraz['href'] = adres", 'obraz["src"] += adres',
+    'el("img", { src })', 'el("img", { klasa: "x", src, alt })', 'el("img", { srcset })', "el?.('img', opisy)", "el.call(null, nazwa, opisy)", "el.apply(null, argumenty)", "const f = el.bind(null)",
   ];
   for (const przyklad of PRZYKLADY) {
     assert.ok(REGULY.some(([, wzorzec, dotyczy]) => dotyczy("main.js") && wzorzec.test(przyklad)), przyklad);
@@ -362,9 +375,9 @@ test("N21: reguły adresów łapią literały szablonowe i setAttribute", () => 
   assert.match("`https://x.example/${a}`", /\b(?:https?:\/\/|mailto:)[^\s"'`)<>]*/);
 });
 
-test("N21: odnośniki do stron serwisu tylko do /, /prywatnosc/ i /jak-pobrac-dane-z-elicznika/", () => {
+test("N21: odnośniki do stron serwisu tylko do /, /prywatnosc/ i /jak-pobrac-dane-z-licznika/ (strona wspólna instrukcji pobrania pliku)", () => {
   // „/” to strona główna z napisu w nagłówku, otwierana w nowej karcie (wczytane pliki zostają).
-  const DOZWOLONE = new Set(["/", "/prywatnosc/", "/jak-pobrac-dane-z-elicznika/"]);
+  const DOZWOLONE = new Set(["/", "/prywatnosc/", "/jak-pobrac-dane-z-licznika/"]);
   const znalezione = new Set();
   const zle = [];
   for (const sciezka of pliki()) {
@@ -372,11 +385,11 @@ test("N21: odnośniki do stron serwisu tylko do /, /prywatnosc/ i /jak-pobrac-da
     if (p === "SHA256SUMS") continue;
     const tresc = readFileSync(sciezka, "utf8");
     // Wartość w cudzysłowie, apostrofach albo w literale szablonowym.
-    for (const m of tresc.matchAll(/\bhref(?:\s*=\s*|:\s*)["'`](\/[^"'`]*)["'`]/g)) {
+    for (const m of tresc.matchAll(/\bhref["'`]?(?:\s*=\s*|\s*:\s*)["'`](\/[^"'`]*)["'`]/g)) {
       znalezione.add(m[1]);
       if (!DOZWOLONE.has(m[1])) zle.push(`${p}: ${m[1]}`);
     }
   }
   assert.deepEqual(zle, []);
-  assert.deepEqual([...znalezione].sort(), ["/", "/jak-pobrac-dane-z-elicznika/", "/prywatnosc/"]);
+  assert.deepEqual([...znalezione].sort(), ["/", "/jak-pobrac-dane-z-licznika/", "/prywatnosc/"]);
 });

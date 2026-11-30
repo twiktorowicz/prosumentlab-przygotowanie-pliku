@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { sprawdzAdres, wysylkaDostepna, zipZaDuzy, wynikWysylki, sekundyCzekania, LIMIT_ZIP, CZAS_WYSYLKI_MS, CZEKANIE_OD_MS } from "../app/lib/wysylka.js";
+import { sprawdzAdres, wysylkaDostepna, zipZaDuzy, wynikWysylki, wynikWysylkiKomentarza, sekundyCzekania, LIMIT_ZIP, CZAS_WYSYLKI_MS, CZEKANIE_OD_MS } from "../app/lib/wysylka.js";
 import { rozmiarDoWyswietlenia } from "../app/lib/odmiana.js";
 import { TEKSTY } from "../app/teksty.js";
 
@@ -124,9 +124,9 @@ test("odpowiedzi z błędem: klucz tekstu według kodu i stanu, adres przy polu"
 test("inne kody, 400 innego rodzaju, odpowiedź bez JSON-a i 200 bez przyjęcia: błąd serwera", () => {
   const SERWER = { wyslane: false, klucz: "wysylka_blad_serwera", przyPolu: false };
   for (const odpowiedz of [
-    { status: 400, json: { stan: "zly_numer" } }, { status: 400, json: { stan: "zly_zip" } }, { status: 400, json: null },
-    { status: 403, json: { stan: "zly_origin" } }, { status: 404, json: null }, { status: 405, json: null },
-    { status: 415, json: { stan: "zly_typ" } }, { status: 500, json: null }, { status: 502, json: { stan: "blad_wysylki" } },
+    { status: 400, json: { stan: "zly_numer" } }, { status: 400, json: null },
+    { status: 404, json: null }, { status: 405, json: null },
+    { status: 500, json: null }, { status: 502, json: { stan: "blad_wysylki" } },
     { status: 503, json: { stan: "niedostepne" } },
     // Warstwa przed hostingiem może odpowiedzieć 429 albo 413 bez JSON-a: to błąd serwera.
     { status: 429, json: null }, { status: 413, json: null }, { status: 429, json: { stan: "inny" } },
@@ -136,12 +136,45 @@ test("inne kody, 400 innego rodzaju, odpowiedź bez JSON-a i 200 bez przyjęcia:
   ]) assert.deepEqual(wynikWysylki(odpowiedz), SERWER, JSON.stringify(odpowiedz));
 });
 
+test("N63: odpowiedzi 400 zly_zip, 403 i 415 to błąd trwały: ponowna próba niczego nie zmieni", () => {
+  const TRWALY = { wyslane: false, klucz: "wysylka_blad_trwaly", przyPolu: false };
+  for (const odpowiedz of [
+    { status: 400, json: { stan: "zly_zip" } }, { status: 403, json: { stan: "zly_origin" } }, { status: 415, json: { stan: "zly_typ" } },
+    { status: 403, json: null }, { status: 415, json: null },
+  ]) assert.deepEqual(wynikWysylki(odpowiedz), TRWALY, JSON.stringify(odpowiedz));
+  // 400 zly_adres to nadal błąd przy polu adresu, a 400 zly_zip bez JSON-a (warstwa przed hostingiem) błąd serwera.
+  assert.equal(wynikWysylki({ status: 400, json: { stan: "zly_adres" } }).klucz, "wysylka_adres_blad");
+  assert.equal(wynikWysylki({ status: 400, json: null }).klucz, "wysylka_blad_serwera");
+  assert.equal(TEKSTY.wysylka_blad_trwaly, "Nie udało się przyjąć zgłoszenia i ponowna próba tego nie zmieni. Zapisz plik i wyślij go sam.");
+});
+
+test("N79: wiadomość bez pliku: 400 zly_adres przy polu, 200 z potwierdzeniem i bez, każda inna odpowiedź komentarz_blad", () => {
+  assert.deepEqual(wynikWysylkiKomentarza({ status: 200, json: { stan: "przyjete", numer: "K7M3-Q9TX", potwierdzenie: true } }),
+    { wyslane: true, potwierdzenie: true, klucz: "wyslane_komentarz" });
+  assert.deepEqual(wynikWysylkiKomentarza({ status: 200, json: { stan: "przyjete", numer: "K7M3-Q9TX", potwierdzenie: false } }),
+    { wyslane: true, potwierdzenie: false, klucz: "wyslane_komentarz_bez_potwierdzenia" });
+  assert.deepEqual(wynikWysylkiKomentarza({ status: 400, json: { stan: "zly_adres" } }), { wyslane: false, klucz: "wysylka_adres_blad", przyPolu: true });
+  // 429 limit ma własny tekst wiadomości (bez drogi zapasowej z plikiem), reszta to komentarz_blad.
+  assert.deepEqual(wynikWysylkiKomentarza({ status: 429, json: { stan: "limit" } }), { wyslane: false, klucz: "wysylka_blad_limit_komentarz", przyPolu: false });
+  const BLAD = { wyslane: false, klucz: "komentarz_blad", przyPolu: false };
+  for (const odpowiedz of [
+    { status: 413, json: { stan: "za_duze" } }, { status: 400, json: { stan: "zly_zip" } },
+    { status: 403, json: { stan: "zly_origin" } }, { status: 415, json: { stan: "zly_typ" } }, { status: 500, json: null },
+    { status: 502, json: { stan: "blad_wysylki" } }, { status: 503, json: { stan: "niedostepne" } },
+    { status: 200, json: null }, { status: 200, json: { stan: "przyjete" } }, { status: 429, json: null },
+    null, undefined,
+  ]) assert.deepEqual(wynikWysylkiKomentarza(odpowiedz), BLAD, JSON.stringify(odpowiedz));
+  for (const k of ["wyslane_komentarz", "wyslane_komentarz_bez_potwierdzenia", "komentarz_blad", "wysylka_adres_blad", "wysylka_blad_limit_komentarz"]) assert.ok(k in TEKSTY, k);
+  assert.equal(TEKSTY.wyslane_komentarz.split("{adres}").length, 2);
+  assert.equal(TEKSTY.wyslane_komentarz_bez_potwierdzenia.split("{adres}").length, 2);
+});
+
 test("brak odpowiedzi (błąd sieci, przekroczony czas): błąd sieci", () => {
   for (const brak of [null, undefined]) assert.deepEqual(wynikWysylki(brak), { wyslane: false, klucz: "wysylka_blad_sieci", przyPolu: false });
 });
 
 test("każdy klucz z mapowania odpowiedzi ma tekst", () => {
-  for (const k of ["wysylka_adres_blad", "wysylka_za_duzy", "wysylka_blad_limit", "wysylka_blad_serwera", "wysylka_blad_sieci"]) assert.ok(k in TEKSTY, k);
+  for (const k of ["wysylka_adres_blad", "wysylka_za_duzy", "wysylka_blad_limit", "wysylka_blad_serwera", "wysylka_blad_sieci", "wysylka_blad_trwaly"]) assert.ok(k in TEKSTY, k);
 });
 
 test("tekst odliczania ma wstawkę z liczbą sekund dokładnie raz", () => {

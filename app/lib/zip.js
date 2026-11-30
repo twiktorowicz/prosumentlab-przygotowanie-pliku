@@ -5,6 +5,10 @@
 //   też jest poprawny, tylko większy. Gdy budowa z kompresją się nie powiedzie (na przykład
 //   strumień kompresji zgłosi błąd), cały ZIP powstaje od nowa metodą 0; ZIP nigdy nie miesza
 //   metod. Gdy i to się nie uda, obietnica jest odrzucona.
+// - Stosunek sumy rozmiarów po rozpakowaniu do sumy rozmiarów spakowanych: skrypt przyjmujący
+//   i rozpakowujący odrzucają ZIP ze stosunkiem większym niż 50, a szeroki plik z samymi zerami
+//   daje stosunek bliski tej granicy. Gdy ZIP zbudowany metodą 8 ma stosunek większy niż 40,
+//   powstaje od nowa metodą 0 dla wszystkich plików (taki ZIP jest większy, ale zawsze przechodzi).
 // - Kompresja jest asynchroniczna, więc utworzZip zwraca obietnicę.
 // - CRC-32 liczone z danych przed kompresją; nagłówki podają oba rozmiary (spakowany i po
 //   rozpakowaniu).
@@ -13,6 +17,11 @@
 //   zawartość po rozpakowaniu jest zawsze ta sama).
 // - Bez pól dodatkowych, bez deskryptora danych, bez ZIP64; nazwy plików w ASCII, bez katalogów:
 //   nazwa z „/”, „\” albo „..” jest odrzucana, żeby rozpakowanie nie pisało poza katalog.
+//   Jedyny wyjątek to druga opcja `{ zKatalogami: true }`, którą używa tylko generator danych
+//   testowych do zapisu skoroszytu XLSX (części ze ścieżkami, np. „xl/workbook.xml”). Nadal
+//   odrzucane są „\”, „..”, ścieżka zaczynająca się od „/”, pusty człon („a//b”) i nazwa
+//   kończąca się na „/”. Narzędzie w przeglądarce opcji nie podaje, więc ZIP zgłoszenia ma
+//   nazwy tylko bez katalogów.
 // - Wpisy katalogu centralnego: system 0 (MS-DOS) w polu „wersja tworzenia”, zerowe atrybuty pliku
 //   (wewnętrzne i zewnętrzne), bez komentarzy. Skrypt przyjmujący zgłoszenia odrzuca każdy inny
 //   wpis, bo atrybuty z Uniksa niosą prawa pliku i znacznik dowiązania symbolicznego.
@@ -26,6 +35,8 @@ const DATA_1980 = (0 << 9) | (1 << 5) | 1; // rok 1980 + 0, styczeń, 1. dzień
 // Wersja potrzebna do rozpakowania: 1.0 wystarcza dla zapisu bez kompresji, deflate wymaga 2.0.
 const WERSJA_POTRZEBNA = { 0: 10, 8: 20 };
 const WERSJA_TWORZENIA = 20; // 2.0, system 0 (MS-DOS) w starszym bajcie
+// Największy stosunek rozmiarów (po rozpakowaniu do spakowanych), przy którym zostaje metoda 8.
+const MAKS_STOSUNEK = 40;
 
 // Czy przeglądarka umie kompresować do surowego deflate. Starsze przeglądarki mają
 // CompressionStream tylko z formatami "gzip" i "deflate"; konstruktor zgłasza wtedy wyjątek.
@@ -65,22 +76,28 @@ async function deflateRaw(bajty) {
   return wynik;
 }
 
-export async function utworzZip(pliki) {
+export async function utworzZip(pliki, { zKatalogami = false } = {}) {
   const wpisy = pliki.map(({ nazwa, bajty, crc }) => {
     if (typeof nazwa !== "string" || !/^[\x21-\x7e]+$/.test(nazwa)) throw new Error("nazwa pliku w ZIP-ie musi być w ASCII");
-    if (/[/\\]|\.\./.test(nazwa)) throw new Error("nazwa pliku w ZIP-ie nie może zawierać /, \\ ani ..");
+    if (zKatalogami === true) {
+      if (/\\|\.\.|^\/|\/\/|\/$/.test(nazwa)) throw new Error("nazwa pliku w ZIP-ie: niedozwolona ścieżka");
+    } else if (/[/\\]|\.\./.test(nazwa)) {
+      throw new Error("nazwa pliku w ZIP-ie nie może zawierać /, \\ ani ..");
+    }
     return { nazwa: new TextEncoder().encode(nazwa), bajty, crc: crc ?? crc32(bajty) };
   });
 
   if (kompresjaDostepna()) {
     try {
-      return await zbuduj(wpisy, 8);
+      const w = await zbuduj(wpisy, 8);
+      if (w.razem <= MAKS_STOSUNEK * w.spakowane) return w.zip;
+      // Stosunek za duży dla skryptu przyjmującego: ZIP bez kompresji.
     } catch {
       // Budowa z kompresją nie powiodła się: ZIP bez kompresji, taki sam jak w przeglądarce
       // bez niej.
     }
   }
-  return zbuduj(wpisy, 0);
+  return (await zbuduj(wpisy, 0)).zip;
 }
 
 async function zbuduj(wpisy, metoda) {
@@ -88,6 +105,8 @@ async function zbuduj(wpisy, metoda) {
   for (const w of wpisy) dane.push(metoda === 8 ? await deflateRaw(w.bajty) : w.bajty);
   wpisy = wpisy.map((w, i) => ({ ...w, dane: dane[i] }));
 
+  const razem = wpisy.reduce((s, w) => s + w.bajty.length, 0);
+  const spakowane = wpisy.reduce((s, w) => s + w.dane.length, 0);
   const rozmiarLokalnych = wpisy.reduce((s, w) => s + 30 + w.nazwa.length + w.dane.length, 0);
   const rozmiarKatalogu = wpisy.reduce((s, w) => s + 46 + w.nazwa.length, 0);
   const wynik = new Uint8Array(rozmiarLokalnych + rozmiarKatalogu + 22);
@@ -145,5 +164,5 @@ async function zbuduj(wpisy, metoda) {
   u32(koniecKatalogu - poczatekKatalogu);
   u32(poczatekKatalogu);
   u16(0); // komentarz
-  return wynik;
+  return { zip: wynik, razem, spakowane };
 }

@@ -19,6 +19,7 @@ import {
   SERIA_ODDANIE,
   SERIA_POBOR,
   SERIE_BIERNE,
+  SERIE_DODATKOWE,
 } from "../narzedzia/generator.mjs";
 
 const KORZEN = fileURLToPath(new URL("..", import.meta.url));
@@ -154,7 +155,7 @@ test("liczba godzin miesiąca: III 2025 = 743, X 2025 = 745, II 2024 = 696", () 
   assert.equal(godziny("2024-02-01", "2024-02-29"), 696);
 });
 
-test("strefy G13: dni robocze lato i zima, sobota, święta; G11 cała doba „Reszta dnia”", () => {
+test("strefy G13: dni robocze lato i zima, sobota, święta; G11 cała doba „Cała doba”", () => {
   const strefy = (dzien, taryfa = "G13") => {
     const w = seria(wiersze(generuj({ od: dzien, do: dzien, taryfa, ziarno: 1 })), SERIA_POBOR);
     return w.map((p) => p[2]);
@@ -179,7 +180,21 @@ test("strefy G13: dni robocze lato i zima, sobota, święta; G11 cała doba „R
   assert.deepEqual(strefy("2025-11-11"), resztaDoby, "11 listopada, wtorek");
   assert.deepEqual(strefy("2025-12-24"), resztaDoby, "Wigilia, wolna od 2025 r.");
   assert.deepEqual(strefy("2024-12-24"), doba([7, 13], [16, 21]), "Wigilia 2024 r. była dniem roboczym");
-  assert.deepEqual(strefy("2025-04-16", "G11"), resztaDoby);
+  // G11: etykieta z prawdziwego pliku, w każdej godzinie, także w dniu roboczym i w święto.
+  const calaDoba = Array(24).fill("Cała doba");
+  assert.deepEqual(strefy("2025-04-16", "G11"), calaDoba);
+  assert.deepEqual(strefy("2025-04-19", "G11"), calaDoba, "sobota");
+  assert.deepEqual(strefy("2025-12-24", "G11"), calaDoba, "Wigilia");
+});
+
+test("G11: wszystkie etykiety w pliku to „Cała doba”, także w dobie zmiany czasu i w obu seriach", () => {
+  const w = wiersze(generuj({ od: "2025-10-25", do: "2025-10-27", taryfa: "G11", ziarno: 1, bierna: true }));
+  assert.ok(w.length > 0);
+  assert.deepEqual([...new Set(w.map((p) => p[2]))], ["Cała doba"]);
+  // Surowy plik: „ł” w ISO-8859-2 to bajt B3, etykieta nie zmienia kodowania pliku.
+  const surowy = dekodujIso(generuj({ od: "2025-10-25", do: "2025-10-27", taryfa: "G11", ziarno: 1 }).surowy);
+  assert.ok(surowy.includes(";Cała doba;"));
+  assert.ok(!surowy.includes("Reszta dnia"));
 });
 
 test("zmiana taryfy z G13 na G11 od wskazanego dnia", () => {
@@ -188,7 +203,8 @@ test("zmiana taryfy z G13 na G11 od wskazanego dnia", () => {
     SERIA_POBOR,
   );
   assert.ok(w.slice(0, 24).some((p) => p[2] !== "Reszta dnia"));
-  assert.ok(w.slice(24).every((p) => p[2] === "Reszta dnia"));
+  assert.ok(w.slice(24).every((p) => p[2] === "Cała doba"));
+  assert.ok(w.slice(0, 24).every((p) => p[2] !== "Cała doba"), "G13 nie używa etykiety G11");
 });
 
 test("ta sama godzina ma tę samą wartość w plikach o różnym zakresie", () => {
@@ -311,6 +327,49 @@ test("energia bierna: dwie serie pod nazwami z eLicznika, bloki w kolejności al
   const kolejnosc = [...new Set(w.map((p) => p[0]))];
   assert.deepEqual(kolejnosc, [...SERIE_BIERNE, SERIA_ODDANIE, SERIA_POBOR]);
   assert.deepEqual(kolejnosc, [...kolejnosc].sort());
+});
+
+test("serie dodatkowe: cztery nazwy z eLicznika, bloki w kolejności alfabetycznej, „netto” wynika z serii bez zbilansowania", () => {
+  assert.deepEqual(SERIE_DODATKOWE, [
+    "energia bierna indukcyjna pobrana",
+    "energia bierna pojemnościowa pobrana",
+    "energia czynna oddana",
+    "energia czynna pobrana",
+  ]);
+  const w = wiersze(generuj({ od: "2025-02-03", do: "2025-02-03", ziarno: 1, dodatkowe: SERIE_DODATKOWE }));
+  assert.equal(w.length, 144, "sześć serii po 24 godziny");
+  const kolejnosc = [...new Set(w.map((p) => p[0]))];
+  assert.deepEqual(kolejnosc, [...SERIE_DODATKOWE, SERIA_ODDANIE, SERIA_POBOR].sort());
+  assert.equal(kolejnosc.length, 6);
+  // W każdej godzinie: pobrana netto = max(0, pobrana − oddana), oddana netto = max(0, oddana − pobrana).
+  const wh = (p) => Number(p[3].replace(",", ""));
+  const pobrana = seria(w, "energia czynna pobrana").map(wh);
+  const oddana = seria(w, "energia czynna oddana").map(wh);
+  const pobor = seria(w, SERIA_POBOR).map(wh);
+  const oddanie = seria(w, SERIA_ODDANIE).map(wh);
+  assert.ok(pobrana.some((x, i) => x > 0 && oddana[i] > 0), "w części godzin obie serie bez zbilansowania są niezerowe");
+  pobrana.forEach((x, i) => {
+    assert.equal(pobor[i], Math.max(0, x - oddana[i]), `pobór w godzinie ${i}`);
+    assert.equal(oddanie[i], Math.max(0, oddana[i] - x), `oddanie w godzinie ${i}`);
+  });
+});
+
+test("serie dodatkowe: dowolny podzbiór, opcja bierna to dwie serie energii biernej, nieznana nazwa to błąd", () => {
+  const nazwy = (opcje) => [...new Set(wiersze(generuj({ od: "2025-02-03", do: "2025-02-03", ziarno: 1, ...opcje })).map((p) => p[0]))];
+  assert.deepEqual(nazwy({ dodatkowe: ["energia czynna pobrana"] }), [SERIA_ODDANIE, "energia czynna pobrana", SERIA_POBOR], "alfabetycznie");
+  assert.deepEqual(nazwy({ dodatkowe: [] }), [SERIA_ODDANIE, SERIA_POBOR]);
+  assert.deepEqual(nazwy({ bierna: true }), [...SERIE_BIERNE, SERIA_ODDANIE, SERIA_POBOR]);
+  assert.deepEqual(nazwy({ bierna: true, dodatkowe: ["energia czynna oddana"] }), [...SERIE_BIERNE, "energia czynna oddana", SERIA_ODDANIE, SERIA_POBOR]);
+  assert.throws(() => generuj({ od: "2025-02-03", do: "2025-02-03", dodatkowe: ["energia czynna inna"] }), /nieznana seria dodatkowa/);
+  assert.throws(() => generuj({ od: "2025-02-03", do: "2025-02-03", dodatkowe: [SERIA_POBOR] }), /nieznana seria dodatkowa/);
+});
+
+test("serie dodatkowe z wiersza poleceń: --dodatkowe z listą skrótów albo „wszystkie”", () => {
+  const generator = join(KORZEN, "narzedzia", "generator.mjs");
+  const wynik = (...opcje) => execFileSync(process.execPath, [generator, "--od", "2025-02-03", "--do", "2025-02-03", "--lf", "--kodowanie", "utf-8", ...opcje]);
+  assert.deepEqual(wynik("--dodatkowe", "wszystkie"), Buffer.from(generuj({ od: "2025-02-03", do: "2025-02-03", dodatkowe: SERIE_DODATKOWE, koniecLinii: "\n", kodowanie: "utf-8" }).surowy));
+  assert.deepEqual(wynik("--dodatkowe", "pobrana,oddana"), Buffer.from(generuj({ od: "2025-02-03", do: "2025-02-03", dodatkowe: ["energia czynna pobrana", "energia czynna oddana"], koniecLinii: "\n", kodowanie: "utf-8" }).surowy));
+  assert.throws(() => wynik("--dodatkowe", "inna"), /Command failed/);
 });
 
 test("plik surowy w UTF-8, z BOM i z LF", () => {

@@ -177,7 +177,7 @@ test("formularz poprawnej budowy z każdym kluczem przechodzi", () => {
   const faktury = JSON.parse(new TextDecoder().decode(zip[1].bajty));
   assert.equal(faktury.raport.operator_dystrybucyjny, "tauron_dystrybucja");
   const instalacja = JSON.parse(new TextDecoder().decode(zip[2].bajty));
-  assert.equal(instalacja.wersja_formatu, 2);
+  assert.equal(instalacja.wersja_formatu, 3);
   assert.deepEqual(instalacja.zmiany, [{ rodzaj: "rozbudowa_pv", miesiac: "2025-06", moc_przed_kwp: "2.50" }]);
 });
 

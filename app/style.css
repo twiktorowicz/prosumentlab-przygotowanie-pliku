@@ -176,8 +176,8 @@ a:hover { color: var(--zielen-najechanie); }
 .naglowek .tresc, .kroki, .kreator-przyciski, .stopka .tresc { max-width: 820px; }
 .kroki { padding-top: 24px; }
 
-/* Krok kreatora: widoczny jest jeden, w białej karcie. */
-.krok {
+/* Krok kreatora: widoczny jest jeden, w białej karcie. Ekran wiadomości bez pliku to ta sama karta. */
+.krok, .ekran-wiadomosc {
   background: var(--biel);
   border: 1px solid var(--linia);
   border-radius: 14px;
@@ -298,7 +298,7 @@ input[type="text"], input[type="date"], select {
   color: var(--atrament);
   font: 400 17px var(--sans);
 }
-input[inputmode="decimal"] { font-family: var(--mono); max-width: 12em; }
+input[inputmode="decimal"], input[inputmode="numeric"] { font-family: var(--mono); max-width: 12em; }
 .opcje { display: flex; flex-wrap: wrap; gap: 8px; }
 .opcja {
   display: inline-flex;
@@ -354,6 +354,9 @@ input[inputmode="decimal"] { font-family: var(--mono); max-width: 12em; }
 .zmiana-szczegoly .miesiac-rok { margin-top: 0; }
 .zmiana-szczegoly .pole { margin: 16px 0 0; }
 .podpis { margin: 0 0 8px; font-size: 15px; }
+/* Oferta na magazyn: tekst nad dwoma polami, w jednej grupie. */
+.oferta { margin: 0 0 20px; }
+.oferta > p { margin: 0 0 12px; }
 
 .zgoda { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: start; }
 .zgoda input { width: 22px; height: 22px; margin: 4px 0 0; accent-color: var(--zielen); }
@@ -419,6 +422,60 @@ table { border-collapse: collapse; width: 100%; font-size: 15px; }
 th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--linia-wewn); vertical-align: top; }
 th { border-bottom-color: var(--linia); font-weight: 600; }
 td.liczba, th.liczba { text-align: right; font-family: var(--mono); }
+/* Plik w trybie ogólnym: karta pliku z listą kolumn, rolami i początkiem pliku wyjściowego. Lista
+   kolumn to lista pozycji z polem wyboru; usunięta kolumna ma przekreśloną nazwę. Tabela z początkiem
+   pliku przewija się w poziomie we własnej ramce (na wąskim ekranie strona się nie przewija). */
+.plik-ogolny { margin-top: 12px; }
+.plik-ogolny > p { margin: 8px 0 0; font-size: 15px; }
+.plik-ogolny .dane-pliku { margin: 8px 0 0; }
+.plik-ogolny .tabela-przewijana { margin: 8px 0 12px; border: 1px solid var(--linia-wewn); border-radius: 6px; }
+.plik-ogolny table { width: auto; min-width: 100%; white-space: nowrap; font-family: var(--mono); font-size: 13px; }
+.plik-ogolny th { background: var(--papier); }
+.pole-operatora { margin: 12px 0 0; }
+.pole-operatora label { display: block; font-weight: 500; margin-bottom: 6px; }
+.tytul-podgladu { margin: 12px 0 0; font-weight: 500; }
+.kolumny { list-style: none; margin: 12px 0 0; padding: 0; }
+.kolumna { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 4px 10px; padding: 12px 0; border-top: 1px solid var(--linia-wewn); }
+.kolumna:first-child { border-top: 0; }
+.kolumna input[type="checkbox"] { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--zielen); }
+.kol-nazwa { font-weight: 500; overflow-wrap: anywhere; }
+.kolumna.usunieta .kol-nazwa-tekst { text-decoration: line-through; color: var(--pomocniczy); }
+.kol-rodzaj { font-size: 14px; color: var(--pomocniczy); font-weight: 400; }
+.kol-wartosci { font: 13px/1.4 var(--mono); color: var(--atrament); overflow-wrap: anywhere; }
+.kol-rola { font-size: 15px; }
+.kol-rola label { display: block; font-size: 14px; color: var(--pomocniczy); margin-top: 6px; }
+.kol-rola select { min-height: 40px; margin-top: 2px; font-size: 15px; }
+.kol-powod { font-size: 14px; color: var(--tekst-ostrzezenia); }
+.kolumna .przycisk-tekstowy { padding: 0; min-height: 36px; display: block; }
+
+/* Pole uwag i licznik znaków; wiadomość bez pliku. */
+textarea {
+  display: block;
+  width: 100%;
+  max-width: 36em;
+  min-height: 96px;
+  padding: 8px 12px;
+  border: 1px solid var(--linia);
+  border-radius: 10px;
+  background: var(--biel);
+  color: var(--atrament);
+  font: 400 17px/1.5 var(--sans);
+  resize: vertical;
+}
+.licznik { margin: 4px 0 8px; font: 13px var(--mono); color: var(--pomocniczy); }
+.pole-komentarz { margin-top: 20px; }
+.opcja-zgody { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; align-items: start; }
+.opcja-zgody input { width: 20px; height: 20px; margin: 3px 0 0; accent-color: var(--zielen); }
+.przyciski-wiadomosci { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+#w-wyslij { min-height: 52px; min-width: 14em; font-size: 18px; }
+#w-odcisk-pokaz { display: block; padding: 0; }
+#w-odcisk-tresc { margin: 8px 0 0; max-height: 24em; overflow: auto; }
+#wiadomosc-odcisk { margin: 0 0 20px; background: var(--tlo-potwierdzenia); }
+#wiadomosc-co { margin: 0 0 16px; }
+#w-komunikat { margin-bottom: 12px; }
+#ekran-wiadomosc .pole > select { max-width: 22em; }
+#w-wyslane-potwierdzenie .adres { overflow-wrap: anywhere; }
+
 pre.wiersze {
   margin: 0 0 16px;
   padding: 12px;
@@ -438,7 +495,7 @@ pre.wiersze {
   .tresc { padding: 0 20px; }
   h1 { font-size: 26px; }
   .wstep { font-size: 17px; }
-  .krok { padding: 20px 16px; }
+  .krok, .ekran-wiadomosc { padding: 20px 16px; }
   .naglowek { padding: 16px 0 12px; }
   .kroki { padding-top: 16px; }
 }

@@ -8,7 +8,8 @@
 //   127.0.0.1 albo localhost. Gdzie indziej (plik otwarty lokalnie, serwer próbny w sieci domowej,
 //   inna strona po HTTP) zostaje tylko zapis pliku.
 // - Limit rozmiaru ZIP-a, limit czasu żądania i odliczanie sekund do jego końca.
-// - Zamiana odpowiedzi skryptu przyjmującego na klucz tekstu z app/teksty.js.
+// - Zamiana odpowiedzi skryptu przyjmującego na klucz tekstu z app/teksty.js: osobno dla zgłoszenia
+//   z plikami (wynikWysylki) i dla wiadomości bez pliku (wynikWysylkiKomentarza).
 
 import { obiekt } from "./json.js";
 
@@ -81,9 +82,33 @@ export function wynikWysylki(odpowiedz) {
   const stan = obiekt(json) ? json.stan : undefined;
   if (status === 200 && stan === "przyjete" && typeof json.potwierdzenie === "boolean") return { wyslane: true, potwierdzenie: json.potwierdzenie };
   if (status === 400 && stan === "zly_adres") return blad("wysylka_adres_blad", true);
+  // Odrzucenia, których ponowienie niczego nie zmieni: ZIP niezgodny z regułami skryptu (400 zly_zip),
+  // zły Origin (403) i zły typ treści (415). Klient dostaje drogę zapasową bez zachęty do ponowienia.
+  if ((status === 400 && stan === "zly_zip") || status === 403 || status === 415) return blad("wysylka_blad_trwaly");
   if (status === 413 && stan === "za_duze") return blad("wysylka_za_duzy");
   if (status === 429 && stan === "limit") return blad("wysylka_blad_limit");
   // Pozostałe kody, inne stany przy 400, odpowiedzi bez JSON-a (także z warstwy przed hostingiem)
   // i 200 bez przyjęcia.
   return blad("wysylka_blad_serwera");
+}
+
+/**
+ * Odpowiedź skryptu przyjmującego na wiadomość bez pliku (zgłoszenie z samym komentarzem). Drogi
+ * zapasowej z plikiem nie ma, więc każdy błąd poza złym adresem to jeden tekst z adresem do
+ * napisania. 429 limit ma własny tekst (bez drogi zapasowej z plikiem). 400 zly_adres: błąd przy
+ * polu adresu. 200 przyjęte: `klucz` tekstu potwierdzenia
+ * (z potwierdzeniem albo bez niego).
+ * @returns {{ wyslane: true, potwierdzenie: boolean, klucz: string }
+ *   | { wyslane: false, klucz: string, przyPolu: boolean }}
+ */
+export function wynikWysylkiKomentarza(odpowiedz) {
+  if (!odpowiedz) return blad("komentarz_blad");
+  const { status, json } = odpowiedz;
+  const stan = obiekt(json) ? json.stan : undefined;
+  if (status === 200 && stan === "przyjete" && typeof json.potwierdzenie === "boolean") {
+    return { wyslane: true, potwierdzenie: json.potwierdzenie, klucz: json.potwierdzenie ? "wyslane_komentarz" : "wyslane_komentarz_bez_potwierdzenia" };
+  }
+  if (status === 400 && stan === "zly_adres") return blad("wysylka_adres_blad", true);
+  if (status === 429 && stan === "limit") return blad("wysylka_blad_limit_komentarz");
+  return blad("komentarz_blad");
 }

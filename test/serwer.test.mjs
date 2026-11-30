@@ -303,6 +303,10 @@ test("atrapa zgłoszeń: każda odpowiedź z kodem, stanem i nagłówkami jak w 
       ["za-duze", 413, { stan: "za_duze" }],
       ["limit", 429, { stan: "limit" }],
       ["niedostepne", 503, { stan: "niedostepne" }],
+      // Odrzucenia, których ponowienie niczego nie zmieni (strona: wysylka_blad_trwaly).
+      ["zly-zip", 400, { stan: "zly_zip" }],
+      ["zabronione", 403, { stan: "zabronione" }],
+      ["zly-typ", 415, { stan: "zly_typ" }],
     ];
     for (const [lokalna, kod, json] of przypadki) {
       const o = await wyslij({ port: p, naglowki: adres(lokalna) });
@@ -450,6 +454,6 @@ test("wiersz poleceń --zgloszenie: komunikat startu o atrapie; żądanie nie tr
 test("komunikat startu z atrapą zgłoszeń opisuje, jak wybrać odpowiedź", () => {
   const k = komunikatStartu("127.0.0.1", 8000, { zgloszenie: true });
   assert.match(k, /POST \/zgloszenie\//);
-  for (const lokalna of ["bez-potwierdzenia", "zly-adres", "za-duze", "limit", "niedostepne", "brak-odpowiedzi"]) assert.ok(k.includes(lokalna), lokalna);
+  for (const lokalna of ["bez-potwierdzenia", "zly-adres", "za-duze", "limit", "niedostepne", "zly-zip", "zabronione", "zly-typ", "brak-odpowiedzi"]) assert.ok(k.includes(lokalna), lokalna);
   assert.doesNotMatch(komunikatStartu("127.0.0.1", 8000), /zgloszenie/);
 });

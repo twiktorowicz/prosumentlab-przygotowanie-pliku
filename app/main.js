@@ -1,20 +1,32 @@
 // Obsługa strony narzędzia. Cała logika danych jest w app/lib/ (bez DOM); tu tylko:
-// odczyt plików wybranych przez klienta, zebranie pól formularza, kreator z sześcioma krokami,
-// pokazanie wyniku, zapis ZIP-a na urządzeniu i wysyłka zgłoszenia. Teksty pochodzą wyłącznie
-// z teksty.js i trafiają na stronę jako tekst (textContent), nigdy jako HTML. Strona wysyła
-// tylko zgłoszenie: jedno żądanie pod /zgloszenie/ po wybraniu „Wyślij zgłoszenie” (wyslij).
-// Niczego nie zapisuje w przeglądarce: po zamknięciu karty dane znikają.
+// odczyt plików wybranych przez klienta (raport z eLicznika, plik innego operatora, arkusz), lista
+// kolumn i decyzje klienta w trybie ogólnym, zebranie pól formularza, kreator z sześcioma krokami,
+// ekran wiadomości bez pliku, pokazanie wyniku, zapis ZIP-a na urządzeniu i wysyłka. Teksty pochodzą
+// wyłącznie z teksty.js i trafiają na stronę jako tekst (textContent), nigdy jako HTML; tekst
+// z pliku klienta (nazwa kolumny, nazwa arkusza, wartości) też. Strona wysyła tylko zgłoszenie albo
+// wiadomość: jedno żądanie pod /zgloszenie/ po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”
+// (to samo wywołanie w funkcji wyslij). Niczego nie zapisuje w przeglądarce: po zamknięciu karty
+// dane znikają.
 
 import { TEKSTY } from "./teksty.js";
-import { tekst, znacznikPolski, dataPolska, miesiacZRokiem, kwhDoWyswietlenia, rozmiarDoWyswietlenia } from "./lib/odmiana.js";
-import { przygotujPliki, zlozZgloszenie, utworzZipZgloszenia, odnosnikMailto, nazwaZip, WERSJA, ADRES, MAKS_PLIKOW } from "./lib/zgloszenie.js";
+import { tekst, wypelnij, znacznikPolski, dataPolska, miesiacZRokiem, kwhDoWyswietlenia, rozmiarDoWyswietlenia } from "./lib/odmiana.js";
+import { utworzZipZgloszenia, odnosnikMailto, nazwaZip, WERSJA, ADRES, MAKS_PLIKOW } from "./lib/zgloszenie.js";
+import { wstawkiZakresu, zlozZestawPlikow } from "./lib/ogolny-zestaw.js";
+import { zlozZgloszenieZestawu, zlozZgloszenieKomentarz } from "./lib/zgloszenie-ogolny.js";
+import { odczytajPlik, widok, podglad, zmienKolumny, zmienRole, zmienJednostke, KLUCZE_POSTACI, KLUCZE_UKLADOW, OPERATORZY, ROLE, JEDNOSTKI } from "./lib/ogolny.js";
+import { wierszeKolumn, przytnij } from "./lib/ogolny-lista.js";
+import { odciskPliku, MAKS_ODCISK } from "./lib/odcisk.js";
+import { przygotujKomentarz } from "./lib/komentarz.js";
+import { doJson } from "./lib/json.js";
 import { losowyNumer } from "./lib/numer.js";
 import { LIMIT_BAJTOW } from "./lib/dekodowanie.js";
 import { liczbaZCyfr, czytajCene, zeroPrzedPrzecinkiem } from "./lib/kwoty.js";
 import { ROK_MIN, dwie } from "./lib/kalendarz.js";
-import { okresMiesiaca, sprzedawcaZListy, STREFY_KOLEJNOSC, STREFY } from "./lib/formularz.js";
+import { brakujaceKroku2, okresMiesiaca, okresyProdukcji, sprzedawcaZListy, STREFY_KOLEJNOSC } from "./lib/formularz.js";
+import { grupyOperatora, kluczNazwStref, polaCen } from "./lib/taryfy.js";
+import { KROKI, nastepnyKrok, poprzedniKrok } from "./lib/kroki.js";
 import { miesiaceFaktury } from "./lib/zakres.js";
-import { sprawdzAdres, wysylkaDostepna, zipZaDuzy, wynikWysylki, sekundyCzekania, CZAS_WYSYLKI_MS } from "./lib/wysylka.js";
+import { sprawdzAdres, wysylkaDostepna, zipZaDuzy, wynikWysylki, wynikWysylkiKomentarza, sekundyCzekania, CZAS_WYSYLKI_MS } from "./lib/wysylka.js";
 
 const t = (klucz, wstawki) => tekst(TEKSTY, klucz, wstawki);
 // Bez drugiego argumentu szukają w całym dokumencie. Obiekt dokumentu nie trafia do parametru,
@@ -42,21 +54,36 @@ const pokaz = (e, widoczny) => {
 
 const NUMER = losowyNumer();
 const ADRES_REPOZYTORIUM = `https://github.com/twiktorowicz/prosumentlab-przygotowanie-pliku/releases/tag/v${WERSJA}`;
-// Pozycje listy plików w kolejności dodania: { nazwa, plik (File), bajty, stan }. Stan:
-// "czeka" (jeszcze nie czytany), "wczytany", "za_duzy", "blad_odczytu". Czytane są tylko
-// pozycje z pierwszej dziesiątki; dalsze nie trafiają do pamięci.
+// Pozycje listy plików w kolejności dodania: { id, nazwa, plik (File), bajty, stan, odczyt }. Stan:
+// "czeka" (jeszcze nie czytany), "wczytany", "za_duzy", "blad_odczytu". Czytane są tylko pozycje
+// z pierwszych MAKS_PLIKOW; dalsze nie trafiają do pamięci. Bajty wczytanych plików zostają w pamięci
+// (do MAKS_PLIKOW plików po najwyżej 10 MB), bo tryb Taurona składa z nich zgłoszenie, a usunięcie
+// pozycji z listy może wprowadzić do pierwszych MAKS_PLIKOW plik czekający. `odczyt` to wynik
+// odczytajPlik: dla pliku w trybie ogólnym razem z decyzjami klienta (kolumny, role, jednostka),
+// które zmieniają tylko stan pliku i nie wymagają ponownego czytania. Ostatnie próby dodania pliku
+// (`probowane`) trzymają tylko obiekty File, a opis układu do wiadomości czyta je po jednym.
 const pliki = [];
+let numerPliku = 0;
 let czytanie = false; // trwa odczyt plików: dodawanie i usuwanie są nieaktywne
-let przygotowane = null; // odczyt plików: liczony tylko przy zmianie listy plików
-let wynikiPlikow = new Map(); // pozycja na liście -> wynik z przygotujPliki
+// Zestaw plików (tryb, układ, zakres, blokady): liczony przy zmianie listy plików, decyzji klienta
+// w pliku, operatora i nigdy przy zmianie pola formularza. W trybie Taurona niesie też wynik
+// odczytu raportów (zestaw.tauron), którego zmiana pola nie liczy od nowa.
+let zestaw = null;
+let operatorKlienta = ""; // operator wybrany przez klienta dla pliku o nieznanym układzie
+const rozwiniete = new Map(); // id pliku -> zbiór pierwszych kolumn grup rozwiniętych przez klienta
+// Ostatnie próby dodania pliku w tej sesji (File, bez treści w pamięci): z nich powstaje opis układu
+// do wiadomości bez pliku. Pliki, które klient usunął z listy, też się liczą.
+const probowane = [];
 let wynik = null;
 let odlozone = null;
 let czekaPrzeliczenie = false; // zmiana pola czeka na odłożone przeliczenie
 
-// Kreator: sześć kroków na jednej stronie, widoczny jeden. Stan tylko w pamięci; przycisk „wstecz”
-// przeglądarki nie zmienia kroku (bez historii przeglądarki).
-const KROKI = 6;
+// Kreator: sześć kroków na jednej stronie, widoczny jeden (liczba kroków i kolejność w lib/kroki.js).
+// Stan tylko w pamięci; przycisk „wstecz” przeglądarki nie zmienia kroku (bez historii przeglądarki).
 let aktualnyKrok = 1;
+// Ekran: "kreator" (sześć kroków) albo "wiadomosc" (wiadomość bez pliku, jeden ekran). Oba mają to
+// samo wysyłanie (funkcja wyslij) i ten sam sposób przygotowania ZIP-a.
+let ekran = "kreator";
 // Widok kroku 6: "wysylka" (adres i przycisk wysyłki), "zapasowa" (zapis pliku i wiadomość),
 // "wyslane" (ekran po wysłaniu).
 let widok6 = "wysylka";
@@ -77,6 +104,15 @@ let wysylkaTrwa = false;
 let bladWysylki = null; // klucz tekstu po nieudanej wysyłce
 let wyslanyAdres = "";
 let wyslanePotwierdzenie = true;
+// Wiadomość bez pliku ma własny numer, nowy przy każdej próbie wysłania (skrypt rozpakowujący nie
+// rozpakuje dwóch zgłoszeń pod tym samym numerem). Numer zgłoszenia z plikami się nie zmienia.
+let numerWiadomosci = losowyNumer();
+const numerZgloszenia = () => (ekran === "wiadomosc" ? numerWiadomosci : NUMER);
+// Opis układu prób dodania pliku: { sygnatura, wpisy } liczony przy wejściu na ekran wiadomości.
+let opisPlikow = null;
+let pustaWiadomosc = false; // klient próbował wysłać pustą wiadomość: pokazujemy komentarz_tylko_pusty
+let kluczWyslanejWiadomosci = "wyslane_komentarz";
+let bezPotwierdzenia = null; // tekst po odpowiedzi 200 bez potwierdzenia na ekranie wiadomości
 // Zapisy w tej wizycie: bajty ostatniego ZIP-a i to, czy kiedykolwiek zapisano ZIP o innej treści.
 // Gdy treści były różne, każdy kolejny zapis różni się od co najmniej jednego wcześniejszego.
 let poprzedniZapis = null;
@@ -95,7 +131,8 @@ function wstawTeksty() {
     if (Array.isArray(wartosc)) e.replaceChildren(...wartosc.map((w) => el("li", { tekst: w })));
     else e.textContent = wartosc;
   }
-  $("#rysunek-faktury").setAttribute("aria-label", t("faktura_rysunek_opis"));
+  // Rysunek faktury stoi w krokach 2 i 3 (dwa bloki), więc opis dostaje każdy przez klasę.
+  for (const r of $$(".rysunek-strony")) r.setAttribute("aria-label", t("faktura_rysunek_opis"));
 
   // Zgoda: odnośnik do informacji o przetwarzaniu danych stoi poza etykietą pola, żeby
   // dotknięcie go nie zaznaczało zgody.
@@ -115,6 +152,7 @@ function wstawTeksty() {
 
   $("#numer").replaceChildren(...zdanieZNumerem());
   $("#wysylka-co").replaceChildren(...zdanieZNumerem("wysylka_co"));
+  $("#w-wyslane-numer").textContent = numerWiadomosci;
   $("#mailto-bez-zalacznika").textContent = t("mailto_bez_zalacznika", { plik: nazwaZip(NUMER) });
   $("#wyslane-numer").textContent = NUMER;
 
@@ -131,14 +169,15 @@ function wstawTeksty() {
     $("#wyslane-brak").replaceChildren(brak.slice(0, miejscePoprawy), przycisk, brak.slice(miejscePoprawy + popraw.length));
   }
 
-  // Instrukcja pobrania pliku: odnośnik na słowach z tekstu, w nowej karcie (jak przy zgodzie).
-  // Fraza służy tylko do znalezienia miejsca podziału; bez niej zostaje sam tekst.
+  // Instrukcja pobrania pliku: odnośnik na słowach z tekstu, w nowej karcie (jak przy zgodzie), do
+  // strony wspólnej z wyborem operatora. Fraza służy tylko do znalezienia miejsca podziału; bez niej
+  // zostaje sam tekst.
   const instrukcja = t("plik_instrukcja");
-  const fraza = "jak go pobrać z eLicznika";
+  const fraza = "jak go pobrać od swojego operatora";
   const miejsce = instrukcja.indexOf(fraza);
   $("#plik-instrukcja").replaceChildren(...(miejsce < 0 ? [instrukcja] : [
     instrukcja.slice(0, miejsce),
-    el("a", { href: "/jak-pobrac-dane-z-elicznika/", target: "_blank", rel: "noopener noreferrer", tekst: fraza }),
+    el("a", { href: "/jak-pobrac-dane-z-licznika/", target: "_blank", rel: "noopener noreferrer", tekst: fraza }),
     instrukcja.slice(miejsce + fraza.length),
   ]));
 
@@ -188,13 +227,30 @@ function wartoscPola(nazwa) {
 // przeglądarkach). Wartość RRRR-MM powstaje tylko, gdy wybrane są obie części. Lata od bieżącego
 // wstecz do `rokOd`; obie listy puste na starcie.
 function listyMiesiacaIRoku(nazwa, rokOd = ROK_MIN) {
-  const rokBiezacy = liczbaZCyfr(dzisiaj().slice(0, 4));
   const miesiac = el("select", { "aria-label": t("instalacja_miesiac"), "data-czesc": "miesiac" }, el("option", { value: "", tekst: t("instalacja_miesiac") }),
     ...TEKSTY.miesiace_mianownik.map((m, i) => el("option", { value: dwie(i + 1), tekst: m })));
+  const rok = el("select", { "aria-label": t("instalacja_rok"), "data-czesc": "rok" }, ...pozycjeLat(rokOd));
+  return el("div", { klasa: "miesiac-rok", "data-miesiac": nazwa, "data-rok-od": String(rokOd) }, miesiac, rok);
+}
+
+// Pozycje listy lat: pusta, potem lata od bieżącego (z dzisiejszej daty) wstecz do `rokOd`.
+function pozycjeLat(rokOd) {
+  const rokBiezacy = liczbaZCyfr(dzisiaj().slice(0, 4));
   const lata = [];
   for (let r = rokBiezacy; r >= rokOd; r--) lata.push(el("option", { value: String(r), tekst: String(r) }));
-  const rok = el("select", { "aria-label": t("instalacja_rok"), "data-czesc": "rok" }, el("option", { value: "", tekst: t("instalacja_rok") }), ...lata);
-  return el("div", { klasa: "miesiac-rok", "data-miesiac": nazwa }, miesiac, rok);
+  return [el("option", { value: "", tekst: t("instalacja_rok") }), ...lata];
+}
+
+// Lata w listach miesiąca i roku liczone od dzisiejszej daty przy wejściu do kroków, w których te listy
+// stoją (faktura w kroku 2, magazyn i zmiany w kroku 4), tak jak lista okresów produkcji: strona może
+// być otwarta przez przełom roku. Wybrany rok zostaje (lata tylko przybywają).
+function odswiezLata() {
+  for (const kontener of $$(".miesiac-rok")) {
+    const rok = $('[data-czesc="rok"]', kontener);
+    const wybrany = rok.value;
+    rok.replaceChildren(...pozycjeLat(liczbaZCyfr(kontener.dataset.rokOd)));
+    rok.value = wybrany;
+  }
 }
 
 // Miesiąc faktury: lata od początku net-billingu.
@@ -254,7 +310,7 @@ function zbudujListeMiesiecy() {
   const poprzedni = byla ? lista.value : "";
   const zListy = poprzedni !== INNY_MIESIAC ? poprzedni : "";
   const rokBiezacy = liczbaZCyfr(dzisiaj().slice(0, 4));
-  miesiaceZPliku = miesiaceFaktury(przygotowane.analiza, { odRoku: ROK_FAKTURY_OD, doRoku: rokBiezacy });
+  miesiaceZPliku = miesiaceFaktury(analizaZestawu(), { odRoku: ROK_FAKTURY_OD, doRoku: rokBiezacy });
   const jest = miesiaceZPliku.length > 0;
   const naLiscie = miesiaceZPliku.some((m) => m.wartosc === zListy);
   if (zListy && !naLiscie) ustawDwieListy(polaMiesiaca, zListy);
@@ -272,13 +328,22 @@ function zbudujListeMiesiecy() {
 
 let strefInnej = 1;
 const wartosciCen = { jedna: "", strefy: [] };
+// Liczba pól stref zbudowanych ostatnio: gdy zmiana operatora odbierze grupie taryfowej miejsce na liście,
+// pola z wpisanymi cenami zostają (z numerami zamiast nazw) do ponownego przypisania grupy.
+let ostatnioStref = 0;
 
-// Nazwy stref z taryfy TAURON Dystrybucja: G12 dzienna i nocna, G12w szczytowa i pozaszczytowa.
-function nazwyStref(taryfa) {
-  if (taryfa === "g12") return TEKSTY.strefy_g12;
-  if (taryfa === "g12w") return TEKSTY.strefy_g12w;
-  if (taryfa === "g13") return TEKSTY.strefy_g13;
-  return Array.from({ length: strefInnej }, (_, i) => t("strefa_inna", { n: i + 1 }));
+// Operator, według którego rysowana jest lista grup i nazwy stref w kroku 3: ostatni operator zestawu plików
+// (w trybie Taurona zawsze Tauron Dystrybucja). Zestaw bez operatora (usunięty ostatni plik, błąd składania
+// zestawu, operator jeszcze niewybrany) niczego nie zmienia: lista i wybór klienta zostają. Na starcie
+// obowiązuje lista Taurona, jak w poprzedniej wersji.
+let operatorFormularza = "tauron_dystrybucja";
+
+// Nazwy stref według operatora i grupy (lib/taryfy.js). Pola ponad nazwy grupy (ceny po zmianie grupy na taką,
+// która ma mniej stref), grupa „inna” i grupa bez przypisania mają numery; `ile` to liczba pól.
+function nazwyStref(taryfa, ile = strefInnej) {
+  const klucz = kluczNazwStref(operatorFormularza, taryfa);
+  const nazwy = klucz ? TEKSTY[klucz] : [];
+  return Array.from({ length: Math.max(ile, nazwy.length) }, (_, i) => nazwy[i] ?? t("strefa_inna", { n: i + 1 }));
 }
 
 function zapamietajCeny() {
@@ -289,26 +354,46 @@ function zapamietajCeny() {
   });
 }
 
-// Ceny w strefach tylko przy cenie stałej i taryfie z kilkoma strefami; przy cenie dynamicznej
-// faktura podaje jedną średnią cenę. G12, G12w i G13 mają od razu pola stref (jedną cenę klient
-// wpisuje w każde pole, mówi o tym podpowiedź pod polami). Przy taryfie „inna” liczby stref nie
-// znamy, więc klient wybiera jedną cenę albo osobne ceny.
+// Lista grup taryfowych zależy od operatora (lib/taryfy.js). Zaznaczona grupa, której nowy operator nie ma
+// na liście, wraca do pustego wyboru; wpisane ceny zostają w polach (zbudujPolaCen), nic nie ginie bez
+// wiedzy klienta. Lista jest rysowana od nowa tylko przy zmianie zestawu grup.
+let grupyNaLiscie = "";
+function zbudujGrupyTaryfowe() {
+  if (zestaw?.operator) operatorFormularza = zestaw.operator;
+  const grupy = grupyOperatora(operatorFormularza);
+  if (grupy.join() !== grupyNaLiscie) {
+    grupyNaLiscie = grupy.join();
+    const zaznaczona = wybrane("taryfa");
+    $(".opcje", $('[data-pole="taryfa"]')).replaceChildren(
+      ...grupy.map((g) => el("label", { klasa: "opcja" }, el("input", { type: "radio", name: "taryfa", value: g, checked: g === zaznaczona }), el("span", { tekst: TEKSTY.opcje_taryfa[g] }))),
+    );
+  }
+  // Nazwy stref zależą też od operatora przy tej samej grupie.
+  zbudujPolaCen();
+}
+
+// Układ pól ceny (lib/taryfy.js): jedno pole albo pola stref (przy cenie stałej i grupie z kilkoma strefami;
+// jedną cenę dla wszystkich stref klient wpisuje w każde pole). Liczba pól stref uwzględnia ceny wpisane
+// w polach, które nowa grupa już by schowała albo które zostały po zmianie operatora bez grupy.
 function wyborStref() {
   const taryfa = wybrane("taryfa");
-  const stala = wybrane("rodzaj_ceny") !== "dynamiczna";
-  const znane = stala && (STREFY[taryfa] ?? 0) > 1;
-  const wyborTrybu = stala && taryfa === "inna";
-  return { taryfa, znane, wyborTrybu, strefy: znane || (wyborTrybu && wybrane("cena_tryb") === "strefy") };
+  const wpisanychDo = wartosciCen.strefy.reduce((ostatnie, c, i) => (c.trim() !== "" ? i + 1 : ostatnie), 0);
+  const uklad = polaCen({
+    sprzedawca: wybrane("sprzedawca"), rodzajCeny: wybrane("rodzaj_ceny"), taryfa, wyborInnej: wybrane("cena_tryb"), wpisanychDo, ostatnioPokazane: ostatnioStref, strefInnej,
+  });
+  return { taryfa, ...uklad, strefy: uklad.liczba > 0 };
 }
 
 function zbudujPolaCen() {
   zapamietajCeny();
-  const { taryfa, znane, wyborTrybu, strefy } = wyborStref();
+  const { taryfa, znane, wyborTrybu, osierocone, liczba, strefy } = wyborStref();
   pokaz($("#cena-tryb"), wyborTrybu);
   pokaz($("#cena-strefy-jedna"), znane);
   const kontener = $("#cena-pola");
   if (strefy) {
-    kontener.replaceChildren(...nazwyStref(taryfa).map((nazwa, i) => {
+    const nazwy = nazwyStref(taryfa, liczba);
+    ostatnioStref = nazwy.length;
+    kontener.replaceChildren(...nazwy.map((nazwa, i) => {
       const id = `p-cena-${i}`;
       const pole = el("input", { type: "text", id, inputmode: "decimal", autocomplete: "off", "data-strefa": String(i) });
       pole.value = wartosciCen.strefy[i] ?? "";
@@ -321,10 +406,31 @@ function zbudujPolaCen() {
     kontener.replaceChildren(pole);
   }
   pokaz($("#dodaj-strefe"), strefy && taryfa === "inna" && strefInnej < 4);
-  // G12, G12w i G13 mają nazwane pola, więc kolejność wynika z nazw; przy taryfie „inna” pola mają
-  // tylko numery i trzeba je wypełnić w kolejności z faktury.
-  pokaz($("#strefy-kolejnosc"), strefy && taryfa === "inna");
+  // Grupy z nazwanymi strefami mają kolejność z nazw; przy taryfie „inna”, bez przypisanej grupy i w polach ponad
+  // nazwy grupy pola mają tylko numery i trzeba je wypełnić w kolejności z faktury.
+  pokaz($("#strefy-kolejnosc"), strefy && (taryfa === "inna" || osierocone || liczba > nazwyStref(taryfa, 0).length));
 }
+
+// Okres, za który klient podaje roczną produkcję: ostatnie 12 miesięcy i trzy ostatnie zakończone lata
+// kalendarzowe, liczone od dzisiejszej daty tak jak pozostałe daty na stronie, z tej samej daty, z której moduł
+// formularza sprawdza okres. Lista jest liczona na starcie i przy każdym wejściu do kroku 4 (strona może być
+// otwarta przez przełom roku). Pusta pozycja na początku: bez wyboru z góry. Wybrany okres, którego nie ma na
+// nowej liście, wraca do pustego wyboru (przy wpisanej produkcji klient dostaje wtedy
+// instalacja_produkcja_okres_brak, a moduł nigdy nie dostaje okresu spoza listy). Zwraca true, gdy wybór się zmienił.
+function zbudujListeOkresuProdukcji() {
+  const lista = $("#p-produkcja_okres");
+  const poprzedni = lista.value;
+  const opcje = TEKSTY.opcje_produkcja_okres;
+  const wartosci = okresyProdukcji(dzisiaj()) ?? [];
+  lista.replaceChildren(
+    el("option", { value: "" }),
+    ...wartosci.map((w) => el("option", { value: w, tekst: /^\d{4}$/.test(w) ? wypelnij(opcje.rok, { rok: w }) : opcje[w] })),
+  );
+  lista.value = wartosci.includes(poprzedni) ? poprzedni : "";
+  return lista.value !== poprzedni;
+}
+
+const bladWyboruOkresuProdukcji = (w) => w.bledyPol.some((b) => b.pole === "produkcja_okres" && b.kod === "blad_wyboru");
 
 const MAKS_OPLAT = 5;
 function dodajOplate() {
@@ -403,6 +509,7 @@ function zbierzFormularz() {
     rodzaj_faktury: $("#p-korekta").checked ? "korekta" : "rozliczeniowa",
     system_rozliczenia: wybrane("system_rozliczenia"),
     rodzaj_ceny: wybrane("rodzaj_ceny"),
+    rodzaj_umowy: wybrane("rodzaj_umowy"),
     cena_energii_netto_zl_kwh: cena,
     oplata_mocowa_zl_mies: wartoscPola("oplata_mocowa_zl_mies"),
     oplata_abonamentowa_zl_mies: wartoscPola("oplata_abonamentowa_zl_mies"),
@@ -415,9 +522,14 @@ function zbierzFormularz() {
   };
   const instalacja = {
     moc_pv_kwp: wartoscPola("moc_pv_kwp"),
+    produkcja_roczna_kwh: wartoscPola("produkcja_roczna_kwh"),
+    produkcja_okres: wartoscPola("produkcja_okres"),
     magazyn: wybrane("magazyn"),
     magazyn_pojemnosc_kwh: wartoscPola("magazyn_pojemnosc_kwh"),
     magazyn_od: wartoscMiesiaca($('[data-miesiac="magazyn_od"]'), { niepelny: true }),
+    // Oferta na magazyn: pola są ukryte przy odpowiedzi „tak”, a moduł formularza ich wtedy nie zapisuje.
+    oferta_magazyn_pojemnosc_kwh: wartoscPola("oferta_magazyn_pojemnosc_kwh"),
+    oferta_magazyn_cena_brutto_zl: wartoscPola("oferta_magazyn_cena_brutto_zl"),
     // Moc przed rozbudową tylko z wiersza rozbudowy instalacji fotowoltaicznej.
     zmiany: $$("[data-zmiana]").map((z) => ({
       rodzaj: $('input[type="checkbox"]', z).checked ? z.dataset.rodzaj : "",
@@ -430,50 +542,85 @@ function zbierzFormularz() {
 
 // --- Pliki -----------------------------------------------------------------------------------
 
-// Odczyt plików, kolejność, zakres i blokady plików liczą się tylko tu, przy zmianie listy
-// plików. Zmiana pola formularza tylko składa zgłoszenie z gotowego odczytu.
-// Do modułów trafiają pliki wczytane z pierwszej dziesiątki listy. Gdyby przygotowanie
-// wszystkich naraz rzuciło wyjątek, pliki są sprawdzane pojedynczo, a te, przy których wyjątek
-// się powtarza, dostają blad_nieznany; pozostałe działają dalej.
-const BEZ_PLIKOW = { pliki: [], przyjete: [], analiza: null, blokady: [] };
+// Odczyt pliku, którego strona nie wczytała: plik większy niż limit (nie jest czytany), plik, którego
+// przeglądarka nie dała odczytać, i pozycja od numeru MAKS_PLIKOW + 1.
+const ODCZYT_ZA_DUZY = { ok: false, kod: "OGOLNY_ZA_DUZY", klucz: "blad_za_duzy_ogolny" };
+const ODCZYT_BLAD = { ok: false, kod: "blad_nieznany", klucz: "blad_nieznany" };
+const ODCZYT_ZA_DUZO = { ok: false, kod: "blad_za_duzo_plikow", klucz: "blad_za_duzo_plikow" };
+let bladZestawu = false; // składanie zestawu rzuciło wyjątek, którego nie dało się obejść
 
-function sprobujPrzygotowac(pozycje) {
+// Wyniki odczytu w kolejności listy, jedna pozycja na plik z listy.
+function odczytaneZListy() {
+  return pliki.map((p, i) => {
+    if (i >= MAKS_PLIKOW) return ODCZYT_ZA_DUZO;
+    if (p.stan === "wczytany") return p.odczyt;
+    return p.stan === "za_duzy" ? ODCZYT_ZA_DUZY : ODCZYT_BLAD;
+  });
+}
+
+// Zestaw z odczytanych plików. Gdyby składanie rzuciło wyjątek, pliki są sprawdzane pojedynczo,
+// a te, przy których wyjątek się powtarza, dostają blad_nieznany; pozostałe działają dalej. null:
+// nawet to się nie udało.
+function zlozZestaw() {
+  const odczytane = odczytaneZListy();
+  const bajty = pliki.map((p) => p.bajty ?? new Uint8Array(0));
+  const opcje = { operator: operatorKlienta };
   try {
-    return przygotujPliki(pozycje.map(({ p }) => p.bajty));
+    return zlozZestawPlikow(odczytane, bajty, opcje);
+  } catch (blad) {
+    // Błąd zostaje w konsoli przeglądarki (lokalnie, nic nie jest wysyłane).
+    console.error(blad);
+  }
+  try {
+    const dobre = odczytane.map((w, i) => {
+      try {
+        zlozZestawPlikow([w], [bajty[i]], opcje);
+        return w;
+      } catch {
+        return ODCZYT_BLAD;
+      }
+    });
+    return zlozZestawPlikow(dobre, bajty, opcje);
   } catch {
     return null;
   }
 }
 
+// Zestaw po zmianie listy plików albo decyzji klienta w pliku: odczyt jest gotowy, liczy się tylko
+// układ, zakres i blokady. W trybie Taurona to jedyne miejsce, w którym raporty są czytane od nowa;
+// zmiana pola formularza ich nie dotyka.
 function przeliczPliki() {
-  const doOdczytu = pliki.slice(0, MAKS_PLIKOW).map((p, i) => ({ p, i })).filter(({ p }) => p.stan === "wczytany");
-  let wybrane = doOdczytu;
-  let gotowe = sprobujPrzygotowac(wybrane);
-  if (!gotowe) {
-    wybrane = doOdczytu.filter((pozycja) => {
-      if (sprobujPrzygotowac([pozycja])) return true;
-      pozycja.p.stan = "blad_odczytu";
-      return false;
-    });
-    gotowe = sprobujPrzygotowac(wybrane);
-  }
-  if (!gotowe) {
-    for (const { p } of wybrane) p.stan = "blad_odczytu";
-    wybrane = [];
-    gotowe = BEZ_PLIKOW;
-  }
-  przygotowane = gotowe;
-  wynikiPlikow = new Map(wybrane.map(({ i }, j) => [i, przygotowane.pliki[j]]));
+  // Klient potwierdza podgląd, który widzi teraz: każda zmiana zestawu (pliki, kolumny, role, jednostka,
+  // operator) odznacza potwierdzenie z kroku 5.
+  $("#p-potwierdzenie").checked = false;
+  zestaw = zlozZestaw();
+  bladZestawu = zestaw === null;
+  if (bladZestawu) zestaw = zlozZestawPlikow([], []);
   zbudujListeMiesiecy();
+  // Operator zestawu wyznacza grupy taryfowe i nazwy stref w kroku 3.
+  zbudujGrupyTaryfowe();
+  pokazPliki();
 }
+
+// Analiza zakresu zestawu (miesiące pełne, uwagi): w trybie Taurona z odczytu raportów, w trybie
+// ogólnym z zestawu; null bez przyjętych plików.
+function analizaZestawu() {
+  return zestaw.tryb === "tauron" ? zestaw.tauron.wynik.analiza : zestaw.analiza;
+}
+
+const przyjetyPlik = (w) => w.stan === "przyjety" || w.stan === "uwaga";
+const jestPrzyjetyPlik = () => zestaw.pliki.some(przyjetyPlik);
 
 function ustawBlokadeOdczytu() {
   $("#wybor-plikow").disabled = czytanie;
   for (const b of $$("#lista-plikow button")) b.disabled = czytanie;
+  // W czasie odczytu lista kolumn, role, jednostka i operator też stoją: zestaw jest składany dopiero po
+  // odczycie wszystkich plików. Pola kolumn, których nie można przywrócić, są nieaktywne zawsze.
+  for (const p of $$("#lista-plikow input, #lista-plikow select")) p.disabled = czytanie || p.dataset.zablokowana === "tak";
   $("#kreator-dalej").disabled = czytanie && aktualnyKrok === 1;
 }
 
-// Czyta pozycje z pierwszej dziesiątki, które jeszcze nie są w pamięci. Plik większy niż limit
+// Czyta pozycje z pierwszych MAKS_PLIKOW, które jeszcze nie są w pamięci. Plik większy niż limit
 // nie jest czytany; błąd odczytu przez przeglądarkę daje blad_nieznany.
 async function wczytajBrakujace() {
   for (const p of pliki.slice(0, MAKS_PLIKOW)) {
@@ -491,6 +638,14 @@ async function wczytajBrakujace() {
   }
 }
 
+// Odczyt wczytanych plików (raport z eLicznika, plik tekstowy, arkusz). Wynik zostaje przy pozycji:
+// decyzje klienta w trybie ogólnym zmieniają tylko stan pliku w tym wyniku.
+async function odczytajBrakujace() {
+  for (const p of pliki.slice(0, MAKS_PLIKOW)) {
+    if (p.stan === "wczytany" && p.odczyt === undefined) p.odczyt = await odczytajPlik(p.bajty);
+  }
+}
+
 async function zmienListe(zmiana) {
   if (czytanie) return;
   czytanie = true;
@@ -498,6 +653,7 @@ async function zmienListe(zmiana) {
   try {
     zmiana();
     await wczytajBrakujace();
+    await odczytajBrakujace();
   } finally {
     czytanie = false;
     przeliczPliki();
@@ -507,7 +663,13 @@ async function zmienListe(zmiana) {
 
 function dodajPliki(lista) {
   return zmienListe(() => {
-    for (const plik of lista) pliki.push({ nazwa: plik.name, plik, bajty: null, stan: "czeka" });
+    for (const plik of lista) {
+      const id = ++numerPliku;
+      pliki.push({ id, nazwa: plik.name, plik, bajty: null, stan: "czeka", odczyt: undefined });
+      probowane.push({ id, plik });
+    }
+    // Do opisu układu w wiadomości bez pliku liczą się ostatnie próby (tyle, ile plików mieści zgłoszenie).
+    probowane.splice(0, probowane.length - MAKS_ODCISK);
   });
 }
 
@@ -517,6 +679,15 @@ function usunPlik(i) {
   });
 }
 
+// Decyzja klienta w pliku w trybie ogólnym (kolumny, role, jednostka): nowy stan pliku bez
+// ponownego czytania, potem zestaw od nowa.
+function zmienStanPliku(id, zmiana) {
+  const p = pliki.find((x) => x.id === id);
+  if (!p || p.odczyt?.tryb !== "ogolny") return;
+  p.odczyt = { ...p.odczyt, stan: zmiana(p.odczyt.stan) };
+  przeliczPliki();
+}
+
 // --- Wynik -----------------------------------------------------------------------------------
 
 function komunikat(klasa, tresc) {
@@ -524,7 +695,21 @@ function komunikat(klasa, tresc) {
 }
 
 function tekstKodu(kod, wstawki = {}) {
-  return kod in TEKSTY ? t(kod, wstawki) : t("blad_nieznany");
+  return kod in TEKSTY ? t(kod, wstawki) : t(kluczBleduNieznanego());
+}
+
+// Klucz tekstu o błędzie, którego narzędzie nie umie nazwać (plik nieodczytany przez przeglądarkę, błąd logiki
+// strony, nieznany kod). Tekst blad_nieznany odsyła do eLicznika, więc dostaje go tylko zgłoszenie w trybie
+// Taurona. W trybie ogólnym i wtedy, gdy żaden plik nie jest jeszcze przyjęty (tryb nieznany), jest tekst
+// neutralny.
+function kluczBleduNieznanego() {
+  return zestaw?.tryb === "tauron" ? "blad_nieznany" : "blad_nieznany_ogolny";
+}
+
+// Klucz tekstu odrzucenia pliku: kod blad_nieznany dostaje tekst według kluczBleduNieznanego.
+function kluczOdrzucenia(w) {
+  const klucz = w.klucz ?? w.kod;
+  return klucz === "blad_nieznany" ? kluczBleduNieznanego() : klucz;
 }
 
 // Tekst plakietki przy pliku, według stanu pozycji. Pełne klucze, żeby test sprawdził, że każdy
@@ -535,30 +720,166 @@ const KLUCZ_STANU_PLIKU = {
   odrzucony: "plik_stan_odrzucony",
 };
 
-// Stan pozycji, która nie trafiła do modułów.
-function wynikBezOdczytu(plik, i) {
-  if (i >= MAKS_PLIKOW) return { stan: "odrzucony", kod: "blad_za_duzo_plikow" };
-  if (plik.stan === "za_duzy") return { stan: "odrzucony", kod: "blad_za_duzy" };
-  return { stan: "odrzucony", kod: "blad_nieznany" };
-}
-
 // Uwagi o zakresie, których tekst ma wstawki „od” i „do” (data początku i końca).
 const UWAGI_ZAKRESU_Z_DATAMI = new Set(["ZAKRES_NIEPELNY", "ZAKRES_PRZERWA", "ZAKRES_LUKA"]);
 
+// Teksty o pliku w trybie ogólnym, które moduły zwracają w `komunikaty` widoku pliku. Strona
+// ustawia je w kolejności z makiety: tekst o układzie na górze karty, zdanie o postaci pliku pod
+// listą kolumn, uwagi o kolumnach pod zdaniem i jednostką.
+const KLUCZE_UKLADU = [...Object.values(KLUCZE_UKLADOW), "ogolny_elicznik_raport"];
+const KLUCZE_POSTACI_PLIKU = Object.values(KLUCZE_POSTACI);
+const KLUCZE_UWAG_KOLUMN = ["ogolny_naglowek_zastapiony", "ogolny_kod_pocztowy", "ogolny_brak_danych", "ogolny_brak_danych_usuniete", "ogolny_rola_powtorzona"];
+
+// Tekst z pliku (nazwa kolumny) we wstawce tekstu dla klienta: przycięty do podglądu.
+const wstawkiPrzyciete = (wstawki = {}) => Object.fromEntries(Object.entries(wstawki).map(([k, v]) => [k, typeof v === "string" ? przytnij(v) : v]));
+
+// Wpis pliku z listy do pokazania: stan i klucz tekstu odrzucenia z zestawu, a dla raportu z eLicznika
+// stan po odczycie raportów (duplikat albo plik za duży odrzuca dopiero ten odczyt).
+function wpisPliku(i) {
+  const w = zestaw.pliki[i];
+  if (w.tryb !== "tauron" || !przyjetyPlik(w)) return w;
+  const o = zestaw.tauron.wynik.pliki[zestaw.tauron.indeksy.indexOf(i)];
+  if (o.odczyt) return { ...w, stan: o.stan, wariant: o.odczyt.wariant, uwagi: o.odczyt.uwagi, usunieteSerie: o.odczyt.usunieteSerie };
+  return { ...w, stan: o.stan, klucz: o.kod, wiersz: o.wiersz };
+}
+
+// Pole wyboru operatora sieci (plik o nieznanym układzie): jedno dla całego zgłoszenia, bez wartości
+// wybranej z góry.
+function poleOperatora() {
+  const id = "operator-pliku";
+  const lista = el("select", { id, "data-akcja": "operator", "data-fokus": id, "aria-describedby": "operator-pomoc" },
+    el("option", { value: "", selected: operatorKlienta === "" }),
+    ...OPERATORZY.map((o) => el("option", { value: o, tekst: TEKSTY.opcje_operator[o], selected: o === operatorKlienta })));
+  return el("div", { klasa: "pole-operatora" },
+    el("label", { for: id, tekst: t("ogolny_operator") }),
+    lista,
+    el("p", { klasa: "podpowiedz", id: "operator-pomoc", tekst: t("ogolny_operator_pomoc") }));
+}
+
+// Pole wyboru jednostki ilości energii (plik o nieznanym układzie), z propozycją narzędzia.
+function poleJednostki(plik, v) {
+  const id = `jednostka-${plik.id}`;
+  return el("div", { klasa: "pole-operatora" },
+    el("label", { for: id, tekst: t("ogolny_jednostka") }),
+    el("select", { id, "data-akcja": "jednostka", "data-plik": String(plik.id), "data-fokus": id },
+      ...JEDNOSTKI.map((j) => el("option", { value: j, tekst: TEKSTY.opcje_jednostka[j], selected: j === v.jednostka.wartosc }))));
+}
+
+// Pozycja listy kolumn pliku o nieznanym układzie (układy rozpoznane nie mają listy kolumn): pole wyboru
+// „do zgłoszenia” (nieaktywne, gdy kolumny nie można przywrócić), nazwa i rodzaj słowami, lista wyboru
+// roli, do trzech pierwszych wartości, odnośnik rozwijający grupę i powód usunięcia. Teksty z pliku
+// (nazwa, wartości) stoją tylko jako tekst.
+function wierszKolumny(plik, r) {
+  const id = `${plik.id}-${r.klucz}`;
+  const dane = { "data-plik": String(plik.id), "data-indeksy": r.indeksy.join(",") };
+  const pole = el("input", {
+    type: "checkbox",
+    id: `kol-${id}`,
+    ...dane,
+    "data-akcja": "kolumna",
+    "data-fokus": `kol-${id}`,
+    "aria-label": `${t("ogolny_kolumna_wybor")}: ${przytnij(r.nazwa)}`,
+    checked: r.zostaje,
+    disabled: !r.mozeWrocic || czytanie,
+    "data-zablokowana": r.mozeWrocic ? false : "tak",
+  });
+  const nazwa = el("div", { klasa: "kol-nazwa" }, el("span", { klasa: "kol-nazwa-tekst", tekst: przytnij(r.nazwa) }));
+  if (r.grupa) nazwa.append(" ", el("span", { klasa: "kol-rodzaj", tekst: t("ogolny_grupa_liczba", { n: r.grupa.liczba }) }));
+  const tresc = [nazwa, el("div", { klasa: "kol-rodzaj", tekst: t(r.kluczRodzaju) })];
+  if (r.zostaje && r.rola) {
+    const idRoli = `rola-${id}`;
+    tresc.push(el("div", { klasa: "kol-rola" },
+      el("label", { for: idRoli, tekst: t("ogolny_rola_etykieta") }),
+      el("select", { id: idRoli, ...dane, "data-akcja": "rola", "data-fokus": idRoli },
+        ...ROLE.map((rola) => el("option", { value: rola, tekst: TEKSTY.opcje_rola[rola], selected: rola === r.rola })))));
+  }
+  if (r.probka.length > 0) tresc.push(el("div", { klasa: "kol-wartosci", tekst: r.probka.join(" · ") }));
+  if (r.grupa) {
+    const rozwin = el("button", { type: "button", klasa: "przycisk-tekstowy", id: `grupa-${id}`, tekst: t("ogolny_grupa_pokaz"), disabled: czytanie });
+    rozwin.addEventListener("click", () => {
+      rozwiniete.set(plik.id, new Set([...(rozwiniete.get(plik.id) ?? []), r.indeksy[0]]));
+      pokazPliki();
+      // Odnośnik znika z listy, więc fokus przechodzi na pierwszą kolumnę rozwiniętej grupy.
+      $(`#kol-${plik.id}-k${r.indeksy[0]}`)?.focus();
+    });
+    tresc.push(rozwin);
+  }
+  if (!r.zostaje && r.kluczPowodu) tresc.push(el("div", { klasa: "kol-powod", tekst: t(r.kluczPowodu) }));
+  return el("li", { klasa: r.zostaje ? "kolumna" : "kolumna usunieta", "data-kolumna": r.klucz }, pole, el("div", {}, ...tresc));
+}
+
+// Karta przyjętego pliku w trybie ogólnym. Plik układu rozpoznanego ma kartę jak plik Taurona: tekst o układzie,
+// nazwa operatora i uwagi pliku (arkusz, wiersze pominięte); jego kolumny są stałe, więc nie ma liczby wierszy,
+// listy kolumn, pól wyboru, zdania o postaci pliku ani początku pliku (ten klient widzi w podglądzie w kroku 5).
+// Plik o nieznanym układzie (układ makiety, ekrany A, B i D): liczba wierszy, tekst o układzie, lista wyboru
+// operatora, wiersze pominięte, lista kolumn z rolami, zdanie o postaci pliku, jednostka, uwagi o kolumnach
+// i początek pliku wyjściowego w tabeli, którą trzeba przewijać w poziomie we własnej ramce.
+function kartaOgolna(plik, czyOperator, kierunekUsuniety = false) {
+  const v = widok(plik.odczyt.stan);
+  const zKluczy = (klucze) => v.komunikaty.filter((k) => klucze.includes(k.klucz));
+  // Wstawka {rola} to klucz roli z modułu; strona zamienia go na nazwę z listy wyboru roli.
+  const wstawki = (k) => (k.klucz === "ogolny_rola_powtorzona" ? { rola: TEKSTY.opcje_rola[k.wstawki.rola] } : wstawkiPrzyciete(k.wstawki));
+  const zdanie = (k, klasa = "") => komunikat(klasa, t(k.klucz, wstawki(k)));
+  const elementy = [];
+  if (!v.listyWyboru) {
+    // Kolejność: tekst układu, operator, potem uwagi pliku: wybrany arkusz, liczby z arkusza, wiersze pominięte.
+    for (const k of zKluczy(KLUCZE_UKLADU)) elementy.push(zdanie(k));
+    elementy.push(komunikat("drobny", t("ogolny_operator_nazwa", { nazwa: TEKSTY.opcje_operator[v.operator] })));
+    if (v.arkusz && v.arkusz.liczba > 1) elementy.push(komunikat("", t("arkusz_wybrany", { nazwa: przytnij(plik.odczyt.nazwaArkusza) })));
+    for (const klucz of ["arkusz_liczby", "ogolny_pominiete"]) for (const k of zKluczy([klucz])) elementy.push(zdanie(k, "drobny"));
+    return elementy;
+  }
+  elementy.push(el("dl", { klasa: "dane-pliku" }, el("dt", { tekst: t("podglad_wiersze") }), el("dd", { tekst: String(v.wierszeDanych) })));
+  for (const k of zKluczy(KLUCZE_UKLADU)) elementy.push(zdanie(k));
+  if (v.arkusz && v.arkusz.liczba > 1) elementy.push(komunikat("", t("arkusz_wybrany", { nazwa: przytnij(plik.odczyt.nazwaArkusza) })));
+  elementy.push(komunikat("", t("ogolny_role_wstep")));
+  if (czyOperator) elementy.push(poleOperatora());
+  for (const k of zKluczy(["ogolny_pominiete"])) elementy.push(zdanie(k, "drobny"));
+  const wiersze = wierszeKolumn(v, rozwiniete.get(plik.id));
+  elementy.push(el("ul", { klasa: "kolumny" }, ...wiersze.map((r) => wierszKolumny(plik, r))));
+  for (const k of zKluczy(KLUCZE_POSTACI_PLIKU)) elementy.push(zdanie(k, "drobny"));
+  elementy.push(poleJednostki(plik, v));
+  for (const k of zKluczy(KLUCZE_UWAG_KOLUMN)) elementy.push(zdanie(k, "uwaga"));
+  // Usunięta ostatnia kolumna energii pobranej, oddanej albo rodzaju energii: o tym, że w całym zgłoszeniu nie ma
+  // już kolumny z tą rolą, wie tylko zestaw, więc tekst dostaje wywołanie z zestawu.
+  if (kierunekUsuniety) elementy.push(komunikat("uwaga", t("ogolny_kierunek_usuniety")));
+  const poczatek = podglad(plik.odczyt.stan, 5);
+  elementy.push(el("p", { klasa: "tytul-podgladu", tekst: t("ogolny_podglad_tytul") }));
+  elementy.push(tabela(poczatek.naglowek.map((n) => przytnij(n)), poczatek.wiersze.map((w) => w.map((c) => przytnij(c, 200)))));
+  for (const k of zKluczy(["arkusz_liczby"])) elementy.push(zdanie(k, "drobny"));
+  return elementy;
+}
+
+// Lista plików w kroku 1. Liczy się tylko przy zmianie zestawu (lista plików, decyzje klienta,
+// operator), nie przy zmianie pola formularza. Fokus na polu, które klient zmienił, przywraca
+// obsluzAkcje po przerysowaniu.
 function pokazPliki() {
-  // Wynik z modułów ma tylko pozycja wczytana z pierwszej dziesiątki; pozostałe mają stan z listy.
-  const wynikDla = new Map([...wynikiPlikow].map(([i, p]) => [i, wynik.pliki[p.indeks]]));
+  const pierwszyPrzyjety = zestaw.pliki.findIndex(przyjetyPlik);
   $("#lista-plikow").replaceChildren(...pliki.map((plik, i) => {
-    const w = wynikDla.get(i) ?? wynikBezOdczytu(plik, i);
+    const w = wpisPliku(i);
     const stan = w.stan === "blokada" ? "odrzucony" : w.stan;
     const tresc = [];
-    if (w.stan === "odrzucony" || w.stan === "blokada") {
-      tresc.push(komunikat("blad", tekstKodu(w.kod, { wiersz: w.wiersz })));
-    } else {
+    if (!przyjetyPlik(w)) {
+      tresc.push(komunikat("blad", tekstKodu(kluczOdrzucenia(w), { wiersz: w.wiersz })));
+      // Pod tekstem odrzucenia odnośnik do wiadomości bez pliku.
+      const napisz = el("button", { type: "button", klasa: "przycisk-tekstowy", tekst: t("komentarz_tylko_pokaz") });
+      napisz.addEventListener("click", pokazWiadomosc);
+      tresc.push(napisz);
+      // Plik o nieznanym układzie, którego plik wyjściowy nie przeszedł bezpiecznika albo jest za duży po
+      // decyzjach klienta, zostaje z listą kolumn: klient odznacza kolumnę i błąd znika. Plik układu
+      // rozpoznanego ma sam tekst błędu: jego kolumn klient nie zmienia, więc nie ma czego odznaczyć.
+      if (plik.odczyt?.ok && plik.odczyt.tryb === "ogolny" && plik.odczyt.stan.uklad === "nieznany" && (w.kod === "blad_bezpiecznik" || w.kod === "plik_za_duzy")) {
+        tresc.push(el("div", { klasa: "plik-ogolny" }, ...kartaOgolna(plik, false)));
+      }
+    } else if (w.tryb === "tauron") {
       tresc.push(komunikat("", t(w.wariant === "surowy" ? "plik_przyjety" : "plik_bez_numerow")));
+      // Serie, których narzędzie nie dołącza do zgłoszenia (energia bez zbilansowania, energia bierna).
+      if ((w.usunieteSerie ?? []).length > 0) tresc.push(komunikat("uwaga", t("plik_serie_usuniete", { serie: w.usunieteSerie.join(", ") })));
       for (const u of w.uwagi ?? []) {
         tresc.push(komunikat("uwaga", u.kod === "UWAGA_KOMPLETNOSC" ? t("uwaga_kompletnosc", { n: u.n }) : t(u.kod.toLowerCase())));
       }
+    } else {
+      tresc.push(el("div", { klasa: "plik-ogolny" }, ...kartaOgolna(plik, i === pierwszyPrzyjety, zestaw.przyjete.some((p) => p.indeks === i && p.kierunekUsuniety))));
     }
     const usun = el("button", { type: "button", klasa: "przycisk-tekstowy", tekst: t("plik_usun"), disabled: czytanie });
     usun.addEventListener("click", () => usunPlik(i));
@@ -570,10 +891,11 @@ function pokazPliki() {
       ...tresc);
   }));
 
-  // Pod listą plików tylko blokady z plików; blokada z pól formularza stoi w kroku 6, przy zapisie
-  // i wysyłce, a „Dalej” zatrzymuje się na nią w kroku z polem, które ją wywołało (bladKroku).
-  $("#blokady").replaceChildren(...wynik.blokady.filter((b) => b.plik === undefined && b.kod !== BLOKADA_POL).map((b) =>
-    komunikat("blad", tekstKodu(b.kod, b.znacznik ? { data: znacznikPolski(b.znacznik) } : {}))));
+  // Pod listą plików tylko blokady zestawu (różne punkty poboru, sprzeczne wartości); blokada z pól
+  // formularza stoi w kroku 6, przy zapisie i wysyłce, a „Dalej” zatrzymuje się na nią w kroku z polem,
+  // które ją wywołało (bladKroku). Blokady pojedynczych plików stoją przy tych plikach.
+  const blokady = [...zestaw.blokady, ...(zestaw.tryb === "tauron" ? zestaw.tauron.wynik.blokady : [])];
+  $("#blokady").replaceChildren(...blokady.filter((b) => b.plik === undefined).map((b) => komunikat("blad", tekstBlokady(b))));
 }
 
 const miesiacTekst = (rokMiesiac) => {
@@ -581,16 +903,22 @@ const miesiacTekst = (rokMiesiac) => {
   return miesiacZRokiem(r, m, TEKSTY.miesiace_dopelniacz);
 };
 
+// Zakres w kroku 1. Tryb Taurona: raport, wynik wstępny albo za krótki zakres. Tryb ogólny: tekst
+// wskazany przez zestaw (pełne miesiące bez obietnicy raportu, brak pełnego miesiąca, jeden kierunek
+// energii albo zakres, którego narzędzie nie liczy); uwagi o niepełnym zakresie, przerwie i zmianie
+// taryfy są wspólne.
 function pokazZakres() {
   const kontener = $("#zakres");
-  if (!wynik.pliki.some((p) => p.stan === "przyjety" || p.stan === "uwaga")) {
+  if (!jestPrzyjetyPlik()) {
     kontener.replaceChildren(komunikat("", t("zakres_pusty")));
     return;
   }
   const z = wynik.zakres;
   const elementy = [];
   if (wynik.uwagaBezNumerow) elementy.push(komunikat("uwaga", t("uwaga_bez_numerow")));
-  if (z.ciag_miesiace === 0) elementy.push(komunikat("", t("zakres_brak")));
+  if (zestaw.tryb === "ogolny") {
+    elementy.push(komunikat("", t(zestaw.zakresKlucz, wstawkiZakresu(z, TEKSTY.miesiace_dopelniacz))));
+  } else if (z.ciag_miesiace === 0) elementy.push(komunikat("", t("zakres_brak")));
   else {
     const klucz = { raport: "zakres_raport", wynik_wstepny: "zakres_wstepny", za_krotki: "zakres_za_krotki" }[z.klasyfikacja];
     elementy.push(komunikat("", t(klucz, { n: z.ciag_miesiace, od: miesiacTekst(z.ciag_od), do: miesiacTekst(z.ciag_do) })));
@@ -622,7 +950,7 @@ function kontenerBledu(pole) {
 function pokazPola() {
   // Komunikaty plików, kreatora i kroku 6 mają własną obsługę.
   for (const b of $$(".blad", $("main"))) {
-    if (b.closest("#lista-plikow, #blokady, .kreator-komunikat, #krok-wysylka")) continue;
+    if (b.closest("#lista-plikow, #blokady, .kreator-komunikat, #krok-wysylka, #ekran-wiadomosc")) continue;
     b.hidden = true;
     b.textContent = "";
   }
@@ -666,12 +994,19 @@ function pokazPola() {
   pokaz($("#sprzedawca-na-liscie"), wybrane("sprzedawca") === "inny" && sprzedawcaZListy(wartoscPola("sprzedawca_nazwa")));
   // Pojemność magazynu nie jest obowiązkowa: przy „tak” i pustym polu tylko uwaga, bez blokady.
   pokaz($("#pojemnosc-brak"), wybrane("magazyn") === "tak" && !wartoscPola("magazyn_pojemnosc_kwh").trim());
+  // Cena z oferty niepasująca do pojemności: tylko uwaga pod polem ceny, bez blokady; znika po poprawie.
+  pokaz($("#oferta-nietypowa"), wynik.ostrzezeniaPol.some((o) => o.pole === "oferta_magazyn_cena_brutto_zl" && o.kod === "instalacja_oferta_nietypowa"));
   // Uwaga o brakujących polach dopiero wtedy, gdy narzędzie przyjęło co najmniej jeden plik.
-  const jestPlik = wynik.pliki.some((p) => p.stan === "przyjety" || p.stan === "uwaga");
-  const brak = jestPlik && wynik.uwagi.find((u) => u.kod === "FAKTURA_BRAK_OBOWIAZKOWYCH");
+  const brak = jestPrzyjetyPlik() && wynik.uwagi.find((u) => u.kod === "FAKTURA_BRAK_OBOWIAZKOWYCH");
   const brakEl = $("#faktura-brak");
   brakEl.textContent = brak ? t("faktura_brak_obowiazkowych", { pola: brak.pola.map((p) => TEKSTY.pola_nazwy[p] ?? p).join(", ") }) : "";
   pokaz(brakEl, Boolean(brak));
+  // To samo ostrzeżenie pod ostatnim polem kroku 2, z polami obowiązkowymi tylko z tego kroku.
+  // Sprzedawca nie ma wartości domyślnej, więc brakujący zawsze jest tu wymieniony.
+  const brakKroku2 = brak ? brakujaceKroku2(brak.pola) : [];
+  const brakEl2 = $("#faktura-brak-krok2");
+  brakEl2.textContent = brakKroku2.length > 0 ? t("faktura_brak_obowiazkowych", { pola: brakKroku2.map((p) => TEKSTY.pola_nazwy[p] ?? p).join(", ") }) : "";
+  pokaz(brakEl2, brakKroku2.length > 0);
 }
 
 function tabela(naglowki, wiersze, klasy = []) {
@@ -686,13 +1021,26 @@ function opisPlikuZip(nazwa, zrodlo) {
   if (nazwa === "zgloszenie.json") return t("opis_zgloszenie");
   if (nazwa === "faktury.json") return t("opis_faktury");
   if (nazwa === "instalacja.json") return t("opis_instalacja");
-  return t("opis_pomiary", { nazwa: zrodlo.get(nazwa) ?? "" });
+  if (nazwa === "komentarz.txt") return t("opis_komentarz");
+  return t(zestaw.tryb === "ogolny" ? "opis_pomiary_ogolny" : "opis_pomiary", { nazwa: zrodlo.get(nazwa) ?? "" });
 }
 
-// Zawartość pozycji na liście: plik JSON w całości; plik pomiarów jako liczba wierszy, pierwsza
-// i ostatnia godzina, usunięte kolumny i pierwsze wiersze (nagłówek z pliku w ZIP-ie).
+// Plik pomiarów w trybie ogólnym: liczba wierszy i początek pliku (nagłówek i pierwsze wiersze takie,
+// jakie trafią do ZIP-a; linie z pliku są skracane do pokazania, nie w ZIP-ie).
+function trescPlikuOgolnego(p) {
+  return [
+    el("dl", { klasa: "dane-pliku" }, el("dt", { tekst: t("podglad_wiersze") }), el("dd", { tekst: String(p.widok.wierszeDanych) })),
+    el("p", { klasa: "drobny", tekst: t("podglad_pierwsze_wiersze") }),
+    el("pre", { klasa: "wiersze", tekst: p.wyjscie.tekst.slice(0, 200000).split("\n").slice(0, 6).map((l) => przytnij(l, 400)).join("\n") }),
+  ];
+}
+
+// Zawartość pozycji na liście: plik JSON i komentarz w całości; plik pomiarów jako liczba wierszy,
+// pierwsza i ostatnia godzina, usunięte kolumny i pierwsze wiersze (nagłówek z pliku w ZIP-ie); w trybie
+// ogólnym liczba wierszy i początek pliku.
 function trescPliku(plikWZip, odczyt, dekoder) {
   if (!odczyt) return [el("pre", { klasa: "wiersze", tekst: dekoder.decode(plikWZip.bajty) })];
+  if (odczyt.wyjscie) return trescPlikuOgolnego(odczyt);
   const naglowek = dekoder.decode(plikWZip.bajty.subarray(0, plikWZip.bajty.indexOf(10)));
   const dane = [
     [t("podglad_wiersze"), String(odczyt.wierszeDanych)],
@@ -702,6 +1050,8 @@ function trescPliku(plikWZip, odczyt, dekoder) {
   if (odczyt.usunieteKolumny.length > 0) dane.push([t("podglad_usuniete"), odczyt.usunieteKolumny.join(", ")]);
   return [
     el("dl", { klasa: "dane-pliku" }, ...dane.flatMap(([nazwa, wartosc]) => [el("dt", { tekst: nazwa }), el("dd", { tekst: wartosc })])),
+    // Usunięte serie: ten sam tekst co przy pliku w kroku 1, tuż pod usuniętymi kolumnami.
+    ...(odczyt.usunieteSerie.length > 0 ? [el("p", { klasa: "drobny", tekst: t("plik_serie_usuniete", { serie: odczyt.usunieteSerie.join(", ") }) })] : []),
     el("p", { klasa: "drobny", tekst: t("podglad_pierwsze_wiersze") }),
     el("pre", { klasa: "wiersze", tekst: [naglowek, ...odczyt.pierwszeWiersze].join("\n") }),
   ];
@@ -712,10 +1062,20 @@ function trescPliku(plikWZip, odczyt, dekoder) {
 // nazwa pliku w ZIP-ie, a dla tabeli miesięcy "miesiace".
 function pokazPodglad() {
   const otwarte = new Set($$("#podglad details[data-plik]").filter((d) => d.open).map((d) => d.dataset.plik));
-  const odczyty = new Map(wynik.pliki.filter((p) => p.nazwa).map((p) => [p.nazwa, p]));
-  // pomiary_N.csv -> nazwa pliku z listy, z którego powstał.
-  const pozycja = new Map([...wynikiPlikow].map(([i, p]) => [p.indeks, i]));
-  const zrodlo = new Map([...odczyty].map(([nazwa, p]) => [nazwa, pliki[pozycja.get(p.indeks)]?.nazwa ?? ""]));
+  // pomiary_N.csv -> odczyt pliku (do pokazania) i nazwa pliku z listy, z którego powstał.
+  const odczyty = new Map();
+  const zrodlo = new Map();
+  if (zestaw.tryb === "ogolny") {
+    for (const p of zestaw.przyjete) {
+      odczyty.set(p.nazwa, p);
+      zrodlo.set(p.nazwa, pliki[p.indeks]?.nazwa ?? "");
+    }
+  } else {
+    for (const p of wynik.pliki.filter((x) => x.nazwa)) {
+      odczyty.set(p.nazwa, p);
+      zrodlo.set(p.nazwa, pliki[zestaw.tauron.indeksy[p.indeks]]?.nazwa ?? "");
+    }
+  }
   const dekoder = new TextDecoder();
   const czesci = [
     komunikat("", t("podglad_wstep")),
@@ -725,7 +1085,7 @@ function pokazPodglad() {
         el("summary", {}, el("span", { klasa: "mono", tekst: z.nazwa }), el("span", { klasa: "opis-pliku", tekst: opisPlikuZip(z.nazwa, zrodlo) })),
         ...trescPliku(z, odczyty.get(z.nazwa), dekoder))))),
   ];
-  if (wynik.miesiace.length > 0) {
+  if ((wynik.miesiace ?? []).length > 0) {
     czesci.push(el("details", { klasa: "miesiace", "data-plik": "miesiace" },
       el("summary", { tekst: t("podglad_miesiace_tytul") }),
       tabela(
@@ -757,6 +1117,10 @@ const komunikatKroku = (n) => $(".kreator-komunikat", sekcjaKroku(n));
 // nigdy ekranu po wysłaniu (ten ma własny fokus, pokazWyslane). Wejście na krok 5 przygotowuje ZIP.
 function pokazKrok(n, { fokus = true } = {}) {
   aktualnyKrok = n;
+  // Powrót z ekranu wiadomości bez pliku: znów nagłówek kreatora z paskiem i przyciskami.
+  ekran = "kreator";
+  pokaz($("#ekran-wiadomosc"), false);
+  pokaz($("#pasek"), true);
   for (const s of $$("section.krok")) pokaz(s, s.dataset.krok === String(n));
   for (const k of $$(".kreator-komunikat")) pokaz(k, false);
   if (n === KROKI) widok6 = "wysylka";
@@ -765,6 +1129,10 @@ function pokazKrok(n, { fokus = true } = {}) {
   pokaz($("#kreator-wstecz"), n > 1 && widok6 !== "wyslane");
   pokaz($("#kreator-dalej"), n < KROKI);
   ustawBlokadeOdczytu();
+  // Lata w listach miesiąca i roku oraz lista okresów produkcji z dzisiejszej daty; zmiana wyboru okresu
+  // produkcji (przełom roku) przelicza zgłoszenie.
+  if (n === 2 || n === 4) odswiezLata();
+  if (n === 4 && zbudujListeOkresuProdukcji()) przelicz();
   if (n >= 5) zbudujZip();
   pokazRozmiar();
   pokazWysylke();
@@ -825,21 +1193,36 @@ function tekstBlokady(b) {
 }
 
 // Co zatrzymuje „Dalej” w kroku `n`: null albo { tekst, fokus }.
-// - krok 1: co najmniej jeden przyjęty plik i brak blokad plików;
+// - krok 1: co najmniej jeden przyjęty plik, brak blokad plików, a w trybie ogólnym wybrany operator
+//   (plik o nieznanym układzie), co najmniej dwie pozostawione kolumny w każdym pliku i opis plików,
+//   który mieści się w zgłoszeniu;
 // - kroki 2–4: błąd w polu tego kroku (format, miesiąc bieżący, niepełny miesiąc, za duża moc przed
 //   rozbudową) albo pole tego kroku, które wywołało blokadę bezpiecznika plików JSON (tekst
 //   blokady). Pole blokady, którego nie ma w żadnym kroku, nie zatrzymuje: blokada stoi wtedy
 //   w kroku 6. Brak danych obowiązkowych z faktury nie zatrzymuje (pokazuje go uwaga pod ostatnim
 //   polem kroku 3);
-// - krok 5: bez warunków, zgoda jest nieobowiązkowa.
+// - krok 5: uwagi dłuższe niż limit i, w trybie ogólnym przy pliku o nieznanym układzie, brak potwierdzenia
+//   klienta; zgoda jest nieobowiązkowa.
 function bladKroku(n) {
   if (n === 1) {
     const komunikat = komunikatKroku(1);
-    if (!wynik) return { tekst: t("blad_nieznany"), fokus: komunikat };
+    if (!wynik) return { tekst: t(kluczBleduNieznanego()), fokus: komunikat };
     const blokady = wynik.blokady.filter((b) => b.kod !== BLOKADA_POL);
     if (blokady.length > 0) return { tekst: [...new Set(blokady.map(tekstBlokady))].join(" "), fokus: komunikat };
-    if (!wynik.pliki.some((p) => p.stan === "przyjety" || p.stan === "uwaga")) return { tekst: t("kreator_pliki_brak"), fokus: komunikat };
+    if (!jestPrzyjetyPlik()) return { tekst: t("kreator_pliki_brak"), fokus: komunikat };
+    // Zatrzymania trybu ogólnego (za mało kolumn, brak operatora, za duży opis plików); potwierdzenie
+    // klienta należy do kroku 5.
+    const zatrzymania = (wynik.zatrzymania ?? []).filter((z) => z !== "ogolny_potwierdzenie_brak");
+    // Brak operatora: fokus na liście operatora, inaczej na komunikacie.
+    if (zatrzymania.length > 0) return { tekst: zatrzymania.map((z) => t(z)).join(" "), fokus: zatrzymania.includes("ogolny_operator_brak") && $("#operator-pliku") ? $("#operator-pliku") : komunikat };
     return null;
+  }
+  if (n === 5) {
+    const brakPotwierdzenia = wynik?.tryb === "ogolny" && wynik.wymagaPotwierdzenia && !$("#p-potwierdzenie").checked;
+    const zaDlugie = Boolean(wynik?.bledyPol.some((b) => b.pole === "komentarz"));
+    if (!brakPotwierdzenia && !zaDlugie) return null;
+    const teksty = [...(brakPotwierdzenia ? [t("ogolny_potwierdzenie_brak")] : []), ...(zaDlugie ? [t("komentarz_za_dlugi")] : [])];
+    return { tekst: teksty.join(" "), fokus: brakPotwierdzenia ? $("#p-potwierdzenie") : $("#p-komentarz") };
   }
   if (n >= 2 && n <= 4) {
     const bledne = wKroku(n, wynik?.bledyPol ?? []);
@@ -863,13 +1246,17 @@ function dalej() {
     blad.fokus.focus();
     return;
   }
-  pokazKrok(aktualnyKrok + 1);
+  pokazKrok(nastepnyKrok(aktualnyKrok, opusty()));
 }
 
 // „Wstecz” niczego nie sprawdza i niczego nie kasuje.
 function wstecz() {
-  pokazKrok(aktualnyKrok - 1);
+  pokazKrok(poprzedniKrok(aktualnyKrok, opusty()));
 }
+
+// Przy systemie opustów krok 3 (cena energii) nie ma pytań i jest pomijany; warunek jest sprawdzany
+// przy każdym kliknięciu, więc po zmianie na net-billing krok 3 wraca z wpisanymi wartościami.
+const opusty = () => wybrane("system_rozliczenia") === "opusty";
 
 // Komunikat kreatora po zmianie danych: znika, gdy przyczyna zniknęła, inaczej ma aktualną treść.
 function odswiezKomunikatKroku() {
@@ -913,12 +1300,14 @@ function uniewaznijZip() {
 // czasie nie zmieniły (to samo zgłoszenie i żadna zmiana nie czeka na przeliczenie). Nieudana
 // kompresja daje ZIP metodą 0 (zip.js); gdy i to się nie uda, obietnica jest odrzucona: krok 6
 // pokazuje zip_blad, a następne wywołanie (wejście na krok 5 albo 6) próbuje od nowa.
+let budowa = Promise.resolve(); // budowa ZIP-a w toku (wiadomość bez pliku czeka na nią przy wysyłce)
 function zbudujZip() {
-  if (!wynik?.moznaZapisac || zip?.wynik === wynik || budowanyDla === wynik) return;
+  if (!wynik?.moznaZapisac || zip?.wynik === wynik) return Promise.resolve();
+  if (budowanyDla === wynik) return budowa;
   const budowany = wynik;
   budowanyDla = budowany;
   bladZipu = null;
-  utworzZipZgloszenia(budowany).then((bajty) => {
+  budowa = utworzZipZgloszenia(budowany).then((bajty) => {
     if (wynik !== budowany || czekaPrzeliczenie) return;
     zip = { wynik: budowany, bajty };
     budowanyDla = null;
@@ -933,6 +1322,7 @@ function zbudujZip() {
     bladZipu = budowany;
     pokazWysylke();
   });
+  return budowa;
 }
 
 function aktualnyZip() {
@@ -949,7 +1339,17 @@ function pokazRozmiar() {
 
 // --- Krok 6: wysyłka, droga zapasowa, ekran po wysłaniu ----------------------------------------
 
+// Pola wysyłki w obu miejscach, z których strona wysyła: krok 6 kreatora i ekran wiadomości bez pliku.
+const POLA_WYSYLKI = {
+  kreator: { adres: "#p-adres", blad: "#adres-blad", czekanie: "#wysylka-czekanie" },
+  wiadomosc: { adres: "#w-adres", blad: "#w-adres-blad", czekanie: "#w-czekanie" },
+};
+
 function pokazWysylke() {
+  if (ekran === "wiadomosc") {
+    pokazWysylkeWiadomosci();
+    return;
+  }
   const gotowy = aktualnyZip();
   const zaDuzy = Boolean(gotowy) && zipZaDuzy(gotowy.bajty.length);
 
@@ -962,7 +1362,11 @@ function pokazWysylke() {
   // jest wtedy opisana pod listą plików).
   else if (wynik.powod === "blokada" && wynik.blokady.some((b) => b.kod === BLOKADA_POL)) tresc = t(BLOKADA_POL);
   else if (wynik.powod === "blokada") tresc = t("zapis_blokada");
+  else if (wynik.powod === "bledy_pol" && wynik.bledyPol.some((b) => b.pole === "komentarz")) tresc = t("komentarz_za_dlugi");
   else if (wynik.powod === "bledy_pol") tresc = t("zapis_popraw", { pola: nazwyPol(wynik.bledyPol).join(", ") });
+  // Tryb ogólny: za mało kolumn, brak operatora, za duży opis plików albo brak potwierdzenia klienta.
+  else if (wynik.powod === "zatrzymanie") tresc = t(wynik.zatrzymania.find((z) => z !== "ogolny_potwierdzenie_brak") ?? "zapis_blokada");
+  else if (wynik.powod === "brak_potwierdzenia") tresc = t("ogolny_potwierdzenie_brak");
   else if (bladZipu === wynik) tresc = t("zip_blad");
   powod.textContent = tresc;
   pokaz(powod, Boolean(tresc) && widok6 !== "wyslane");
@@ -1005,15 +1409,16 @@ function schowajBladWysylki() {
 // Linia pod przyciskiem wysyłki: po 5 s bez odpowiedzi liczba sekund do końca limitu czasu,
 // odświeżana co sekundę. null chowa linię.
 function pokazCzekanie(sekundy) {
-  const e = $("#wysylka-czekanie");
+  const e = $(POLA_WYSYLKI[ekran].czekanie);
   e.textContent = sekundy === null ? "" : t("wysylka_czekanie", { sekundy });
   pokaz(e, sekundy !== null);
 }
 
 function pokazBladAdresu(widoczny) {
-  pokaz($("#adres-blad"), widoczny);
-  if (widoczny) $("#p-adres").setAttribute("aria-invalid", "true");
-  else $("#p-adres").removeAttribute("aria-invalid");
+  const { adres, blad } = POLA_WYSYLKI[ekran];
+  pokaz($(blad), widoczny);
+  if (widoczny) $(adres).setAttribute("aria-invalid", "true");
+  else $(adres).removeAttribute("aria-invalid");
 }
 
 function pokazZapasowa() {
@@ -1040,7 +1445,8 @@ function wrocDoWysylki() {
 
 function pokazWyslane() {
   widok6 = "wyslane";
-  const klucz = wyslanePotwierdzenie ? "wyslane_potwierdzenie" : "wyslane_bez_potwierdzenia";
+  const ogolny = zestaw.tryb === "ogolny";
+  const klucz = wyslanePotwierdzenie ? (ogolny ? "wyslane_potwierdzenie_ogolny" : "wyslane_potwierdzenie") : (ogolny ? "wyslane_bez_potwierdzenia_ogolny" : "wyslane_bez_potwierdzenia");
   const [przed, po] = TEKSTY[klucz].split("{adres}");
   $("#wyslane-potwierdzenie").replaceChildren(przed, el("strong", { klasa: "adres", tekst: wyslanyAdres }), po);
   // Nad paskiem postępu zamiast numeru kroku napis „Gotowe”.
@@ -1055,16 +1461,33 @@ function pokazWyslane() {
 // i przycisku nie jest jedynym zabezpieczeniem), potem zniknięcie komunikatu poprzedniej próby,
 // potem adres sprawdzony przed żądaniem (zły adres: tekst przy polu, bez żądania), potem jedno
 // żądanie z gotowym ZIP-em, z limitem czasu i odliczaniem pod przyciskiem. Przed żądaniem nie ma
-// czekania na kompresję. Odpowiedź zamienia na tekst moduł wysylka.js.
+// czekania na kompresję (wiadomość bez pliku czeka na swój maleńki ZIP, gdy jeszcze się buduje).
+// Odpowiedź zamienia na tekst moduł wysylka.js. To samo wywołanie wysyła
+// zgłoszenie z kroku 6 i wiadomość bez pliku (ekran „wiadomosc”); wiadomość ma własny numer.
 async function wyslij() {
   if (!wysylkaDostepna(location.protocol, location.hostname)) return;
   schowajBladWysylki();
   if (czekaPrzeliczenie) przelicz();
-  const gotowy = aktualnyZip();
-  const adres = sprawdzAdres($("#p-adres").value);
+  const wiadomosc = ekran === "wiadomosc";
+  bezPotwierdzenia = null;
+  let gotowy = aktualnyZip();
+  // Wiadomość jest maleńka: gdy jej ZIP jeszcze się buduje (klient kliknął tuż po ostatnim znaku),
+  // wysyłka czeka na niego zamiast pominąć kliknięcie. ZIP zgłoszenia z kroku 6 jest gotowy od kroku 5.
+  if (!gotowy && wiadomosc && wynik?.moznaZapisac) {
+    await zbudujZip();
+    gotowy = aktualnyZip();
+  }
+  // Pusta wiadomość nie ma ZIP-a: klient dostaje tekst przy polu, a nie nieaktywny przycisk.
+  if (wiadomosc && wynik?.bledyPol.length > 0) {
+    pustaWiadomosc = true;
+    przelicz();
+    $("#w-komentarz").focus();
+    return;
+  }
+  const adres = sprawdzAdres($(POLA_WYSYLKI[ekran].adres).value);
   if (!adres.ok) {
     pokazBladAdresu(true);
-    $("#p-adres").focus();
+    $(POLA_WYSYLKI[ekran].adres).focus();
     return;
   }
   if (!gotowy || zipZaDuzy(gotowy.bajty.length) || wysylkaTrwa) return;
@@ -1081,7 +1504,7 @@ async function wyslij() {
     const o = await fetch("/zgloszenie/", {
       method: "POST",
       body: gotowy.bajty,
-      headers: { "Content-Type": "application/zip", "X-Numer": NUMER, "X-Adres": adres.adres },
+      headers: { "Content-Type": "application/zip", "X-Numer": numerZgloszenia(), "X-Adres": adres.adres },
       credentials: "omit",
       cache: "no-store",
       redirect: "error",
@@ -1097,17 +1520,35 @@ async function wyslij() {
     pokazCzekanie(null);
   }
   wysylkaTrwa = false;
-  const w = wynikWysylki(odpowiedz);
+  const w = wiadomosc ? wynikWysylkiKomentarza(odpowiedz) : wynikWysylki(odpowiedz);
   if (w.wyslane) {
     wyslanyAdres = adres.adres;
     wyslanePotwierdzenie = w.potwierdzenie;
     oddane = true;
     ustawOstrzezenie();
-    pokazWyslane();
-  } else if (w.przyPolu) {
+    if (wiadomosc && w.potwierdzenie) {
+      kluczWyslanejWiadomosci = w.klucz;
+      pokazWyslaneWiadomosc();
+    } else if (wiadomosc) {
+      // 200 bez potwierdzenia: ekran zostaje przy formularzu z tekstem nad nim; ponowna wysyłka (po
+      // poprawie adresu) dostaje nowy numer.
+      numerWiadomosci = losowyNumer();
+      przelicz();
+      bezPotwierdzenia = t(w.klucz, { adres: adres.adres });
+      pokazWysylke();
+      $("#w-bez-potwierdzenia").focus();
+    } else pokazWyslane();
+    return;
+  }
+  // Każda próba wysłania wiadomości ma nowy numer; ZIP z nowym numerem powstaje od razu.
+  if (wiadomosc) {
+    numerWiadomosci = losowyNumer();
+    przelicz();
+  }
+  if (w.przyPolu) {
     pokazBladAdresu(true);
     pokazWysylke();
-    $("#p-adres").focus();
+    $(POLA_WYSYLKI[ekran].adres).focus();
   } else {
     bladWysylki = w.klucz;
     pokazWysylke();
@@ -1145,22 +1586,39 @@ function schowajPotwierdzenieZapisu() {
 // Każde przeliczenie unieważnia ZIP i potwierdzenie zapisu. Na krokach 5 i 6 ZIP powstaje od razu
 // od nowa.
 function przelicz() {
+  if (ekran === "wiadomosc") {
+    przeliczWiadomosc();
+    return;
+  }
   clearTimeout(odlozone);
   czekaPrzeliczenie = false;
+  ustawTrybStrony();
   warunki();
   schowajPotwierdzenieZapisu();
   uniewaznijZip();
   try {
-    wynik = zlozZgloszenie({
-      przygotowane,
+    if (bladZestawu) throw new Error("zestaw niedostepny");
+    wynik = zlozZgloszenieZestawu({
+      zestaw,
       formularz: zbierzFormularz(),
       numer: NUMER,
       utworzono: dzisiaj(),
+      komentarz: $("#p-komentarz").value,
+      potwierdzenie: $("#p-potwierdzenie").checked,
     });
-    pokazPliki();
+    // Po błędzie logiki lista plików i blokady są narysowane od nowa.
+    if (bladLogiki) {
+      bladLogiki = false;
+      pokazPliki();
+    }
+    // Okres produkcji spoza listy (strona została otwarta przez przełom roku, a lista jest liczona przy
+    // wejściu do kroku 4): lista liczy się od nowej daty, więc wartość spoza niej nie zostaje w polu.
+    // Błąd zostaje w tym wyniku i jest pokazany przy polu; kolejne przeliczenie liczy już od pustego wyboru.
+    if (bladWyboruOkresuProdukcji(wynik)) zbudujListeOkresuProdukcji();
     pokazZakres();
     pokazPola();
     pokazPodglad();
+    pokazLicznik($("#p-komentarz"), $("#komentarz-licznik"));
   } catch (blad) {
     // Błąd zostaje w konsoli przeglądarki (lokalnie, nic nie jest wysyłane), żeby dało się go
     // znaleźć; komunikaty modułów nie zawierają danych z plików.
@@ -1176,16 +1634,21 @@ function przelicz() {
 
 // Wyjątek z logiki nie unieruchamia strony: zapis i wysyłka są zablokowane z ogólnym komunikatem,
 // a każda kolejna zmiana pola albo listy plików liczy wszystko od nowa.
+let bladLogiki = false;
 function pokazBladLogiki() {
   wynik = null;
-  $("#blokady").replaceChildren(komunikat("blad", t("blad_nieznany")));
+  bladLogiki = true;
+  $("#blokady").replaceChildren(komunikat("blad", t(kluczBleduNieznanego())));
   schowajPotwierdzenieZapisu();
 }
 
 // Zmiana pola przelicza zgłoszenie po 250 ms, ale ZIP i potwierdzenie zapisu tracą ważność od
 // razu: nie odpowiadają już danym na stronie. Adres e-mail nie należy do zgłoszenia.
 function przeliczPozniej(z) {
-  if (z?.target?.id === "p-adres") return;
+  if (z?.target?.matches?.("#p-adres, #w-adres")) return;
+  // Licznik znaków uwag nadąża od razu, przeliczenie zgłoszenia po chwili.
+  if (z?.target?.id === "p-komentarz") pokazLicznik($("#p-komentarz"), $("#komentarz-licznik"));
+  if (z?.target?.id === "w-komentarz") pokazLicznik($("#w-komentarz"), $("#w-komentarz-licznik"));
   clearTimeout(odlozone);
   czekaPrzeliczenie = true;
   uniewaznijZip();
@@ -1224,7 +1687,11 @@ function uzupelnijCene(pole) {
 // potem przeliczenie od razu. Wybór plików i adres e-mail mają własną obsługę.
 function zmianaPola(z) {
   const pole = z.target;
-  if (pole.id === "wybor-plikow" || pole.id === "p-adres") return;
+  if (pole.id === "wybor-plikow" || pole.id === "p-adres" || pole.id === "w-adres") return;
+  if (AKCJE_PLIKU.has(pole.dataset.akcja)) {
+    obsluzAkcjePliku(pole);
+    return;
+  }
   // Pstryk sprzedaje dziś tylko w cenie dynamicznej. Klient może ją zmienić, a zmiana sprzedawcy
   // niczego nie kasuje.
   if (pole.name === "sprzedawca" && pole.value === "pstryk") $('input[name="rodzaj_ceny"][value="dynamiczna"]').checked = true;
@@ -1273,6 +1740,217 @@ function rowneBajty(a, b) {
   return true;
 }
 
+// --- Tryb ogólny: teksty zależne od trybu, decyzje klienta ------------------------------------
+
+// Licznik znaków uwag: liczba znaków po normalizacji (tak je liczy limit) i limit, same liczby.
+function pokazLicznik(pole, licznik) {
+  licznik.textContent = t("komentarz_licznik", { n: przygotujKomentarz(pole.value).dlugosc });
+}
+
+// Rysunek faktury pokazuje fakturę Taurona, więc jest widoczny w trybie Taurona i w trybie ogólnym przy
+// operatorze Tauron Dystrybucja. To jedyne miejsce z tym warunkiem.
+function rysunekWidoczny() {
+  return zestaw.tryb !== "ogolny" || zestaw.operator === "tauron_dystrybucja";
+}
+
+// Teksty i elementy, które zależą od trybu zgłoszenia albo od widoczności rysunku faktury. Od trybu:
+// brzmienia z końcówką _ogolny (data-tekst-ogolny), zdanie o plikach w kroku 6 i potwierdzenie klienta
+// w kroku 5. Od widoczności rysunku: sam rysunek, numery pól w krokach 2 i 3 (te same co na rysunku)
+// oraz trzy podpowiedzi, które odsyłają do numerów na rysunku (data-tekst-bez-rysunku: brzmienie
+// _ogolny, gdy rysunku nie ma).
+function ustawTrybStrony() {
+  const ogolny = zestaw.tryb === "ogolny";
+  const bezRysunku = !rysunekWidoczny();
+  for (const e of $$("[data-tekst-ogolny]")) e.textContent = TEKSTY[ogolny ? e.dataset.tekstOgolny : e.dataset.tekst];
+  for (const e of $$("[data-tekst-bez-rysunku]")) e.textContent = TEKSTY[bezRysunku ? e.dataset.tekstBezRysunku : e.dataset.tekst];
+  $("#wysylka-co").replaceChildren(...zdanieZNumerem(ogolny ? "wysylka_co_ogolny" : "wysylka_co"));
+  pokaz($("#ogolny-potwierdzenie-blok"), ogolny);
+  // Pole potwierdzenia tylko przy pliku o nieznanym układzie: pliki układów rozpoznanych mają stałe kolumny
+  // i klient nie ma czego potwierdzać (tekst ogolny_co_dalej zostaje).
+  pokaz($("#ogolny-potwierdzenie-pole"), ogolny && zestaw.uklad === "nieznany");
+  // Rysunek jest w krokach 2 i 3 i ma w obu ten sam warunek; numery pól idą za nim.
+  for (const r of $$("details.rysunek-pokaz")) pokaz(r, !bezRysunku);
+  for (const n of $$(".nr")) pokaz(n, !bezRysunku);
+  // Podpowiedzi o grupach i nazwach stref tylko w trybie ogólnym; w trybie Taurona krok 3 wygląda jak
+  // dotąd (operator to zawsze Tauron Dystrybucja, a jego strefy znamy z faktury na rysunku).
+  pokaz($("#taryfa-inna-pomoc"), ogolny);
+  pokaz($("#taryfa-przedplata-pomoc"), ogolny && operatorFormularza === "enea_operator");
+  // Ogólne nazwy stref operatora „inny” nie pochodzą z taryfy, więc zdania o taryfie na 2026 r. tam nie ma.
+  pokaz($("#strefy-nazwy-pomoc"), ogolny && wyborStref().znane && kluczNazwStref(operatorFormularza, wybrane("taryfa")) !== "strefy_ogolne_2");
+}
+
+// Zmiana w liście kolumn kroku 1: pole wyboru kolumny (albo grupy), rola, jednostka i operator.
+// Zmienia stan pliku (zmienKolumny, zmienRole, zmienJednostke) albo operatora, składa zestaw od nowa
+// i przywraca fokus na polu, które klient zmienił (lista jest rysowana od nowa).
+const AKCJE_PLIKU = new Set(["kolumna", "rola", "jednostka", "operator"]);
+function obsluzAkcjePliku(pole) {
+  // Pola są w czasie odczytu nieaktywne; zdarzenie, które mimo to dotarło, nie zmienia zestawu.
+  if (czytanie) return;
+  const akcja = pole.dataset.akcja;
+  if (akcja === "operator") {
+    operatorKlienta = pole.value;
+    przeliczPliki();
+  } else {
+    const indeksy = (pole.dataset.indeksy ?? "").split(",").filter((i) => i !== "").map(liczbaZCyfr);
+    zmienStanPliku(liczbaZCyfr(pole.dataset.plik), (stan) => {
+      if (akcja === "kolumna") return zmienKolumny(stan, indeksy, { zostaje: pole.checked });
+      if (akcja === "rola") return zmienRole(stan, indeksy, pole.value);
+      return zmienJednostke(stan, pole.value);
+    });
+  }
+  przelicz();
+  $(`[data-fokus="${pole.dataset.fokus}"]`)?.focus();
+}
+
+// --- Wiadomość bez pliku -----------------------------------------------------------------------
+
+// Opis układu prób dodania pliku (odciskPliku, po jednym): bajty każdego pliku albo, dla pliku większego niż limit
+// odczytu, tylko jego początek i rozmiar. Liczony przy wejściu na ekran, gdy lista prób się zmieniła.
+async function przygotujOpisPlikow() {
+  const sygnatura = sygnaturaProb();
+  if (opisPlikow?.sygnatura === sygnatura) return;
+  // Pliki są czytane i opisywane po jednym: w pamięci jest naraz najwyżej jeden plik, nie wszystkie.
+  const wpisy = [];
+  for (const { plik } of [...probowane]) {
+    const rozmiar = plik.size;
+    let bajty;
+    try {
+      bajty = new Uint8Array(await (rozmiar > LIMIT_BAJTOW ? plik.slice(0, 65536) : plik).arrayBuffer());
+    } catch {
+      bajty = new Uint8Array(0);
+    }
+    wpisy.push(await odciskPliku(bajty, rozmiar));
+  }
+  // Liczenie bywa długie (duży plik, arkusz rozpakowywany strumieniem). Jeśli w tym czasie lista prób się
+  // zmieniła, a nowsze liczenie już zapisało swój wynik, starszy wynik go nie nadpisuje.
+  if (sygnatura === sygnaturaProb()) opisPlikow = { sygnatura, wpisy };
+}
+
+// Lista ostatnich prób dodania pliku jako tekst: opis układu jest gotowy, gdy ma tę samą sygnaturę.
+const sygnaturaProb = () => probowane.map((p) => p.id).join(",");
+// Opis układu gotowy do pokazania i do zgody: policzony dla aktualnej listy prób i niepusty.
+const opisGotowy = () => opisPlikow !== null && opisPlikow.sygnatura === sygnaturaProb() && opisPlikow.wpisy.length > 0;
+
+// Zgłoszenie z samą wiadomością: operator (nieobowiązkowy), wiadomość, opis układu pliku (tylko za
+// zgodą klienta, z pokazaniem dokładnej treści) i adres e-mail. Opis, który mieści się w zgłoszeniu,
+// pokazuje zOpisem.odcisk (z najstarszych plików odpadło tyle, ile trzeba).
+function przeliczWiadomosc() {
+  clearTimeout(odlozone);
+  czekaPrzeliczenie = false;
+  uniewaznijZip();
+  const maOpis = opisGotowy();
+  const zloz = (opis) => zlozZgloszenieKomentarz({
+    komentarz: $("#w-komentarz").value,
+    operator: $("#w-operator").value,
+    odcisk: opis,
+    numer: numerWiadomosci,
+    utworzono: dzisiaj(),
+  });
+  try {
+    const zOpisem = maOpis ? zloz(opisPlikow.wpisy) : null;
+    // Zgoda na opis układu jest aktywna dopiero, gdy opis jest gotowy do pokazania i da się go wysłać
+    // (zgłoszenie z nim nie ma blokady); bez tego pole jest nieaktywne i odznaczone.
+    const zgoda = $("#w-odcisk");
+    const mozna = Boolean(zOpisem) && zOpisem.blokady.length === 0;
+    if (!mozna) zgoda.checked = false;
+    zgoda.disabled = !mozna;
+    wynik = zgoda.checked ? zOpisem : zloz(undefined);
+    pokazStanWiadomosci(zOpisem);
+  } catch (blad) {
+    // Wyjątek: pokazWysylkeWiadomosci pokazuje komentarz_blad i nie pozwala wysłać.
+    console.error(blad);
+    wynik = null;
+  }
+  zbudujZip();
+  pokazWysylke();
+}
+
+function pokazStanWiadomosci(zOpisem) {
+  pokazLicznik($("#w-komentarz"), $("#w-komentarz-licznik"));
+  // Pusta wiadomość dostaje komunikat dopiero po próbie wysłania; za długą widać od razu.
+  const blad = wynik.bledyPol.find((b) => b.pole === "komentarz");
+  const tekstBledu = blad && (blad.kod !== "komentarz_tylko_pusty" || pustaWiadomosc) ? t(blad.kod) : "";
+  const komunikatBledu = $("#w-komentarz-blad");
+  komunikatBledu.textContent = tekstBledu;
+  pokaz(komunikatBledu, tekstBledu !== "");
+  if (tekstBledu) $("#w-komentarz").setAttribute("aria-invalid", "true");
+  else $("#w-komentarz").removeAttribute("aria-invalid");
+  // Opis układu plików tylko wtedy, gdy klient w tej sesji próbował dodać plik.
+  pokaz($("#wiadomosc-odcisk"), probowane.length > 0);
+  $("#w-odcisk-tresc").textContent = zOpisem?.odcisk ? doJson(zOpisem.odcisk) : "";
+}
+
+// Stan ekranu wiadomości: formularz, komunikat po nieudanej próbie, przycisk. Pusta wiadomość nie ma
+// ZIP-a, ale przycisk zostaje aktywny, żeby klient zobaczył, czego brakuje; nieaktywny jest w trakcie
+// wysyłki i do chwili, gdy gotowa wiadomość czeka na ZIP. Bez wysyłki przez stronę zamiast pól jest
+// tekst komentarz_niedostepny.
+function pokazWysylkeWiadomosci() {
+  const gotowy = aktualnyZip();
+  const wyslana = widok6 === "wyslane";
+  pokaz($("#wiadomosc-formularz"), !wyslana);
+  pokaz($("#wiadomosc-wyslane"), wyslana);
+  pokaz($("#wiadomosc-niedostepna"), !WYSYLKA_DOSTEPNA);
+  pokaz($("#wiadomosc-wstep"), WYSYLKA_DOSTEPNA);
+  pokaz($("#wiadomosc-pola"), WYSYLKA_DOSTEPNA);
+  pokaz($("#w-wyslij"), WYSYLKA_DOSTEPNA);
+  const przycisk = $("#w-wyslij");
+  przycisk.textContent = t(wysylkaTrwa ? "wysylka_trwa" : "komentarz_tylko_przycisk");
+  przycisk.disabled = wysylkaTrwa || !wynik || (wynik.moznaZapisac && !gotowy);
+  // Bez powodu pokazanego klientowi wiadomość nie zostaje niewysłana po cichu: wyjątek przy składaniu
+  // i nieudana budowa ZIP-a dają komentarz_blad.
+  const klucz = bladWysylki ?? (!wynik || bladZipu === wynik ? "komentarz_blad" : null);
+  const komunikat = $("#w-komunikat");
+  komunikat.textContent = klucz ? t(klucz) : "";
+  pokaz(komunikat, Boolean(klucz));
+  // 200 bez potwierdzenia: formularz zostaje, nad nim tekst (pola zostają, ponowna wysyłka ma nowy numer).
+  const bez = $("#w-bez-potwierdzenia");
+  bez.textContent = bezPotwierdzenia ?? "";
+  pokaz(bez, bezPotwierdzenia !== null && !wyslana);
+  $("#w-wroc").disabled = wysylkaTrwa;
+}
+
+// Wejście na ekran wiadomości z kroku 1 (przycisk pod wyborem plików albo pod tekstem odrzucenia).
+// Niczego nie kasuje: lista plików i decyzje klienta zostają. Numer wiadomości jest nowy przy każdym
+// wejściu (i przy każdej próbie wysłania).
+async function pokazWiadomosc() {
+  ekran = "wiadomosc";
+  widok6 = "wysylka";
+  pustaWiadomosc = false;
+  bezPotwierdzenia = null;
+  numerWiadomosci = losowyNumer();
+  // Przy każdym wejściu zgoda na opis układu jest odznaczona i nieaktywna, dopóki opis nie jest gotowy.
+  $("#w-odcisk").checked = false;
+  $("#w-odcisk").disabled = true;
+  for (const s of $$("section.krok")) pokaz(s, false);
+  pokaz($("#ekran-wiadomosc"), true);
+  pokaz($("#pasek"), false);
+  pokaz($("#kreator-przyciski"), false);
+  $("#kreator-krok").textContent = "";
+  for (const k of $$(".kreator-komunikat")) pokaz(k, false);
+  przeliczWiadomosc();
+  window.scrollTo(0, 0);
+  $("#wiadomosc-tytul").focus({ preventScroll: true });
+  await przygotujOpisPlikow();
+  // Opis jest gotowy po chwili (arkusz jest rozpakowywany strumieniem); wiadomość składa się od nowa.
+  if (ekran === "wiadomosc") przeliczWiadomosc();
+}
+
+// „Wróć do dodawania pliku”: z powrotem do kroku 1, niczego nie kasuje.
+function wrocDoPlikow() {
+  pokazKrok(1);
+  przelicz();
+}
+
+function pokazWyslaneWiadomosc() {
+  widok6 = "wyslane";
+  const [przed, po] = TEKSTY[kluczWyslanejWiadomosci].split("{adres}");
+  $("#w-wyslane-potwierdzenie").replaceChildren(przed, el("strong", { klasa: "adres", tekst: wyslanyAdres }), po);
+  $("#w-wyslane-numer").textContent = numerWiadomosci;
+  pokazWysylke();
+  window.scrollTo(0, 0);
+  $("#w-wyslane-tytul").focus({ preventScroll: true });
+}
+
 // --- Start -----------------------------------------------------------------------------------
 
 function start() {
@@ -1280,9 +1958,13 @@ function start() {
   zbudujOpcje();
   $('[data-miesiac="okres_miesiac"]').replaceWith(listyMiesiacaIRoku("okres_miesiac", ROK_FAKTURY_OD));
   $('[data-miesiac="magazyn_od"]').replaceWith(listyMiesiacaIRoku("magazyn_od"));
+  // Lista miesięcy z pliku ma nazwę z pustej pozycji; legenda pola jest nazwą grupy, więc nie powtarzamy jej w liście.
+  $("#p-okres-lista").setAttribute("aria-label", t("faktura_miesiac_wybierz"));
+  zbudujListeOkresuProdukcji();
   zbudujZmiany();
   dodajOplate();
-  zbudujPolaCen();
+  // Operator w wiadomości bez pliku: ta sama lista co w kroku 1, bez wartości wybranej z góry.
+  $("#w-operator").replaceChildren(el("option", { value: "" }), ...OPERATORZY.map((o) => el("option", { value: o, tekst: TEKSTY.opcje_operator[o] })));
   przeliczPliki();
 
   $("#wybor-plikow").addEventListener("change", async (z) => {
@@ -1305,15 +1987,25 @@ function start() {
   $("#kreator-dalej").addEventListener("click", dalej);
   $("#kreator-wstecz").addEventListener("click", wstecz);
   $("#zapisz").addEventListener("click", zapisz);
-  $("#wyslij").addEventListener("click", wyslij);
+  // Jedno wysyłanie dla obu miejsc: krok 6 i ekran wiadomości bez pliku.
+  for (const przycisk of [$("#wyslij"), $("#w-wyslij")]) przycisk.addEventListener("click", wyslij);
+  $("#komentarz-tylko-pokaz").addEventListener("click", pokazWiadomosc);
+  $("#w-wroc").addEventListener("click", wrocDoPlikow);
+  $("#w-odcisk-pokaz").addEventListener("click", () => {
+    const tresc = $("#w-odcisk-tresc");
+    pokaz(tresc, tresc.hidden);
+    $("#w-odcisk-pokaz").setAttribute("aria-expanded", String(!tresc.hidden));
+  });
   $("#zapasowa-pokaz").addEventListener("click", pokazZapasowa);
   $("#zapasowa-wroc").addEventListener("click", wrocZZapasowej);
   // Adres e-mail: poprawianie chowa komunikat przy polu i komunikat po nieudanej wysyłce. Wysyłkę
   // zaczyna tylko przycisk; Enter w polu niczego nie wysyła (pole nie leży w formularzu HTML).
-  $("#p-adres").addEventListener("input", () => {
-    pokazBladAdresu(false);
-    schowajBladWysylki();
-  });
+  for (const pole of [$("#p-adres"), $("#w-adres")]) {
+    pole.addEventListener("input", () => {
+      pokazBladAdresu(false);
+      schowajBladWysylki();
+    });
+  }
   przelicz();
   pokazKrok(1, { fokus: false });
 }

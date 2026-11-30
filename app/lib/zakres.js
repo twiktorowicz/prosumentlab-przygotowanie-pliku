@@ -34,12 +34,15 @@ const AKTYWNE = ["oddanie", "pobor"];
 
 const tekstMiesiaca = ({ rok, miesiac }) => `${rok}-${dwie(miesiac)}`;
 
-function godzinyMiesiaca(nrMiesiaca) {
+// Jednostki zakresu w miesiącu: godziny (kluczem jest porządek godziny) albo, w analizie z dni,
+// doby (kluczem jest porządek północy doby, godzina 0 i pierwsze wystąpienie).
+function godzinyMiesiaca(nrMiesiaca, dzienne = false) {
   const { rok, miesiac } = miesiacZNumeru(nrMiesiaca);
   const wynik = [];
   for (let dzien = 1; dzien <= dniMiesiaca(rok, miesiac); dzien++) {
     const doba = { rok, miesiac, dzien };
-    for (const { godzina, wystapienie } of godzinyDoby(doba)) wynik.push(porzadek(doba, godzina, wystapienie));
+    if (dzienne) wynik.push(porzadek(doba, 0, 1));
+    else for (const { godzina, wystapienie } of godzinyDoby(doba)) wynik.push(porzadek(doba, godzina, wystapienie));
   }
   return wynik;
 }
@@ -126,11 +129,25 @@ function polacz(pliki) {
 }
 
 export function analizujZakres(pliki) {
+  return analizujPolaczone(pliki, polacz(pliki), false);
+}
+
+/**
+ * Zakres liczony z dób, nie z godzin (plik z jednym wierszem na dobę i kierunek). Wywołujący
+ * podaje już połączone doby: `godziny.pobor` i `godziny.oddanie` to mapy porządku północy doby
+ * (porzadek(doba, 0, 1)) na wiersz { porzadek, znacznik }, a doba liczy się do zakresu, gdy jest
+ * w obu mapach. `konflikty` to wiersze tej samej doby i kierunku z różnymi wartościami
+ * ({ porzadek, znacznik }). Reszta jak w analizujZakres; sum miesięcznych w tej analizie nie ma.
+ */
+export function analizujZakresDni(pliki, polaczone) {
+  return analizujPolaczone(pliki, polaczone, true);
+}
+
+function analizujPolaczone(pliki, { godziny, konflikty, nakladanie }, dzienne) {
   const blokady = [];
   const punkty = porownajPunkty(pliki);
   if (punkty.rozne) blokady.push({ kod: "blad_rozne_ppe" });
 
-  const { godziny, konflikty, nakladanie } = polacz(pliki);
   if (konflikty.length > 0) {
     const pierwszy = konflikty.reduce((a, b) => (b.porzadek < a.porzadek ? b : a));
     blokady.push({ kod: "blad_sprzeczne", znacznik: pierwszy.znacznik });
@@ -165,7 +182,7 @@ export function analizujZakres(pliki) {
   for (let m = pierwszyMiesiac; m <= ostatniMiesiac; m++) {
     const zbior = new Set();
     let wszystkie = true;
-    for (const p of godzinyMiesiaca(m)) {
+    for (const p of godzinyMiesiaca(m, dzienne)) {
       if (!obecna(p)) wszystkie = false;
       for (const s of AKTYWNE) {
         const w = godziny[s].get(p);
@@ -202,19 +219,19 @@ export function analizujZakres(pliki) {
     } else {
       // Najpóźniejsza brakująca godzina przed ciągiem; jeśli jest przed początkiem danych,
       // ciąg zaczyna się po prostu tam, gdzie dane.
-      const przed = poczatek - 1 >= pierwszyMiesiac ? godzinyMiesiaca(poczatek - 1) : [];
+      const przed = poczatek - 1 >= pierwszyMiesiac ? godzinyMiesiaca(poczatek - 1, dzienne) : [];
       const koniecLuki = [...przed].reverse().find((p) => !obecna(p));
       if (koniecLuki !== undefined && koniecLuki > minP) {
         let poczatekLuki = koniecLuki;
         let m = poczatek - 1;
-        let godzinyM = godzinyMiesiaca(m);
+        let godzinyM = godzinyMiesiaca(m, dzienne);
         let i = godzinyM.indexOf(koniecLuki);
         for (;;) {
           i -= 1;
           if (i < 0) {
             m -= 1;
             if (m < pierwszyMiesiac) break;
-            godzinyM = godzinyMiesiaca(m);
+            godzinyM = godzinyMiesiaca(m, dzienne);
             i = godzinyM.length - 1;
           }
           const p = godzinyM[i];
@@ -243,12 +260,13 @@ export function analizujZakres(pliki) {
   const pelneDoby = new Set();
   for (let d = numerDnia(zPorzadku(minP).doba); d <= numerDnia(zPorzadku(maxP).doba); d++) {
     const doba = dobaZNumeru(d);
-    if (godzinyDoby(doba).every(({ godzina, wystapienie }) => obecna(porzadek(doba, godzina, wystapienie)))) pelneDoby.add(d);
+    const pelna = dzienne ? obecna(porzadek(doba, 0, 1)) : godzinyDoby(doba).every(({ godzina, wystapienie }) => obecna(porzadek(doba, godzina, wystapienie)));
+    if (pelna) pelneDoby.add(d);
   }
 
-  // Sumy miesięczne energii do podglądu, każda godzina policzona raz.
+  // Sumy miesięczne energii do podglądu, każda godzina policzona raz (w analizie z dni ich nie ma).
   const sumy = new Map();
-  for (const seria of AKTYWNE) {
+  for (const seria of dzienne ? [] : AKTYWNE) {
     for (const [p, w] of godziny[seria]) {
       const m = doMiesiaca(p);
       if (!sumy.has(m)) sumy.set(m, { poborWh: 0, oddanieWh: 0 });

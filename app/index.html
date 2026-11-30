@@ -37,21 +37,22 @@
     </details>
     <p data-tekst="pliki_wybor"></p>
     <p id="plik-instrukcja"></p>
-    <input class="ukryte-pole" type="file" id="wybor-plikow" multiple accept=".csv,text/csv,text/plain">
+    <input class="ukryte-pole" type="file" id="wybor-plikow" multiple accept=".csv,.txt,.xlsx,.xls,.xlsb,.ods,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel">
     <label class="przycisk przycisk-drugi" for="wybor-plikow" data-tekst="pliki_dodaj"></label>
     <ul class="lista-plikow" id="lista-plikow" aria-live="polite"></ul>
     <div id="blokady" aria-live="polite"></div>
     <div id="zakres" aria-live="polite"></div>
+    <button type="button" class="przycisk-tekstowy" id="komentarz-tylko-pokaz" data-tekst="komentarz_tylko_pokaz"></button>
   </section>
 
   <section class="krok" id="krok-faktura" data-krok="2" hidden>
     <h1 tabindex="-1" data-tekst="krok_faktura"></h1>
     <p class="blad kreator-komunikat" tabindex="-1" role="alert" hidden></p>
-    <p data-tekst="faktura_wstep"></p>
+    <p data-tekst="faktura_wstep" data-tekst-ogolny="faktura_wstep_ogolny"></p>
     <details class="rysunek-pokaz">
       <summary data-tekst="faktura_rysunek_pokaz"></summary>
       <figure class="rysunek">
-        <div class="rysunek-strony" id="rysunek-faktury" role="img">
+        <div class="rysunek-strony" role="img">
           <img src="faktura-strona-1.svg" width="262" height="305" alt="">
           <img src="faktura-strona-2.svg" width="262" height="305" alt="">
         </div>
@@ -65,7 +66,7 @@
       <legend><span class="nr" aria-hidden="true">5</span><span data-tekst="faktura_system"></span></legend>
       <details class="pomoc">
         <summary data-tekst="co_to_znaczy"></summary>
-        <p data-tekst="pomoc_system"></p>
+        <p data-tekst="pomoc_system" data-tekst-ogolny="pomoc_system_ogolny"></p>
       </details>
       <div class="opcje"></div>
       <p class="uwaga" data-tekst="faktura_opusty" data-warunek="system_rozliczenia=opusty" hidden></p>
@@ -87,8 +88,8 @@
       </div>
 
       <fieldset class="pole" data-pole="okres_miesiac">
-        <legend><span class="nr" aria-hidden="true">2</span><span id="faktura-miesiac-etykieta" data-tekst="faktura_miesiac"></span></legend>
-        <select id="p-okres-lista" aria-labelledby="faktura-miesiac-etykieta" aria-describedby="faktura-miesiac-pomoc" hidden></select>
+        <legend><span class="nr" aria-hidden="true">2</span><span data-tekst="faktura_miesiac"></span></legend>
+        <select id="p-okres-lista" aria-describedby="faktura-miesiac-pomoc" hidden></select>
         <div class="miesiac-rok" data-miesiac="okres_miesiac"></div>
         <p class="podpowiedz" id="faktura-miesiac-pomoc" data-tekst="faktura_miesiac_pomoc" hidden></p>
         <p class="blad" hidden></p>
@@ -108,7 +109,7 @@
       <label class="opcja"><input type="checkbox" id="p-okres-inny"><span data-tekst="faktura_inny_okres"></span></label>
       <details class="pomoc">
         <summary data-tekst="co_to_znaczy"></summary>
-        <p data-tekst="pomoc_okres"></p>
+        <p data-tekst="pomoc_okres" data-tekst-bez-rysunku="pomoc_okres_ogolny"></p>
       </details>
       <p class="uwaga" id="faktura-okres-dlugi" data-tekst="faktura_okres_dlugi" hidden></p>
       <p class="uwaga" id="faktura-poza-zakresem" data-tekst="faktura_r_poza_zakresem" hidden></p>
@@ -119,13 +120,27 @@
         <p class="blad" hidden></p>
       </div>
     </div>
+
+    <p class="uwaga" id="faktura-brak-krok2" hidden></p>
   </section>
 
   <section class="krok" id="krok-cena" data-krok="3" hidden>
     <h1 tabindex="-1" data-tekst="krok_cena"></h1>
     <p class="blad kreator-komunikat" tabindex="-1" role="alert" hidden></p>
-    <p class="uwaga" data-tekst="faktura_opusty" data-warunek="system_rozliczenia=opusty" hidden></p>
     <div id="cena-kontener" data-warunek="system_rozliczenia!=opusty">
+      <details class="rysunek-pokaz">
+        <summary data-tekst="faktura_rysunek_pokaz"></summary>
+        <figure class="rysunek">
+          <div class="rysunek-strony" role="img">
+            <img src="faktura-strona-1.svg" width="262" height="305" alt="">
+            <img src="faktura-strona-2.svg" width="262" height="305" alt="">
+          </div>
+          <figcaption>
+            <ol class="legenda" data-tekst="faktura_legenda"></ol>
+            <p class="drobny" data-tekst="faktura_rysunek_zakres"></p>
+          </figcaption>
+        </figure>
+      </details>
       <fieldset class="pole" data-pole="rodzaj_ceny" data-opcje="opcje_rodzaj_ceny">
         <legend><span class="nr" aria-hidden="true">12</span><span data-tekst="faktura_rodzaj_ceny"></span></legend>
         <details class="pomoc">
@@ -135,16 +150,24 @@
         <div class="opcje"></div>
         <p class="blad" hidden></p>
       </fieldset>
+      <fieldset class="pole" data-pole="rodzaj_umowy" data-opcje="opcje_rodzaj_umowy" data-warunek="rodzaj_ceny=stala" hidden>
+        <legend data-tekst="faktura_rodzaj_umowy"></legend>
+        <div class="opcje"></div>
+        <p class="podpowiedz" data-tekst="pomoc_rodzaj_umowy"></p>
+        <p class="blad" hidden></p>
+      </fieldset>
 
-      <fieldset class="pole" data-pole="taryfa" data-opcje="opcje_taryfa">
+      <fieldset class="pole" data-pole="taryfa">
         <legend><span class="nr" aria-hidden="true">4</span><span data-tekst="faktura_taryfa"></span></legend>
         <details class="pomoc">
           <summary data-tekst="co_to_znaczy"></summary>
-          <p data-tekst="pomoc_taryfa"></p>
+          <p data-tekst="pomoc_taryfa" data-tekst-bez-rysunku="pomoc_taryfa_ogolny"></p>
         </details>
         <div class="opcje"></div>
         <p class="podpowiedz" data-tekst="taryfa_przy_stalej" data-warunek="rodzaj_ceny=stala" hidden></p>
         <p class="podpowiedz" data-tekst="taryfa_przy_dynamicznej" data-warunek="rodzaj_ceny=dynamiczna" hidden></p>
+        <p class="podpowiedz" id="taryfa-inna-pomoc" data-tekst="taryfa_inna_pomoc" hidden></p>
+        <p class="podpowiedz" id="taryfa-przedplata-pomoc" data-tekst="taryfa_przedplata_pomoc" hidden></p>
         <p class="blad" hidden></p>
       </fieldset>
       <div class="pole" data-pole="taryfa_nazwa" data-warunek="taryfa=inna" hidden>
@@ -158,8 +181,8 @@
         <legend><span class="nr" aria-hidden="true">6</span><span data-tekst="faktura_cena" data-warunek="rodzaj_ceny!=dynamiczna"></span><span data-tekst="faktura_cena_dynamiczna" data-warunek="rodzaj_ceny=dynamiczna" hidden></span></legend>
         <details class="pomoc">
           <summary data-tekst="co_to_znaczy"></summary>
-          <p data-tekst="pomoc_cena_stala" data-warunek="rodzaj_ceny!=dynamiczna"></p>
-          <p data-tekst="pomoc_cena_dynamiczna" data-warunek="rodzaj_ceny=dynamiczna" hidden></p>
+          <p data-tekst="pomoc_cena_stala" data-tekst-bez-rysunku="pomoc_cena_stala_ogolny" data-warunek="rodzaj_ceny!=dynamiczna"></p>
+          <p data-tekst="pomoc_cena_dynamiczna" data-tekst-ogolny="pomoc_cena_dynamiczna_ogolny" data-warunek="rodzaj_ceny=dynamiczna" hidden></p>
         </details>
         <div class="opcje" id="cena-tryb" hidden>
           <label class="opcja"><input type="radio" name="cena_tryb" value="jedna" checked><span data-tekst="faktura_cena_jedna"></span></label>
@@ -167,6 +190,7 @@
         </div>
         <div class="pola-stref" id="cena-pola"></div>
         <p class="podpowiedz" id="cena-strefy-jedna" data-tekst="cena_strefy_jedna" hidden></p>
+        <p class="podpowiedz" id="strefy-nazwy-pomoc" data-tekst="strefy_nazwy_pomoc" hidden></p>
         <button type="button" class="przycisk przycisk-drugi" id="dodaj-strefe" data-tekst="faktura_dodaj_strefe" hidden></button>
         <p class="podpowiedz" id="strefy-kolejnosc" data-tekst="faktura_strefy_kolejnosc" hidden></p>
         <p class="podpowiedz" data-tekst="faktura_cena_kilka" data-warunek="rodzaj_ceny!=dynamiczna"></p>
@@ -222,6 +246,18 @@
       <p class="blad" hidden></p>
     </div>
 
+    <div class="pole" data-pole="produkcja_roczna_kwh">
+      <label for="p-produkcja_roczna_kwh" data-tekst="instalacja_produkcja"></label>
+      <input type="text" id="p-produkcja_roczna_kwh" inputmode="numeric" autocomplete="off" aria-describedby="produkcja-pomoc">
+      <p class="podpowiedz" id="produkcja-pomoc" data-tekst="instalacja_produkcja_pomoc"></p>
+      <p class="blad" hidden></p>
+    </div>
+    <div class="pole" data-pole="produkcja_okres">
+      <label for="p-produkcja_okres" data-tekst="instalacja_produkcja_okres"></label>
+      <select id="p-produkcja_okres"></select>
+      <p class="blad" hidden></p>
+    </div>
+
     <fieldset class="pole" data-pole="magazyn" data-opcje="opcje_magazyn">
       <legend data-tekst="instalacja_magazyn"></legend>
       <div class="opcje"></div>
@@ -238,6 +274,20 @@
       <div class="miesiac-rok" data-miesiac="magazyn_od"></div>
       <p class="blad" hidden></p>
     </fieldset>
+    <div class="oferta" id="oferta-magazyn" role="group" aria-labelledby="oferta-opis" data-warunek="magazyn!=tak">
+      <p id="oferta-opis" data-tekst="instalacja_oferta"></p>
+      <div class="pole" data-pole="oferta_magazyn_pojemnosc_kwh">
+        <label for="p-oferta_magazyn_pojemnosc_kwh" data-tekst="instalacja_oferta_pojemnosc"></label>
+        <input type="text" id="p-oferta_magazyn_pojemnosc_kwh" inputmode="decimal" autocomplete="off">
+        <p class="blad" hidden></p>
+      </div>
+      <div class="pole" data-pole="oferta_magazyn_cena_brutto_zl">
+        <label for="p-oferta_magazyn_cena_brutto_zl" data-tekst="instalacja_oferta_cena"></label>
+        <input type="text" id="p-oferta_magazyn_cena_brutto_zl" inputmode="numeric" autocomplete="off">
+        <p class="uwaga" id="oferta-nietypowa" data-tekst="instalacja_oferta_nietypowa" hidden></p>
+        <p class="blad" hidden></p>
+      </div>
+    </div>
 
     <fieldset class="pole" data-pole="zmiany">
       <legend data-tekst="instalacja_zmiany"></legend>
@@ -247,15 +297,30 @@
 
   <section class="krok" id="krok-sprawdzenie" data-krok="5" hidden>
     <h1 tabindex="-1" data-tekst="krok_sprawdzenie"></h1>
+    <p class="blad kreator-komunikat" tabindex="-1" role="alert" hidden></p>
     <h2 data-tekst="podglad_tytul"></h2>
     <div id="podglad"></div>
     <p class="podglad-rozmiar" id="podglad-rozmiar" aria-live="polite" hidden></p>
+    <div id="ogolny-potwierdzenie-blok" hidden>
+      <p data-tekst="ogolny_co_dalej"></p>
+      <div class="zgoda" id="ogolny-potwierdzenie-pole">
+        <input type="checkbox" id="p-potwierdzenie">
+        <label for="p-potwierdzenie" data-tekst="ogolny_potwierdzenie"></label>
+      </div>
+    </div>
     <div class="zgoda">
       <input type="checkbox" id="p-zgoda">
       <label for="p-zgoda" id="zgoda-etykieta"></label>
       <span id="zgoda-wiecej"></span>
     </div>
     <p class="podpowiedz" data-tekst="zgoda_bez"></p>
+    <div class="pole pole-komentarz" data-pole="komentarz">
+      <label for="p-komentarz" data-tekst="komentarz_etykieta"></label>
+      <p class="podpowiedz" id="komentarz-pomoc" data-tekst="komentarz_pomoc"></p>
+      <textarea id="p-komentarz" rows="4" autocomplete="off" aria-describedby="komentarz-pomoc komentarz-licznik"></textarea>
+      <p class="licznik" id="komentarz-licznik"></p>
+      <p class="blad" hidden></p>
+    </div>
     <p class="numer" id="numer"></p>
     <p class="podpowiedz" data-tekst="sprawdzenie_dalej"></p>
   </section>
@@ -309,6 +374,55 @@
       <p id="wyslane-potwierdzenie"></p>
       <p class="uwaga" id="wyslane-brak"></p>
       <p data-tekst="wyslane_pytanie"></p>
+      <a class="przycisk przycisk-drugi" href="/" target="_blank" rel="noopener noreferrer" data-tekst="wyslane_strona"></a>
+    </div>
+  </section>
+
+  <section class="ekran-wiadomosc" id="ekran-wiadomosc" hidden>
+    <div id="wiadomosc-formularz">
+      <h1 tabindex="-1" id="wiadomosc-tytul" data-tekst="komentarz_tylko_tytul"></h1>
+      <p class="uwaga" id="w-bez-potwierdzenia" tabindex="-1" role="status" hidden></p>
+      <p id="wiadomosc-wstep" data-tekst="komentarz_tylko_wstep"></p>
+      <p class="uwaga" id="wiadomosc-niedostepna" data-tekst="komentarz_niedostepny" hidden></p>
+      <div id="wiadomosc-pola">
+        <div class="pole" data-pole="operator_wiadomosc">
+          <label for="w-operator" data-tekst="ogolny_operator"></label>
+          <select id="w-operator" data-akcja="w-operator" aria-describedby="w-operator-pomoc"></select>
+          <p class="podpowiedz" id="w-operator-pomoc" data-tekst="ogolny_operator_pomoc"></p>
+        </div>
+        <div class="pole pole-komentarz" data-pole="komentarz_wiadomosc">
+          <label for="w-komentarz" data-tekst="komentarz_tylko_pole"></label>
+          <textarea id="w-komentarz" rows="6" autocomplete="off" aria-describedby="w-komentarz-licznik"></textarea>
+          <p class="licznik" id="w-komentarz-licznik"></p>
+          <p class="blad" id="w-komentarz-blad" role="alert" hidden></p>
+        </div>
+        <div class="ramka" id="wiadomosc-odcisk" hidden>
+          <label class="opcja-zgody"><input type="checkbox" id="w-odcisk" disabled><span data-tekst="komentarz_odcisk"></span></label>
+          <button type="button" class="przycisk-tekstowy" id="w-odcisk-pokaz" data-tekst="komentarz_odcisk_pokaz" aria-expanded="false" aria-controls="w-odcisk-tresc"></button>
+          <pre class="wiersze" id="w-odcisk-tresc" hidden></pre>
+        </div>
+        <div class="pole" data-pole="adres_wiadomosc">
+          <label for="w-adres" data-tekst="wysylka_adres"></label>
+          <input type="email" id="w-adres" autocomplete="email" inputmode="email">
+          <p class="blad" id="w-adres-blad" data-tekst="wysylka_adres_blad" role="alert" hidden></p>
+        </div>
+        <p class="ramka" id="wiadomosc-co" data-tekst="komentarz_tylko_co"></p>
+        <p class="uwaga" id="w-komunikat" role="alert" hidden></p>
+      </div>
+      <div class="przyciski-wiadomosci">
+        <button type="button" class="przycisk przycisk-drugi" id="w-wroc" data-tekst="komentarz_wroc"></button>
+        <button type="button" class="przycisk" id="w-wyslij" data-tekst="komentarz_tylko_przycisk"></button>
+      </div>
+      <p class="podpowiedz" id="w-czekanie" hidden></p>
+    </div>
+    <div id="wiadomosc-wyslane" hidden>
+      <h1 tabindex="-1" id="w-wyslane-tytul" data-tekst="wyslane_komentarz_tytul"></h1>
+      <div class="ramka-numer">
+        <span data-tekst="wyslane_numer"></span>
+        <span class="numer-duzy" id="w-wyslane-numer"></span>
+        <span data-tekst="wyslane_numer_pomoc_komentarz"></span>
+      </div>
+      <p id="w-wyslane-potwierdzenie"></p>
       <a class="przycisk przycisk-drugi" href="/" target="_blank" rel="noopener noreferrer" data-tekst="wyslane_strona"></a>
     </div>
   </section>

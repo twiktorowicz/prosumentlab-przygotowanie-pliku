@@ -4,7 +4,7 @@
 import { liczbaZCyfr } from "./kwoty.js";
 import { dwie } from "./kalendarz.js";
 
-export const WSTAWKI = new Set(["n", "m", "od", "do", "numer", "plik", "nazwa", "wiersz", "kolumna", "data", "pola", "kolumny", "wersja", "rozmiar", "adres", "sekundy", "najdrozsza", "najtansza"]);
+export const WSTAWKI = new Set(["n", "m", "od", "do", "numer", "plik", "nazwa", "wiersz", "kolumna", "data", "pola", "kolumny", "wersja", "rozmiar", "adres", "sekundy", "najdrozsza", "najtansza", "przed", "po", "rok", "serie", "rola"]);
 
 // Pełna reguła polska: 1 miesiąc; 2–4 miesiące (także 22–24, 32–34…, ale nie 12–14);
 // pozostałe: miesięcy.
@@ -40,11 +40,13 @@ export function dataPolska({ rok, miesiac, dzien }) {
   return `${dzien}.${dwie(miesiac)}.${rok} r.`;
 }
 
-// Znacznik z pliku w polskim zapisie: "2026-10-25 03:00" -> „25.10.2026 r., 03:00”.
+// Znacznik z pliku w polskim zapisie: "2026-10-25 03:00" -> „25.10.2026 r., 03:00”. Sam dzień
+// (układ liczony z dni) daje samą datę: "2026-10-25" -> „25.10.2026 r.”.
 export function znacznikPolski(znacznik) {
-  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(znacznik);
-  if (!m) throw new Error("oczekiwany znacznik RRRR-MM-DD GG:MM");
-  return `${dataPolska({ rok: liczbaZCyfr(m[1]), miesiac: liczbaZCyfr(m[2]), dzien: liczbaZCyfr(m[3]) })}, ${m[4]}`;
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?$/.exec(znacznik);
+  if (!m) throw new Error("oczekiwany znacznik RRRR-MM-DD GG:MM albo RRRR-MM-DD");
+  const data = dataPolska({ rok: liczbaZCyfr(m[1]), miesiac: liczbaZCyfr(m[2]), dzien: liczbaZCyfr(m[3]) });
+  return m[4] === undefined ? data : `${data}, ${m[4]}`;
 }
 
 // „stycznia 2025 r.”; nazwy miesięcy w dopełniaczu pochodzą z teksty.js.

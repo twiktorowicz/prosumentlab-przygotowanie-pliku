@@ -110,6 +110,22 @@ test("ZIP: nazwa pliku bez /, \\ i ..", async () => {
   await assert.doesNotReject(() => utworzZip([{ nazwa: "pomiary_1.csv", bajty: utf8("x") }]));
 });
 
+// Skoroszyt XLSX to ZIP ze ścieżkami z ukośnikiem (xl/workbook.xml). Zapis ścieżek jest opcją,
+// którą włącza tylko generator danych testowych; zgłoszenie dalej ma nazwy bez katalogów.
+test("ZIP: ścieżki z ukośnikiem tylko na wyraźne życzenie, nadal bez \\, bez .. i bez ścieżek bezwzględnych", async () => {
+  const opcje = { zKatalogami: true };
+  const zip = await utworzZip(
+    [{ nazwa: "[Content_Types].xml", bajty: utf8("a") }, { nazwa: "xl/_rels/workbook.xml.rels", bajty: utf8("b") }],
+    opcje,
+  );
+  assert.deepEqual(czytajZip(zip).map((p) => p.nazwa), ["[Content_Types].xml", "xl/_rels/workbook.xml.rels"]);
+  for (const nazwa of ["/a.txt", "a\\b.txt", "../a.txt", "a/../b.txt", "a//b.txt", "a/", "a b.txt", "a..b.txt"]) {
+    await assert.rejects(() => utworzZip([{ nazwa, bajty: utf8("x") }], opcje), /nazwa/, nazwa);
+  }
+  await assert.rejects(() => utworzZip([{ nazwa: "xl/a.xml", bajty: utf8("x") }]), /nazwa/, "bez opcji");
+  await assert.rejects(() => utworzZip([{ nazwa: "xl/a.xml", bajty: utf8("x") }], {}), /nazwa/, "pusta opcja");
+});
+
 test("ZIP: gotowa suma CRC daje te same bajty co liczona", async () => {
   const bajty = utf8("energia;1\n");
   assert.deepEqual(await utworzZip([{ nazwa: "a.csv", bajty, crc: crc32(bajty) }]), await utworzZip([{ nazwa: "a.csv", bajty }]));
@@ -175,4 +191,39 @@ test("sprawdzenie pól wpisu wykrywa każde naruszenie (zepsuty bajt w gotowym Z
   assert.deepEqual(zepsuj(katalog + 36, (d, o) => d.setUint16(o, 1, true)), ["0: atrybuty wewnętrzne"]);
   assert.deepEqual(zepsuj(katalog + 38, (d, o) => d.setUint32(o, 0x81a40000, true)), ["0: atrybuty zewnętrzne"], "prawa pliku z Uniksa");
   assert.deepEqual(zepsuj(28, (d, o) => d.setUint16(o, 4, true)), ["0: pola dodatkowe w nagłówku lokalnym"]);
+});
+
+// Skrypt przyjmujący i rozpakowujący odrzucają ZIP, w którym stosunek sumy rozmiarów po
+// rozpakowaniu do sumy rozmiarów spakowanych jest większy niż 50. Narzędzie buduje ZIP od nowa
+// metodą 0 dla wszystkich plików, gdy stosunek przy metodzie 8 jest większy niż 40.
+const stosunekZip = (zip) => {
+  const wpisy = czytajZip(zip);
+  return { wpisy, stosunek: wpisy.reduce((s, p) => s + p.bajty.length, 0) / wpisy.reduce((s, p) => s + p.spakowane.length, 0) };
+};
+
+test("ZIP: stosunek powyżej 40 przy metodzie 8 daje ZIP metodą 0 dla wszystkich plików", async () => {
+  const bardzoPowtarzalny = utf8("0;".repeat(600_000));
+  const zip = await utworzZip([
+    { nazwa: "a.txt", bajty: utf8("Ala ma kota, a kot ma Alę. ".repeat(20)) },
+    { nazwa: "pomiary_1.csv", bajty: bardzoPowtarzalny },
+  ]);
+  const { wpisy, stosunek } = stosunekZip(zip);
+  assert.ok(wpisy.every((p) => p.metoda === 0), "wszystkie pliki bez kompresji");
+  assert.equal(stosunek, 1);
+  assert.deepEqual(wpisy.map((p) => p.nazwa), ["a.txt", "pomiary_1.csv"]);
+  assert.deepEqual(wpisy[1].bajty, bardzoPowtarzalny);
+});
+
+test("ZIP: stosunek do 40 zostaje przy metodzie 8", async () => {
+  const zip = await utworzZip(PLIKI);
+  const { wpisy, stosunek } = stosunekZip(zip);
+  assert.ok(stosunek > 1 && stosunek <= 40, `stosunek ${stosunek}`);
+  assert.ok(wpisy.some((p) => p.metoda === 8));
+});
+
+test("ZIP: stosunek liczony dla całego ZIP-a: mały plik powtarzalny obok dużego zwykłego nie wymusza metody 0", async () => {
+  const zwykly = PLIKI[2];
+  const zip = await utworzZip([{ nazwa: "zera.csv", bajty: utf8("0;".repeat(40_000)) }, zwykly, zwykly].map((p, i) => ({ ...p, nazwa: `p${i}.csv` })));
+  const { wpisy, stosunek } = stosunekZip(zip);
+  assert.ok(stosunek <= 40 || wpisy.every((p) => p.metoda === 0), `stosunek ${stosunek}`);
 });

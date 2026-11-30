@@ -6,7 +6,7 @@
 // niż 0 daje czerwone zadanie.
 //
 // Użycie:
-//   node narzedzia/proba-przegladarki.mjs --chrome "/ścieżka/do/chrome" [--zostaw] [--blad-probny]
+//   node narzedzia/proba-przegladarki.mjs --chrome "/ścieżka/do/chrome" [--zostaw] [--blad-probny] [--tylko-ogolna] [--tylko-nowe] [--czesc kreator|ogolna] [--zrzuty-do katalog]
 //   CHROME="/ścieżka/do/chrome" node narzedzia/proba-przegladarki.mjs
 // macOS: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 //
@@ -34,8 +34,40 @@
 // kliknięcie, kolejność zdjęcia pytania przed opuszczeniem strony i pobrania pliku, wpisy w historii
 // przeglądarki, stan wiadomości przed i po zapisie, zapis_ponownie po zmianie danych i to, że zmiana
 // pola nie czyta plików z licznika od nowa.
+// Tryb ogólny i wiadomość bez pliku (w obu wariantach, 1280 px i 390 px z dotykiem): plik PGE (dwanaście
+// miesięcy, układ rozpoznany, grupa godzin jako jedna pozycja i jej rozwinięcie, usunięcie i przywrócenie
+// kolumny, KodPP bez możliwości przywrócenia, tabela z początkiem pliku przewijana palcem we własnej
+// ramce), arkusz XLSX z Enei (także z dwoma tabelami i nazwą arkusza z kodem HTML), „Pobierz dane”
+// z eLicznika, plik o nieznanym układzie (operator, role, jednostka, za mało kolumn, zgloszenie.json
+// z decyzjami klienta), potwierdzenie w kroku 5, pole uwag z licznikiem i limitem, komentarz.txt
+// w podglądzie, krok 6 z każdą odpowiedzią atrapy (także 400 zly_zip, 403 i 415), a dla wiadomości bez
+// pliku: pusta i za długa wiadomość, opis układu plików za zgodą klienta z pokazaniem treści, nowy numer
+// przy każdej próbie, ZIP z dwoma plikami, „Wróć do dodawania pliku”, tekst zamiast pól pod inną nazwą
+// serwera. Raz, w 1280 px: arkusz XLSX z częścią 40 MiB po rozpakowaniu przy rozmiarze w nagłówku 100
+// bajtów (około 9 MB po spakowaniu), trzy razy: odczyt kończy się tekstem blad_za_duzy_ogolny bez awarii
+// karty, z pomiarem stosu JS i RSS karty. Opcja --tylko-ogolna uruchamia tylko ten zestaw (praca nad
+// tymi ekranami); pełna próba biegnie bez niej.
+// Nowe pola kroków 3 i 4 i grupy taryfowe (w obu wariantach): rodzaj umowy tylko przy cenie stałej, roczna produkcja
+// z okresem (lista okresów od dzisiejszej daty, błędy i „Dalej”), oferta na magazyn (schowana i niezapisywana po
+// odpowiedzi „tak”), instalacja.json w wersji 3 i faktury.json w wersji 2 z nowymi kluczami w ZIP-ie wysłanym przez
+// stronę, lista grup taryfowych i nazwy stref według operatora (Tauron, PGE, Enea, Energa, Stoen, „inny”), grupa
+// po zmianie operatora wraca do pustego wyboru, a wpisane ceny zostają, Pstryk z ceną stałą z jednym polem ceny,
+// opusty pomijają krok 3 („Krok 4 z 6”), rysunek faktury w krokach 2 i 3 niezależnie zwijany i bez powtórzonych
+// identyfikatorów. Raz, w 1280 px: opis układu plików w wiadomości bez pliku, gdy starsze liczenie kończy się po
+// nowszym. Opcja --tylko-nowe uruchamia tylko ten zestaw i sprawdzenie struktury strony (praca nad tymi ekranami),
+// a --zrzuty-do kopiuje przed sprzątaniem zrzuty tego zestawu do podanego katalogu.
+// Raport z eLicznika z sześcioma seriami (w obu wariantach): plik przyjęty „z uwagą” z tekstem o usuniętych
+// seriach w kroku 1 i w podglądzie, zgloszenie.json z listą usuniętych serii, w wysłanym ZIP-ie pomiary jak dla pliku
+// z samymi seriami „netto” i bez wierszy usuniętych serii.
 // Na końcu: karta ze stroną nie wysyła żadnego zapytania poza 127.0.0.1 i poza własne pliki oraz
 // POST pod /zgloszenie/, nie pisze w konsoli błędów i nie zostawia niczego w przeglądarce.
+//
+// Czas i podział na dwa zadania CI: prawie cały czas próby to stałe przerwy na zdarzenia strony (czekaj), więc
+// próba nie jest szybsza bez ich skracania. Opcja --czesc dzieli ją na dwie części, każdą z końcowym sprawdzeniem
+// sieci, konsoli i pamięci przeglądarki: „kreator” (strona, kreator, wysyłka, zapis, formularz, listy plików,
+// zmiany z kolejnych wydań, czas przeliczenia) i „ogolna” (tryb ogólny, wiadomość bez pliku, nowe pola i grupy
+// taryfowe, serie dodatkowe, wyścig liczenia opisu układu, bomba ZIP). Bez opcji biegnie wszystko, jedna po drugiej.
+// Na końcu skrypt wypisuje liczbę sprawdzeń i czas próby.
 //
 // Wszystko, co skrypt tworzy, leży w jednym katalogu tymczasowym (pliki wejściowe, profil
 // przeglądarki, pobrany ZIP, zrzuty). Katalog jest usuwany, a przeglądarka i serwer zamykane
@@ -47,22 +79,34 @@
 // Kod wyjścia: 0 wszystko w porządku, 1 co najmniej jedno sprawdzenie nie przeszło, 2 złe
 // wywołanie, 3 próba przerwana wyjątkiem.
 
-import { spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, cpSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { utworzSerwer } from "./serwer.mjs";
-import { generuj, PPE_FIKCYJNE, PLATNICY_FIKCYJNI } from "./generator.mjs";
+import {
+  generuj, generujElicznikDane, generujEneaPortal, generujPgeEbok, generujTabele, PPE_FIKCYJNE, PLATNICY_FIKCYJNI, SERIE_DODATKOWE, ukladEneaPortal, ukladNieznany, zapiszXlsx,
+} from "./generator.mjs";
 import { czytajZip } from "../test/pomoc/czytnik-zip.mjs";
+import { czesciZip, zbudujZip } from "../test/pomoc/zip-warianty.mjs";
+import { TEKSTY } from "../app/teksty.js";
 import { CZAS_WYSYLKI_MS } from "../app/lib/wysylka.js";
 import { rozmiarDoWyswietlenia } from "../app/lib/odmiana.js";
 import { ROK_MIN, ROK_MAKS } from "../app/lib/kalendarz.js";
 
 const { values } = parseArgs({
-  options: { chrome: { type: "string" }, zostaw: { type: "boolean", default: false }, "blad-probny": { type: "boolean", default: false } },
+  options: {
+    chrome: { type: "string" }, zostaw: { type: "boolean", default: false }, "blad-probny": { type: "boolean", default: false }, "tylko-ogolna": { type: "boolean", default: false },
+    "tylko-nowe": { type: "boolean", default: false }, "zrzuty-do": { type: "string" }, czesc: { type: "string" },
+  },
 });
+const CZESC = values.czesc;
+if (CZESC !== undefined && !["kreator", "ogolna"].includes(CZESC)) {
+  process.stderr.write("proba-przegladarki: --czesc przyjmuje kreator albo ogolna\n");
+  process.exit(2);
+}
 const CHROME = values.chrome ?? process.env.CHROME;
 if (!CHROME) {
   process.stderr.write("proba-przegladarki: podaj ścieżkę przeglądarki (--chrome albo zmienna CHROME)\n");
@@ -109,6 +153,10 @@ async function sprzataj() {
     await new Promise((ok) => serwer.close(() => ok()));
   }
   if (!PRACA) return;
+  if (values["zrzuty-do"]) {
+    mkdirSync(values["zrzuty-do"], { recursive: true });
+    for (const nazwa of readdirSync(join(PRACA, "zrzuty")).filter((n) => ["-nowe-pola-", "-serie-", "-stopka-"].some((m) => n.includes(m)))) cpSync(join(PRACA, "zrzuty", nazwa), join(values["zrzuty-do"], nazwa));
+  }
   if (values.zostaw) process.stdout.write(`Zrzuty i pliki: ${PRACA}\n`);
   else rmSync(PRACA, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
@@ -141,13 +189,16 @@ function strukturaStrony() {
   const kroki = [...document.querySelectorAll("main > section.krok")].map((s) => `${s.dataset.krok}:${q(":scope > h1[tabindex='-1']", s)?.dataset.tekst}`).join(",");
   if (kroki !== "1:krok_pliki,2:krok_faktura,3:krok_cena,4:krok_dodatkowe,5:krok_sprawdzenie,6:krok_wysylka") bledy.push(`kroki: ${kroki}`);
   // Komunikat kreatora tuż pod nagłówkiem kroków 1–4, w krokach 5 i 6 go nie ma.
-  for (const id of ["krok-pliki", "krok-faktura", "krok-cena", "krok-dodatkowe"]) {
+  for (const id of ["krok-pliki", "krok-faktura", "krok-cena", "krok-dodatkowe", "krok-sprawdzenie"]) {
     ciag(`komunikat kreatora w kroku ${id}`, q(`#${id}`), ["h1", "p.blad.kreator-komunikat[role='alert']"]);
   }
-  if (q("#krok-sprawdzenie .kreator-komunikat, #krok-wysylka .kreator-komunikat")) bledy.push("komunikat kreatora w kroku 5 albo 6");
+  if (q("#krok-wysylka .kreator-komunikat")) bledy.push("komunikat kreatora w kroku 6");
 
   // Krok 1: panel „Co zostaje u Ciebie…” w rozwijanej części.
   ciag("krok 1: wstęp i akapit o operatorze", q("#krok-pliki"), ["p.wstep[data-tekst='wstep_opis']", "p.drobny[data-tekst='wstep_operator']", "details.panel"]);
+  ciag("krok 1: wybór pliku, instrukcja, pole pliku, przycisk, lista, blokady, zakres, odnośnik do wiadomości", q("#krok-pliki"),
+    ["p[data-tekst='pliki_wybor']", "p#plik-instrukcja", "input#wybor-plikow[type='file'][multiple]", "label[for='wybor-plikow']", "ul#lista-plikow", "div#blokady", "div#zakres",
+      "button#komentarz-tylko-pokaz[data-tekst='komentarz_tylko_pokaz']:last-child"]);
   // Krok 2: wstęp, rozwijany rysunek, pierwsze pole.
   ciag("krok 2: wstęp, rysunek, system rozliczenia", q("#krok-faktura"), ["p[data-tekst='faktura_wstep']", "details.rysunek-pokaz", "fieldset[data-pole='system_rozliczenia']"]);
   ciag("krok 2: rysunek rozwijany (napis, rysunek)", q("#krok-faktura details.rysunek-pokaz"), ["summary[data-tekst='faktura_rysunek_pokaz']", "figure.rysunek"]);
@@ -155,12 +206,33 @@ function strukturaStrony() {
   ciag("okres: lista z pliku, dwie listy, podpowiedź, błąd", q("fieldset[data-pole='okres_miesiac']"), ["legend", "select#p-okres-lista", "div[data-miesiac='okres_miesiac']", "p#faktura-miesiac-pomoc", "p.blad"]);
   ciag("okres: pole miesiąca, daty, pole „inny okres”", q("#faktura-pola"), ["fieldset[data-pole='okres_miesiac']", "#okres-daty", "label.opcja:has(#p-okres-inny)"]);
   ciag("sprzedawca_nazwa: etykieta, pole, podpowiedź, uwaga, błąd", q("[data-pole='sprzedawca_nazwa']"), ["label[for='p-sprzedawca_nazwa']", "input#p-sprzedawca_nazwa", "p.podpowiedz", "p#sprzedawca-na-liscie.uwaga", "p.blad"]);
-  ciag("taryfa: opcje, zdanie przy cenie stałej i dynamicznej, błąd", q("[data-pole='taryfa']"), ["div.opcje", "p.podpowiedz[data-warunek='rodzaj_ceny=stala']", "p.podpowiedz[data-warunek='rodzaj_ceny=dynamiczna']", "p.blad"]);
+  ciag("taryfa: opcje, zdanie przy cenie stałej i dynamicznej, podpowiedzi o grupie „inna” i o przedpłacie, błąd", q("[data-pole='taryfa']"),
+    ["div.opcje", "p.podpowiedz[data-warunek='rodzaj_ceny=stala']", "p.podpowiedz[data-warunek='rodzaj_ceny=dynamiczna']", "p#taryfa-inna-pomoc.podpowiedz", "p#taryfa-przedplata-pomoc.podpowiedz", "p.blad"]);
   // Cena: pola stref i zdanie pod nimi; uwagi pod polami cen.
-  ciag("cena: pola stref, zdanie cena_strefy_jedna", q("[data-pole='cena_energii_netto_zl_kwh']"), ["#cena-pola", "#cena-strefy-jedna"]);
+  ciag("cena: pola stref, zdanie cena_strefy_jedna, zdanie o nazwach stref", q("[data-pole='cena_energii_netto_zl_kwh']"), ["#cena-pola", "#cena-strefy-jedna", "p#strefy-nazwy-pomoc.podpowiedz"]);
   ciag("cena: uwaga o nietypowej cenie, o kolejności cen, błąd", q("[data-pole='cena_energii_netto_zl_kwh']"), ["p#faktura-cena-nietypowa.uwaga", "p#faktura-ceny-kolejnosc.uwaga", "p.blad"]);
-  // Przy opustach pole „rodzaj ceny” stoi wewnątrz kontenera z warunkiem, uwaga o braku pól na końcu kroku 3.
-  ciag("krok 3: zdanie o opustach, pola z warunkiem, uwaga o brakujących polach", q("#krok-cena"), ["p.uwaga[data-warunek='system_rozliczenia=opusty']", "#cena-kontener[data-warunek='system_rozliczenia!=opusty']", "p#faktura-brak:last-child"]);
+  // Krok 3: kontener z polami, uwaga o braku pól na końcu. Zdanie o opustach stoi tylko w kroku 2 (przy opustach
+  // kreator pomija krok 3). W kontenerze rysunek faktury na górze, potem rodzaj ceny, rodzaj umowy i grupa taryfowa.
+  ciag("krok 3: kontener pól z warunkiem, uwaga o brakujących polach", q("#krok-cena"), ["#cena-kontener[data-warunek='system_rozliczenia!=opusty']", "p#faktura-brak:last-child"]);
+  ciag("krok 3: rysunek faktury, rodzaj ceny, rodzaj umowy (tylko przy cenie stałej), grupa taryfowa", q("#cena-kontener"),
+    ["details.rysunek-pokaz", "fieldset[data-pole='rodzaj_ceny']", "fieldset[data-pole='rodzaj_umowy'][data-warunek='rodzaj_ceny=stala']", "fieldset[data-pole='taryfa']"]);
+  ciag("krok 3: rysunek rozwijany (napis, rysunek)", q("#krok-cena details.rysunek-pokaz"), ["summary[data-tekst='faktura_rysunek_pokaz']", "figure.rysunek"]);
+  ciag("rodzaj umowy: etykieta, opcje, podpowiedź, błąd", q("[data-pole='rodzaj_umowy']"), ["legend[data-tekst='faktura_rodzaj_umowy']", "div.opcje", "p.podpowiedz[data-tekst='pomoc_rodzaj_umowy']", "p.blad"]);
+  if (q("#krok-cena [data-tekst='faktura_opusty']") || document.querySelectorAll("[data-tekst='faktura_opusty']").length !== 1) bledy.push("zdanie faktura_opusty tylko w kroku 2");
+  // Dwa rysunki faktury (kroki 2 i 3) bez powtórzonych identyfikatorów i z opisem dla czytnika ekranu na obu.
+  const identyfikatory = [...document.querySelectorAll("[id]")].map((e) => e.id);
+  const powtorzone = identyfikatory.filter((id, i) => identyfikatory.indexOf(id) !== i);
+  if (powtorzone.length > 0) bledy.push(`powtórzone identyfikatory: ${[...new Set(powtorzone)].join(", ")}`);
+  const rysunki = [...document.querySelectorAll(".rysunek-strony")];
+  if (rysunki.length !== 2 || rysunki.some((r) => r.getAttribute("role") !== "img" || !r.getAttribute("aria-label")) || q("#rysunek-faktury")) bledy.push("dwa rysunki faktury z aria-label, bez id");
+  // Krok 4: moc, produkcja i okres, magazyn, oferta na magazyn po pytaniu o magazyn, zmiany.
+  ciag("krok 4: moc, produkcja, okres produkcji, magazyn, pojemność, od kiedy, oferta, zmiany", q("#krok-dodatkowe"),
+    ["div.pole[data-pole='moc_pv_kwp']", "div.pole[data-pole='produkcja_roczna_kwh']", "div.pole[data-pole='produkcja_okres']", "fieldset[data-pole='magazyn']", "div.pole[data-pole='magazyn_pojemnosc_kwh']",
+      "fieldset[data-pole='magazyn_od']", "div.oferta[data-warunek='magazyn!=tak']", "fieldset[data-pole='zmiany']"]);
+  ciag("produkcja: etykieta, pole, podpowiedź, błąd", q("[data-pole='produkcja_roczna_kwh']"), ["label[for='p-produkcja_roczna_kwh']", "input#p-produkcja_roczna_kwh[aria-describedby='produkcja-pomoc']", "p#produkcja-pomoc.podpowiedz", "p.blad"]);
+  ciag("okres produkcji: etykieta, lista, błąd", q("[data-pole='produkcja_okres']"), ["label[for='p-produkcja_okres']", "select#p-produkcja_okres", "p.blad"]);
+  ciag("oferta na magazyn: tekst, pojemność, cena", q("div.oferta"), ["p#oferta-opis", "div.pole[data-pole='oferta_magazyn_pojemnosc_kwh']", "div.pole[data-pole='oferta_magazyn_cena_brutto_zl']"]);
+  if (q("div.oferta")?.getAttribute("role") !== "group" || q("div.oferta")?.getAttribute("aria-labelledby") !== "oferta-opis") bledy.push("oferta na magazyn: grupa nazwana tekstem instalacja_oferta");
   // Korekta i opłaty stałe.
   if (!q("[data-pole='rodzaj_faktury'] input#p-korekta[type='checkbox']") || !q("[data-pole='rodzaj_faktury'] [data-tekst='faktura_korekta_pole']")) bledy.push("korekta jako pole wyboru");
   const oplaty = [...document.querySelectorAll("details.oplaty")];
@@ -189,13 +261,30 @@ function strukturaStrony() {
   if (document.querySelectorAll(".nr").length !== Object.keys(NUMERY).length) bledy.push("liczba numerów przy polach");
   // Pola z liczbą (ceny w strefach są sprawdzane osobno, bo powstają po wyborze taryfy).
   for (const wybor of ["#p-oplata_mocowa_zl_mies", "#p-oplata_abonamentowa_zl_mies", "#p-oplata_stala_sieciowa_zl_mies", "#p-oplata_przejsciowa_zl_mies", "#p-moc_pv_kwp",
-    "#p-magazyn_pojemnosc_kwh", "#p-moc_przed_kwp", "#p-cena", "[data-czesc='kwota']"]) {
+    "#p-magazyn_pojemnosc_kwh", "#p-moc_przed_kwp", "#p-cena", "[data-czesc='kwota']", "#p-oferta_magazyn_pojemnosc_kwh"]) {
     if (q(wybor)?.getAttribute("inputmode") !== "decimal") bledy.push(`inputmode decimal: ${wybor}`);
   }
+  // Liczby całkowite (produkcja w kWh, cena oferty w zł): klawiatura numeryczna.
+  for (const wybor of ["#p-produkcja_roczna_kwh", "#p-oferta_magazyn_cena_brutto_zl"]) {
+    if (q(wybor)?.getAttribute("inputmode") !== "numeric") bledy.push(`inputmode numeric: ${wybor}`);
+  }
   // Krok 5: podgląd, rozmiar, zgoda, numer, zdanie na końcu kroku.
-  ciag("krok 5: tytuł, podgląd, rozmiar, zgoda, numer, zdanie na końcu", q("#krok-sprawdzenie"),
-    ["h1", "h2[data-tekst='podglad_tytul']", "#podglad", "#podglad-rozmiar", "div.zgoda", "p[data-tekst='zgoda_bez']", "p#numer", "p[data-tekst='sprawdzenie_dalej']:last-child"]);
-  ciag("zgoda: pole, etykieta, odnośnik", q(".zgoda"), ["input#p-zgoda", "label#zgoda-etykieta", "span#zgoda-wiecej"]);
+  ciag("krok 5: tytuł, komunikat kreatora, podgląd, rozmiar, potwierdzenie, zgoda, uwagi, numer, zdanie na końcu", q("#krok-sprawdzenie"),
+    ["h1", "p.kreator-komunikat", "h2[data-tekst='podglad_tytul']", "#podglad", "#podglad-rozmiar", "#ogolny-potwierdzenie-blok", "div.zgoda", "p[data-tekst='zgoda_bez']", "div.pole-komentarz[data-pole='komentarz']", "p#numer", "p[data-tekst='sprawdzenie_dalej']:last-child"]);
+  ciag("krok 5: potwierdzenie w trybie ogólnym: tekst o dalszych krokach, pole i etykieta", q("#ogolny-potwierdzenie-blok"), ["p[data-tekst='ogolny_co_dalej']", "div.zgoda"]);
+  ciag("potwierdzenie: pole i etykieta", q("#ogolny-potwierdzenie-blok .zgoda"), ["input#p-potwierdzenie[type='checkbox']", "label[for='p-potwierdzenie'][data-tekst='ogolny_potwierdzenie']"]);
+  ciag("zgoda: pole, etykieta, odnośnik", q("#p-zgoda")?.closest(".zgoda"), ["input#p-zgoda", "label#zgoda-etykieta", "span#zgoda-wiecej"]);
+  ciag("uwagi klienta: etykieta, podpowiedź, pole, licznik, błąd", q("[data-pole='komentarz']"),
+    ["label[for='p-komentarz'][data-tekst='komentarz_etykieta']", "p#komentarz-pomoc.podpowiedz", "textarea#p-komentarz", "p#komentarz-licznik", "p.blad"]);
+  ciag("wiadomość bez pliku: tytuł, tekst po 200 bez potwierdzenia, wstęp, tekst o niedostępności, pola, przyciski, czekanie", q("#wiadomosc-formularz"),
+    ["h1#wiadomosc-tytul[tabindex='-1']", "p#w-bez-potwierdzenia.uwaga[role='status']", "p#wiadomosc-wstep", "p#wiadomosc-niedostepna", "#wiadomosc-pola", ".przyciski-wiadomosci", "p#w-czekanie"]);
+  ciag("wiadomość bez pliku: operator, wiadomość, opis układu, adres, ramka, komunikat", q("#wiadomosc-pola"),
+    ["div.pole[data-pole='operator_wiadomosc']", "div.pole-komentarz", "#wiadomosc-odcisk", "div.pole[data-pole='adres_wiadomosc']", "p#wiadomosc-co.ramka", "p#w-komunikat[role='alert']"]);
+  ciag("wiadomość bez pliku: pole operatora, uwaga o fakturze", q("[data-pole='operator_wiadomosc']"), ["label[for='w-operator']", "select#w-operator", "p#w-operator-pomoc"]);
+  ciag("wiadomość bez pliku: etykieta, pole wiadomości, licznik, błąd", q("[data-pole='komentarz_wiadomosc']"), ["label[for='w-komentarz'][data-tekst='komentarz_tylko_pole']", "textarea#w-komentarz", "p#w-komentarz-licznik", "p#w-komentarz-blad[role='alert']"]);
+  ciag("wiadomość bez pliku: pole adresu", q("[data-pole='adres_wiadomosc']"), ["label[for='w-adres']", "input#w-adres[type='email'][autocomplete='email'][inputmode='email']", "p#w-adres-blad[role='alert']"]);
+  ciag("wiadomość bez pliku: przyciski „Wróć do dodawania pliku” i „Wyślij wiadomość”", q(".przyciski-wiadomosci"), ["button#w-wroc", "button#w-wyslij"]);
+  ciag("wiadomość bez pliku: ekran po wysłaniu", q("#wiadomosc-wyslane"), ["h1#w-wyslane-tytul[tabindex='-1']", "div.ramka-numer", "p#w-wyslane-potwierdzenie", "a.przycisk[href='/'][target='_blank'][rel='noopener noreferrer']"]);
   // Krok 6: tytuł, powód blokady, trzy widoki; w wysyłce formularz z adresem, ramką, przyciskiem.
   ciag("krok 6: tytuł, powód blokady, widoki", q("#krok-wysylka"), ["h1#wysylka-tytul", "p#zapis-powod[aria-live='polite']", "#widok-wysylka", "#widok-zapasowa", "#widok-wyslane"]);
   ciag("krok 6: wysyłka niedostępna, formularz, droga zapasowa", q("#widok-wysylka"), ["p#wysylka-niedostepna", "#wysylka-formularz", "button#zapasowa-pokaz"]);
@@ -218,6 +307,7 @@ function strukturaStrony() {
 }
 
 async function proba() {
+  const poczatek = Date.now();
   PRACA = mkdtempSync(join(tmpdir(), "proba-przegladarki-"));
   for (const k of ["pliki", "pobrane", "zrzuty"]) mkdirSync(join(PRACA, k));
   const plik = (nazwa, bajty) => {
@@ -232,13 +322,17 @@ async function proba() {
   const plikiRoczne = [2022, 2023, 2024, 2025].map((r) => plik(`rok_${r}.csv`, generuj({ od: `${r}-01-01`, do: `${r}-12-31`, ziarno: 3 }).surowy));
   // Sześć lat: bez kompresji ZIP ma ponad 5 MiB (limit wysyłki przez stronę).
   const plikiSzesciuLat = [2018, 2019, 2020, 2021, 2022, 2023].map((r) => plik(`lata_${r}.csv`, generuj({ od: `${r}-01-01`, do: `${r}-12-31`, ziarno: 3 }).surowy));
-  // Dwanaście plików jednodniowych (limit 10 pozycji), kopia pliku pod inną nazwą (duplikat),
+  // Czternaście plików jednodniowych (limit 12 pozycji), kopia pliku pod inną nazwą (duplikat),
   // plik bez kolumn z numerami i plik z samą nieistniejącą godziną 03:00 z doby zmiany czasu.
-  const plikiDni = Array.from({ length: 12 }, (_, i) => {
+  const plikiDni = Array.from({ length: 14 }, (_, i) => {
     const dzien = `2025-03-${String(i + 1).padStart(2, "0")}`;
     return plik(`dzien_${i + 1}.csv`, generuj({ od: dzien, do: dzien, ziarno: 5 }).surowy);
   });
   const plikKopia = plik("kopia_stycznia.csv", readFileSync(plikStyczen));
+  // Ten sam styczeń z sześcioma seriami z eLicznika (dwie „netto” i cztery dodatkowe): po usunięciu serii dodatkowych
+  // wynik jest taki sam jak dla pliku stycznia z samymi seriami „netto”.
+  const plikSzescSerii = plik("szesc_serii.csv", generuj({ od: "2026-01-01", do: "2026-01-31", ziarno: 5, dodatkowe: SERIE_DODATKOWE }).surowy);
+  const pomiaryStycznia = Buffer.from(generuj({ od: "2026-01-01", do: "2026-01-31", ziarno: 5 }).bezNumerow);
   const plikInnyPunkt = plik("inny_punkt.csv", generuj({ od: "2026-02-01", do: "2026-02-28", ziarno: 5, ppe: PPE_FIKCYJNE[1] }).surowy);
   const plikBezNumerow = plik("bez_numerow.csv", generuj({ od: "2026-02-01", do: "2026-02-28", ziarno: 5 }).bezNumerow);
   // Ten sam styczeń (to samo ziarno, te same wartości), ale drugi fikcyjny PPE i płatnik.
@@ -253,6 +347,76 @@ async function proba() {
     od: "2025-03-30", do: "2025-03-30", ziarno: 5, obetnijKoniec: 22,
     podmien: ["oddanie", "pobor"].map((seria) => ({ znacznik: "2025-03-30 01:00", seria, pole: "znacznik", tekst: "2025-03-30 03:00" })),
   }).surowy);
+
+  // Tryb ogólny: pliki z generatora we wszystkich układach. Plik o nieznanym układzie ma kolumnę punktu
+  // poboru (fikcyjny numer), stałą kolumnę z numerem licznika (fikcyjny numer płatnika) i kolumnę opisów
+  // tekstem (piętnaście różnych słów, więc nie jest krótką etykietą).
+  const plikPge = plik("raport_pge.csv", generujPgeEbok({ od: "2025-12-01", do: "2026-11-30" }).bajty);
+  const plikEnea = plik("raport_enea.xlsx", (await generujEneaPortal({ od: "2026-10-01", do: "2026-10-31" })).xlsx);
+  // Arkusz z dwoma tabelami: dłuższa w arkuszu o nazwie z kodem HTML (strona pokazuje ją tylko jako tekst).
+  const arkuszEnei = ukladEneaPortal({ od: "2026-10-01", do: "2026-10-31" }).skoroszyt.arkusze[0];
+  const plikDwaArkusze = plik("dwa_arkusze.xlsx", await zapiszXlsx({ arkusze: [{ ...arkuszEnei, nazwa: "Dane <b>x" }, { nazwa: "Zestawienie", wiersze: arkuszEnei.wiersze.slice(0, 8), scalenia: [] }] }));
+  // Pliki bez pełnego miesiąca (zakres za krótki, bez miesięcy do pokazania w tekście).
+  const plikPgeKrotki = plik("pge_krotki.csv", generujPgeEbok({ od: "2026-10-01", do: "2026-10-10" }).bajty);
+  const plikDaneKrotki = plik("dane_krotki.csv", generujElicznikDane({ od: "2026-10-01", do: "2026-10-03" }).bajty);
+  const plikDane = plik("pobierz_dane.csv", generujElicznikDane({ od: "2026-10-01", do: "2026-10-31" }).bajty);
+  const SLOWA_OPISU = ["odczyt zdalny", "szacunek", "odczyt ręczny", "korekta", "awaria łącza", "brak danych", "dane wstępne", "wymiana", "przegląd", "plomba", "test", "kontrola", "pomiar", "weryfikacja", "serwis"];
+  let nrOpisu = 0;
+  const tabelaNieznana = ukladNieznany({
+    od: "2026-10-01", do: "2026-10-05", strefa: true,
+    dodatkowe: [
+      { nazwa: "Punkt poboru", wartosc: () => PPE_FIKCYJNE[0] },
+      { nazwa: "Nr licznika", wartosc: () => PLATNICY_FIKCYJNI[0] },
+      { nazwa: "Uwagi odczytu", wartosc: () => SLOWA_OPISU[nrOpisu++ % SLOWA_OPISU.length] },
+    ],
+  });
+  const plikNieznany = plik("tabela_nieznana.csv", generujTabele({ naglowki: tabelaNieznana.naglowki, wiersze: tabelaNieznana.wiersze }));
+  // Plik o nieznanym układzie z jedną dobą w wierszu i 24 kolumnami godzin (grupa kolumn jako jedna pozycja listy).
+  const dobaNieznana = ukladNieznany({ od: "2026-10-01", do: "2026-10-12", postac: "doba" });
+  const plikNieznanyDoba = plik("tabela_doba.csv", generujTabele({ naglowki: dobaNieznana.naglowki, wiersze: dobaNieznana.wiersze }));
+  // Plik o nieznanym układzie bez kolumny z datą od początku: uwaga bez zatrzymania „Dalej”.
+  const bezCzasuTabela = ukladNieznany({ od: "2026-10-01", do: "2026-10-05" });
+  const plikBezCzasu = plik("tabela_bez_czasu.csv", generujTabele({ naglowki: bezCzasuTabela.naglowki.slice(1), wiersze: bezCzasuTabela.wiersze.map((r) => r.slice(1)) }));
+  // Plik o nieznanym układzie z miesiącem danych (data i godzina, pobór, oddanie; znacznik końca godziny, ostatni wiersz
+  // z 1 listopada): zakres z dni, lista miesięcy w kroku 2, usunięcie oddania i ta sama rola przy dwóch kolumnach.
+  const tabelaMiesiac = ukladNieznany({ od: "2026-10-01", do: "2026-10-31" });
+  const plikNieznanyMiesiac = plik("tabela_miesiac.csv", generujTabele({ naglowki: tabelaMiesiac.naglowki, wiersze: tabelaMiesiac.wiersze }));
+  // Plik o nieznanym układzie z kolumną tekstu, którą klient może przywrócić, a której plik wyjściowy nie przejdzie
+  // bezpiecznika: dwanaście cyfr w trzech grupach rozdzielonych literami (wzorce numerów ich nie widzą, reguła
+  // dwunastu cyfr po usunięciu znaków niecyfrowych tak).
+  let nrBlokady = 0;
+  const tabelaBlokady = ukladNieznany({
+    od: "2026-10-01", do: "2026-10-05",
+    dodatkowe: [{ nazwa: "Opis odczytu", wartosc: () => `opis ${SLOWA_OPISU[nrBlokady % SLOWA_OPISU.length]} ${nrBlokady++}${["1234", "5678", "9012"].join("x")}` }],
+  });
+  const plikBlokada = plik("tabela_blokada.csv", generujTabele({ naglowki: tabelaBlokady.naglowki, wiersze: tabelaBlokady.wiersze }));
+  const plikPdf = plik("dokument.pdf", new TextEncoder().encode("%PDF-1.4\n1 0 obj\n<< >>\nendobj\n"));
+  const plikOle = plik("stary_arkusz.xls", new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]));
+  // Arkusz XLSX z częścią 40 MiB po rozpakowaniu (komentarz XML z losowych liter a, b, c, który pakuje
+  // się do około 9 MB, czyli poniżej limitu pliku 10 MiB) i rozmiarem części w nagłówku zapisanym jako
+  // 100 bajtów: czytnik nie może zaufać nagłówkowi i ma przerwać rozpakowywanie przy limicie 32 MiB.
+  const bombaBajty = await (async () => {
+    const maly = czesciZip(await zapiszXlsx(ukladEneaPortal({ od: "2026-10-01", do: "2026-10-02" }).skoroszyt));
+    const wypelnienie = Buffer.alloc(40 * 1024 * 1024);
+    // Generator xorshift32: powtarzalny, szybki, wystarczająco nieregularny, żeby deflate nie zwinął danych.
+    let x = 0x2545f491;
+    for (let i = 0; i < wypelnienie.length; i++) {
+      x ^= x << 13;
+      x ^= x >>> 17;
+      x ^= x << 5;
+      wypelnienie[i] = 97 + ((x >>> 8) % 3);
+    }
+    const czesci = maly.map((c) => {
+      if (c.nazwa !== "xl/worksheets/sheet1.xml") return c;
+      const xml = Buffer.from(c.bajty).toString("utf8");
+      const miejsce = xml.indexOf("?>") + 2;
+      return { ...c, rozmiar: 100, bajty: Buffer.concat([Buffer.from(xml.slice(0, miejsce)), Buffer.from("<!--"), wypelnienie, Buffer.from("-->"), Buffer.from(xml.slice(miejsce))]) };
+    });
+    return zbudujZip(czesci);
+  })();
+  if (bombaBajty.length >= 10 * 1024 * 1024) throw new Error(`bomba ZIP ma ${bombaBajty.length} bajtów: powyżej limitu pliku, próba nie sprawdziłaby rozpakowywania`);
+  const rozmiarBomby = bombaBajty.length;
+  const plikBomba = plik("bomba.xlsx", bombaBajty);
 
   // Serwer z atrapą przyjmowania zgłoszeń: odpowiedź wybiera część adresu e-mail przed „@”.
   serwer = utworzSerwer(undefined, { zgloszenie: true });
@@ -382,8 +546,26 @@ async function proba() {
     await czekaj(1500);
     return okno;
   }
+  // Strona przelicza zgłoszenie po zdarzeniu `input` z opóźnieniem 250 ms (zegar karty), a po zdarzeniu
+  // `change` od razu. Odczyt stanu zaraz po `input` zobaczyłby stan sprzed przeliczenia, a stałe
+  // czekanie w Node nie wystarcza na wolnej maszynie. Dlatego po `input` czeka sam zegar karty:
+  // zegar na 300 ms ustawiony po zdarzeniu odpala się po zegarze przeliczenia (zegary odpalają w
+  // kolejności terminów, niezależnie od obciążenia procesora). Pole adresu e-mail nie wchodzi do
+  // przeliczenia, więc po nim nie czeka.
+  const POCZEKAJ_NA_PRZELICZENIE = "await new Promise((ok) => setTimeout(ok, 300));";
+  const poPrzeliczeniu = () => js(`(async () => { ${POCZEKAJ_NA_PRZELICZENIE} })()`);
   const wpisz = (wybor, wartosc, zdarzenie = "change") =>
-    js(`(() => { const e = document.querySelector(${JSON.stringify(wybor)}); e.value = ${JSON.stringify(wartosc)}; e.dispatchEvent(new Event(${JSON.stringify(zdarzenie)}, { bubbles: true })); })()`);
+    js(`(async () => { const e = document.querySelector(${JSON.stringify(wybor)}); e.value = ${JSON.stringify(wartosc)}; e.dispatchEvent(new Event(${JSON.stringify(zdarzenie)}, { bubbles: true }));
+      ${zdarzenie === "input" && !/adres/.test(wybor) ? POCZEKAJ_NA_PRZELICZENIE : ""} })()`);
+  // Czekanie na stan strony zamiast stałego czasu: warunek (wyrażenie JavaScript wykonywane w karcie)
+  // jest sprawdzany co 50 ms, aż się spełni albo minie limit; zwraca, czy się spełnił. Wyjątek w
+  // warunku (na przykład brak elementu) liczy się jak niespełniony warunek; sprawdzenie po
+  // czekaniu samo czyta stan i oblewa tak jak przy stałym czasie.
+  const czekajNaStan = (warunek, ms = 5000) =>
+    js(`new Promise((ok) => { const koniec = performance.now() + ${ms};
+      const krok = () => { let spelniony = false; try { spelniony = Boolean(${warunek}); } catch { spelniony = false; }
+        if (spelniony || performance.now() >= koniec) ok(spelniony); else setTimeout(krok, 50); };
+      krok(); })`);
   const tekstEl = (wybor) => js(`document.querySelector(${JSON.stringify(wybor)})?.textContent ?? ""`);
   const klik = async (wybor) => {
     await js(`document.querySelector(${JSON.stringify(wybor)}).click()`);
@@ -443,7 +625,9 @@ async function proba() {
       return null;
     }
   }
-  const stan6 = () => js(`(() => { const widac = (s) => { const e = document.querySelector(s); return Boolean(e) && !e.hidden && e.getClientRects().length > 0; };
+  // Wyrażenie odczytujące stan kroku 6 w karcie; używa go stan6 oraz odliczanie, które czyta stan
+  // zegarem karty.
+  const STAN6 = `(() => { const widac = (s) => { const e = document.querySelector(s); return Boolean(e) && !e.hidden && e.getClientRects().length > 0; };
     const k = document.querySelector('#wysylka-komunikat'); const b = document.querySelector('#wyslij');
     return { wysylka: widac('#widok-wysylka'), formularz: widac('#wysylka-formularz'), zapasowa: widac('#widok-zapasowa'), wyslane: widac('#widok-wyslane'),
       niedostepna: widac('#wysylka-niedostepna') && document.querySelector('#wysylka-niedostepna').textContent,
@@ -452,16 +636,34 @@ async function proba() {
       wstecz: widac('#kreator-wstecz'), wsteczAktywny: !document.querySelector('#kreator-wstecz').disabled, dalej: widac('#kreator-dalej'),
       przyciski: widac('#kreator-przyciski'), tytul: widac('#wysylka-tytul'), adres: document.querySelector('#p-adres').value,
       fokus: document.activeElement?.id ?? '', zapisz: !document.querySelector('#zapisz').disabled,
-      czekanie: widac('#wysylka-czekanie') && document.querySelector('#wysylka-czekanie').textContent }; })()`);
+      czekanie: widac('#wysylka-czekanie') && document.querySelector('#wysylka-czekanie').textContent }; })()`;
+  const stan6 = () => js(STAN6);
   let fetchWZadaniu = null; // wynik podmiany `fetch` z ostatniego wyslijZAdresem
-  async function wyslijZAdresem(adres, ms = 800) {
+  // Czeka na skutek kliknięcia „Wyślij”. `ile` = 1: żądanie ma wyjść, więc czeka na zdarzenie sieci z
+  // żądaniem, a gdy `doKonca`, także na koniec wysyłki (strona ustawia napis przycisku po każdej
+  // odpowiedzi, więc napis inny niż „Wysyłanie…” znaczy, że odpowiedź jest już pokazana). `ile` = 0:
+  // strona rozstrzyga w zdarzeniu kliknięcia (zły adres, pusta wiadomość), więc czeka tylko zegar
+  // karty, żeby ewentualne żądanie zdążyło się pokazać. Zwraca liczbę nowych żądań.
+  const koniecWysylki = (przycisk, ms = 10000) => czekajNaStan(`document.querySelector(${JSON.stringify(przycisk)}).textContent !== ${JSON.stringify(TEKSTY.wysylka_trwa)}`, ms);
+  async function poWyslaniu(przycisk, przed, ile, doKonca) {
+    if (ile === 0) {
+      await poPrzeliczeniu();
+      return zgloszenia().length - przed;
+    }
+    await czekajNa(async () => zgloszenia().length > przed, 5000);
+    if (doKonca) await koniecWysylki(przycisk);
+    return zgloszenia().length - przed;
+  }
+  // Przycisk jest aktywny dopiero przy gotowym ZIP-ie; kliknięcie nieaktywnego przycisku nic nie robi.
+  const czekajNaPrzycisk = (przycisk) => czekajNaStan(`!document.querySelector(${JSON.stringify(przycisk)}).disabled`);
+  async function wyslijZAdresem(adres, ile = 1, doKonca = true) {
     await wpisz("#p-adres", adres, "input");
+    await czekajNaPrzycisk("#wyslij");
     const przed = zgloszenia().length;
     // Podmiana `fetch` na czas kliknięcia: czy żądanie wyszło w tym samym zadaniu co kliknięcie.
     fetchWZadaniu = await js(`(() => { const f = window.fetch; let wywolany = false; window.fetch = function (...a) { wywolany = true; return f.apply(this, a); };
       document.querySelector('#wyslij').click(); window.fetch = f; return wywolany; })()`);
-    await czekaj(ms);
-    return zgloszenia().length - przed;
+    return poWyslaniu("#wyslij", przed, ile, doKonca);
   }
 
   // Zapisy liczone ze zdarzeń przeglądarki: plik o tej samej nazwie przeglądarka sterowana przez
@@ -478,9 +680,1403 @@ async function proba() {
   const D = "example.invalid";
   const SIEC = "Nie udało się wysłać zgłoszenia. Sprawdź połączenie z internetem i spróbuj jeszcze raz albo zapisz plik i wyślij go sam.";
   const SERWER = "Nie udało się przyjąć zgłoszenia. Spróbuj za kilka minut albo zapisz plik i wyślij go sam.";
-  const LIMIT = "Z tego urządzenia albo na ten adres wysłano już dziś kilka zgłoszeń. Spróbuj później albo zapisz plik i wyślij go sam.";
+  const LIMIT = "Z tego urządzenia albo na ten adres wysłano w ciągu ostatnich 24 godzin kilka zgłoszeń. Spróbuj później albo zapisz plik i wyślij go sam.";
   const ZA_DUZY = "Przygotowany plik zgłoszenia jest za duży, żeby wysłać go przez stronę. Zapisz plik i wyślij go sam.";
   const ADRES_BLAD = `Wpisz adres e-mail w postaci nazwa${"@"}domena.pl.`;
+
+  // --- Tryb ogólny i wiadomość bez pliku ---------------------------------------------------------
+  // Pliki z generatora we wszystkich układach: eBOK PGE (CSV, dwanaście miesięcy), Enea (arkusz XLSX),
+  // „Pobierz dane” z eLicznika i plik o nieznanym układzie (z kolumną punktu poboru, stałą kolumną
+  // z numerem licznika i kolumną opisów tekstem).
+  const plakietkiStrony = () => js("[...document.querySelectorAll('.plakietka')].map(e => e.textContent)");
+  const czekajNa = async (warunek, ms = 10000) => {
+    for (let i = 0; i < ms / 100; i++) {
+      if (await warunek()) return true;
+      await czekaj(100);
+    }
+    return false;
+  };
+  // Dodaje pliki i czeka, aż lista ma co najmniej `ile` pozycji, a odczyt się skończy.
+  const dodaj = async (sciezki, ile, ms = 40000) => {
+    await ustawPliki(sciezki, 0);
+    return czekajNa(async () => (await js("document.querySelectorAll('#lista-plikow > li').length")) >= ile && !(await js("document.querySelector('#wybor-plikow').disabled")), ms);
+  };
+  // Karta i lista kolumn pliku z listy (według pozycji).
+  const karta = (i = 0) => js(`(() => { const li = document.querySelectorAll('#lista-plikow > li')[${i}]; if (!li) return null;
+    const tekst = (e, s) => e.querySelector(s)?.textContent ?? null;
+    const tab = li.querySelector('.tabela-przewijana');
+    return {
+      plakietka: tekst(li, '.plakietka'), wiersze: tekst(li, '.dane-pliku dd'), blad: tekst(li, ':scope > .blad'),
+      zdania: [...li.querySelectorAll('.plik-ogolny > p')].map((p) => p.textContent),
+      uwagi: [...li.querySelectorAll('.plik-ogolny > p.uwaga')].map((p) => p.textContent),
+      operator: Boolean(li.querySelector('#operator-pliku')),
+      kolumny: [...li.querySelectorAll('.kolumna')].map((k) => { const pole = k.querySelector('input[type=checkbox]'); const rola = k.querySelector('.kol-rola');
+        return { nazwa: k.querySelector('.kol-nazwa').textContent, rodzaj: [...k.querySelectorAll('.kol-rodzaj')].at(-1).textContent, zaznaczona: pole.checked, nieaktywna: pole.disabled,
+          usunieta: k.classList.contains('usunieta'), lista: Boolean(rola?.querySelector('select')),
+          rola: rola ? (rola.querySelector('select')?.selectedOptions[0].textContent ?? rola.textContent) : null,
+          wartosci: tekst(k, '.kol-wartosci'), powod: tekst(k, '.kol-powod'), grupa: Boolean(k.querySelector('button')) }; }),
+      tabela: tab && { naglowki: [...tab.querySelectorAll('th')].map((th) => th.textContent), wiersze: tab.querySelectorAll('tbody tr').length, przewija: tab.scrollWidth > tab.clientWidth },
+    }; })()`);
+  const nazwyKolumn = (k) => k.kolumny.map((c) => c.nazwa);
+  // Pole wyboru i lista ról kolumny o danej nazwie (nazwa bez dopisku o liczbie kolumn grupy).
+  const kolumnaDom = (nazwa) => `[...document.querySelectorAll('.kolumna')].find((k) => k.querySelector('.kol-nazwa-tekst').textContent === ${JSON.stringify(nazwa)})`;
+  const kliknijKolumne = async (nazwa) => {
+    await js(`${kolumnaDom(nazwa)}.querySelector('input[type=checkbox]').click()`);
+    await czekaj(400);
+  };
+  const ustawListe = async (selektor, wartosc) => {
+    await wpisz(selektor, wartosc, "change");
+    await czekaj(400);
+  };
+  const zmienRoleKolumny = async (nazwa, wartosc) => {
+    await js(`(() => { const s = ${kolumnaDom(nazwa)}.querySelector('select'); s.value = ${JSON.stringify(wartosc)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await czekaj(400);
+  };
+  const fokusId = () => js("document.activeElement?.id ?? ''");
+  const zakresTekst = () => tekstEl("#zakres");
+  // Zawartość pliku z podglądu w kroku 5 (zwinięte pozycje są w DOM).
+  const zPodgladu = (nazwa) => js(`document.querySelector('#podglad details[data-plik="${nazwa}"] pre')?.textContent ?? ''`);
+  const listaPodgladu = () => js("[...document.querySelectorAll('#podglad .lista-zip > li > details > summary .mono')].map((s) => s.textContent)");
+  const TEKST = TEKSTY;
+  const nazwaOp = (klucz) => TEKST.ogolny_operator_nazwa.replace("{nazwa}", TEKST.opcje_operator[klucz]);
+
+  // Ciało ostatniego żądania jako ZIP: lista { nazwa, bajty } z czytnika testów.
+  const zipZadania = async () => {
+    const z = zdarzenia.filter((e) => e.method === "Network.requestWillBeSent" && e.params.request.url === ZGLOSZENIE).at(-1);
+    const cialo = z ? await cialoZadania(z) : null;
+    return cialo ? czytajZip(new Uint8Array(cialo)) : null;
+  };
+  const jsonZip = (zip, nazwa) => JSON.parse(new TextDecoder().decode(zip.find((p) => p.nazwa === nazwa).bajty));
+  const naglowekZadania = (z, nazwa) => Object.entries(z?.headers ?? {}).find(([k]) => k.toLowerCase() === nazwa)?.[1];
+
+  const probaOgolna = async (wariant, px) => {
+    const w = (opis) => `${wariant}, tryb ogólny: ${opis}`;
+    biezacaSzerokosc = px;
+    await szerokosc(px);
+    await otworz();
+    const numer = await numerStrony();
+
+    // 1. Plik PGE, dwanaście miesięcy: układ rozpoznany, karta jak plik Taurona (tekst o układzie i nazwa operatora),
+    // bez listy kolumn, pól wyboru, liczby wierszy, zdania o postaci pliku i tabeli z początkiem pliku (N110).
+    await dodaj([plikPge], 1);
+    let k = await karta();
+    sprawdz(w("pge: plik przyjęty, karta jak plik Taurona: tekst o układzie bez zdania o układzie niepotwierdzonym i nazwa operatora, nic więcej"),
+      k.plakietka === "Przyjęty" && JSON.stringify(k.zdania) === JSON.stringify([TEKST.ogolny_uklad_pge, nazwaOp("pge_dystrybucja")]) && !k.operator && k.uwagi.length === 0, JSON.stringify(k.zdania));
+    const elementyListy = "#lista-plikow .plik-ogolny input, #lista-plikow .plik-ogolny select, #lista-plikow .plik-ogolny button, #lista-plikow .plik-ogolny table, #lista-plikow .plik-ogolny ul, #lista-plikow .plik-ogolny dl";
+    sprawdz(w("pge: karta bez liczby wierszy, listy kolumn, pól wyboru, odnośnika „Pokaż każdą kolumnę osobno”, zdania o postaci pliku i tabeli z początkiem pliku"),
+      k.wiersze === null && k.kolumny.length === 0 && k.tabela === null && !(await js(`Boolean(document.querySelector(${JSON.stringify(elementyListy)}))`)) &&
+      !k.zdania.includes(TEKST.ogolny_postac_doba) && !k.zdania.includes(TEKST.ogolny_podglad_tytul) && !k.zdania.includes(TEKST.ogolny_role_wstep), JSON.stringify(k));
+    const zakres = await zakresTekst();
+    sprawdz(w("pge: zakres w trzech formach liczby, bez zdania o pełnym raporcie"),
+      zakres === "Pliki obejmują 12 pełnych miesięcy z rzędu, od grudnia 2025 r. do listopada 2026 r." && !zakres.includes("To wystarczy"), zakres);
+    sprawdz(w("pge: odnośnik „Nie udało się dodać pliku? Napisz do nas” na końcu kroku, widoczny"), (await widoczny("#komentarz-tylko-pokaz")) && (await tekstEl("#komentarz-tylko-pokaz")) === TEKST.komentarz_tylko_pokaz);
+    sprawdz(w("pge: bez poziomego przewijania strony"), await bezPrzewijaniaWPoziomie(px));
+    await zrzut(`${wariant}-ogolny-1-pge`);
+
+    // Kroki 2 i 3: brzmienia trybu ogólnego, bez rysunku faktury Taurona (operator PGE).
+    await naKrok(2);
+    const wstepFaktury = await tekstEl('#krok-faktura [data-tekst="faktura_wstep"]');
+    sprawdz(w("krok 2: faktura_wstep_ogolny i brak rysunku faktury Taurona przy operatorze PGE"), wstepFaktury === TEKST.faktura_wstep_ogolny && !(await widoczny("#krok-faktura details.rysunek-pokaz")), wstepFaktury);
+    sprawdz(w("krok 2: pomoc_system_ogolny"), (await tekstEl('#krok-faktura [data-tekst="pomoc_system"]')) === TEKST.pomoc_system_ogolny);
+    // W trybie ogólnym pól nie opisuje rysunek: numery przy polach są ukryte, a widoczne teksty kroków 2 i 3 nie odsyłają do rysunku ani do eLicznika.
+    const numeryUkryte = () => js("(() => { const n = [...document.querySelectorAll('.nr')]; return n.length > 0 && n.every((e) => e.hidden && e.getClientRects().length === 0); })()");
+    // Tekst widoczny w kroku, z rozwiniętymi częściami „Co to znaczy?” (zwinięte nie wchodzą do innerText); stan zwinięcia wraca.
+    const widocznyTekstKroku = (id) => js(`(() => { const k = document.querySelector(${JSON.stringify(id)}); const d = [...k.querySelectorAll('details.pomoc')];
+      const byly = d.map((e) => e.open); d.forEach((e) => { e.open = true; }); const tekst = k.innerText; d.forEach((e, i) => { e.open = byly[i]; }); return tekst; })()`);
+    const tekstKroku2 = await widocznyTekstKroku("#krok-faktura");
+    sprawdz(w("krok 2: pomoc_okres_ogolny, numery przy polach ukryte, widoczny tekst bez słów „rysunku” i „eLicznik”"),
+      (await tekstEl('#krok-faktura [data-tekst="pomoc_okres"]')) === TEKST.pomoc_okres_ogolny && (await numeryUkryte()) && !/rysunku|eLicznik/.test(tekstKroku2) && tekstKroku2.includes(TEKST.pomoc_okres_ogolny), tekstKroku2.slice(0, 300));
+    await naKrok(3);
+    const tekstKroku3 = await widocznyTekstKroku("#krok-cena");
+    sprawdz(w("krok 3: pomoc_taryfa_ogolny i pomoc_cena_stala_ogolny, numery przy polach ukryte, widoczny tekst bez słów „rysunku” i „eLicznik”"),
+      (await tekstEl('#krok-cena [data-tekst="pomoc_taryfa"]')) === TEKST.pomoc_taryfa_ogolny && (await tekstEl('#krok-cena [data-tekst="pomoc_cena_stala"]')) === TEKST.pomoc_cena_stala_ogolny &&
+      (await numeryUkryte()) && !/rysunku|eLicznik/.test(tekstKroku3) && tekstKroku3.includes(TEKST.pomoc_taryfa_ogolny) && tekstKroku3.includes(TEKST.pomoc_cena_stala_ogolny), tekstKroku3.slice(0, 300));
+    await naKrok(5);
+    let st = await stanKreatora();
+    sprawdz(w("krok 5: wynik kroków 1–4 bez błędu, krok 5 z napisem „Krok 5 z 6”"), st.krok === 5 && st.napis === "Krok 5 z 6", JSON.stringify(st));
+
+    // Krok 5: plik układu rozpoznanego nie ma pola potwierdzenia (N111); zostaje tekst ogolny_co_dalej i pole uwag.
+    sprawdz(w("krok 5: ogolny_co_dalej jest, pola ogolny_potwierdzenie nie ma, uwagi pod zgodą"),
+      (await js(`(() => { const b = document.querySelector('#ogolny-potwierdzenie-blok'); return !b.hidden && b.querySelector('p').textContent === ${JSON.stringify(TEKST.ogolny_co_dalej)} && b.querySelector('#ogolny-potwierdzenie-pole').hidden && b.querySelector('#ogolny-potwierdzenie-pole').getClientRects().length === 0; })()`)) &&
+      !(await widoczny("#p-potwierdzenie")) && !(await widoczny('label[for="p-potwierdzenie"]')) &&
+      (await js("document.querySelector('#p-zgoda').closest('.zgoda').nextElementSibling.nextElementSibling.dataset.pole === 'komentarz'")));
+    sprawdz(w("krok 5: pole uwag z etykietą komentarz_etykieta, podpowiedzią i licznikiem „0 / 1000”"),
+      (await tekstEl('label[for="p-komentarz"]')) === TEKST.komentarz_etykieta && (await tekstEl("#komentarz-pomoc")) === TEKST.komentarz_pomoc && (await tekstEl("#komentarz-licznik")) === "0 / 1000");
+    await wpisz("#p-komentarz", "x".repeat(1001), "input");
+    sprawdz(w("krok 5: licznik uwag nadąża od razu: „1001 / 1000”"), (await tekstEl("#komentarz-licznik")) === "1001 / 1000");
+    sprawdz(w("krok 5: uwagi dłuższe niż 1000 znaków: komentarz_za_dlugi przy polu"), (await tekstEl('[data-pole="komentarz"] > .blad')) === TEKST.komentarz_za_dlugi && (await widoczny('[data-pole="komentarz"] > .blad')));
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("krok 5: za długie uwagi zatrzymują „Dalej” z komentarz_za_dlugi, fokus na polu uwag"),
+      st.krok === 5 && st.komunikat === TEKST.komentarz_za_dlugi && st.fokus === "p-komentarz", JSON.stringify(st));
+    await wpisz("#p-komentarz", "Uwagi do pliku.\r\n\r\nDruga linia.", "input");
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("krok 5: bez potwierdzenia i z uwagami w limicie „Dalej” prowadzi do kroku 6"), st.krok === 6, JSON.stringify(st));
+    await naKrok(5);
+    await czekaj(600);
+    const lista = await listaPodgladu();
+    sprawdz(w("podgląd w kroku 5: pliki pomiarów i komentarz.txt jako ostatni, uwagi widać w treści"),
+      lista[0] === "zgloszenie.json" && lista.at(-1) === "komentarz.txt" && lista.includes("pomiary_1.csv") && (await zPodgladu("komentarz.txt")) === "Uwagi do pliku.\n\nDruga linia.\n", lista.join(", "));
+    const pomiary = await js(`(() => { const d = document.querySelector('#podglad details[data-plik="pomiary_1.csv"]'); return { opis: d.querySelector('.opis-pliku').textContent, wiersze: d.querySelector('dd').textContent, poczatek: d.querySelector('pre').textContent.split('\\n') }; })()`);
+    sprawdz(w("podgląd w kroku 5: plik pomiarów z liczbą wierszy i początkiem pliku (nagłówek bez KodPP, sześć linii)"),
+      pomiary.wiersze === "1095" && pomiary.poczatek.length === 6 && pomiary.poczatek[0].startsWith("DataOdczytu;Kierunek;H01;") && !pomiary.poczatek[0].includes("KodPP"), JSON.stringify(pomiary).slice(0, 200));
+    sprawdz(w("podgląd w kroku 5: opis pliku pomiarów w trybie ogólnym (opis_pomiary_ogolny z nazwą pliku z listy) i opis komentarz.txt (opis_komentarz)"),
+      pomiary.opis === TEKST.opis_pomiary_ogolny.replace("{nazwa}", "raport_pge.csv") &&
+      (await js("document.querySelector('#podglad details[data-plik=\"komentarz.txt\"] .opis-pliku')?.textContent")) === TEKST.opis_komentarz, pomiary.opis);
+    const zgloszenieJson = JSON.parse(await zPodgladu("zgloszenie.json"));
+    sprawdz(w("zgloszenie.json: tryb ogólny, operator PGE, układ pge_ebok, bez klucza sprawdzone_przez_uzytkownika, zakres z dni, role i źródło układu, kolumny jak dotąd"),
+      zgloszenieJson.tryb === "ogolny" && zgloszenieJson.operator === "pge_dystrybucja" && !("sprawdzone_przez_uzytkownika" in zgloszenieJson) && zgloszenieJson.pliki[0].uklad === "pge_ebok" && zgloszenieJson.pliki[0].kolumny.length === 27 &&
+      zgloszenieJson.zakres.podstawa === "dni" && zgloszenieJson.pliki[0].kolumny[1].rola === "data" && zgloszenieJson.pliki[0].kolumny[1].rola_zrodlo === "uklad", JSON.stringify(zgloszenieJson).slice(0, 300));
+    sprawdz(w("krok 5: opis pomiarów i podgląd bez nazwy pliku z urządzenia w pliku zgłoszenia"), !JSON.stringify(zgloszenieJson).includes("raport_pge"));
+    await zrzut(`${wariant}-ogolny-2-krok5`);
+
+    // Krok 6: tekst o plikach w trybie ogólnym i każda odpowiedź atrapy.
+    await naKrok(6);
+    const wysylkaCo = await tekstEl("#wysylka-co");
+    sprawdz(w("krok 6: wysylka_co_ogolny z numerem zgłoszenia czcionką o stałej szerokości"),
+      wysylkaCo === TEKST.wysylka_co_ogolny.replace("{numer}", numer) && (await js("document.querySelector('#wysylka-co .numer-zgloszenia')?.textContent")) === numer, wysylkaCo);
+    let n = 0;
+    let s6;
+    for (const [lokalna, tekst, opis] of [["zly-zip", TEKST.wysylka_blad_trwaly, "400 zly_zip"], ["zabronione", TEKST.wysylka_blad_trwaly, "403"], ["zly-typ", TEKST.wysylka_blad_trwaly, "415"],
+      ["za-duze", TEKST.wysylka_za_duzy, "413 za_duze"], ["limit", TEKST.wysylka_blad_limit, "429 limit"], ["niedostepne", TEKST.wysylka_blad_serwera, "503 niedostepne"]]) {
+      n = await wyslijZAdresem(`${lokalna}@${D}`);
+      s6 = await stan6();
+      sprawdz(w(`${opis}: jedno żądanie, ${tekst.slice(0, 40)}…, przycisk znów aktywny, droga zapasowa widoczna`), n === 1 && s6.komunikat === tekst && s6.aktywny && s6.pokazZapasowa && !s6.wyslane, JSON.stringify(s6));
+    }
+    n = await wyslijZAdresem(`zly-adres@${D}`);
+    s6 = await stan6();
+    sprawdz(w("400 zly_adres: wysylka_adres_blad przy polu, bez komunikatu"), n === 1 && s6.adresBlad === ADRES_BLAD && s6.komunikat === false && s6.aktywny, JSON.stringify(s6));
+    const ostatnie = zgloszenia().at(-1);
+    const zip = await zipZadania();
+    sprawdz(w("żądanie: X-Numer z numerem strony, w ZIP-ie zgloszenie.json (tryb ogólny, ten numer), pomiary_1.csv bez KodPP i komentarz.txt jako ostatni"),
+      naglowekZadania(ostatnie, "x-numer") === numer && zip && zip.map((p) => p.nazwa).join(",") === "zgloszenie.json,pomiary_1.csv,komentarz.txt" && jsonZip(zip, "zgloszenie.json").numer === numer &&
+      jsonZip(zip, "zgloszenie.json").tryb === "ogolny" && !new TextDecoder().decode(zip[1].bajty).split("\n")[0].includes("KodPP") && new TextDecoder().decode(zip[2].bajty) === "Uwagi do pliku.\n\nDruga linia.\n", zip?.map((p) => p.nazwa).join(","));
+    n = await wyslijZAdresem(`bez-potwierdzenia@${D}`);
+    s6 = await stan6();
+    sprawdz(w("200 bez potwierdzenia: ekran po wysłaniu z tekstem wyslane_bez_potwierdzenia_ogolny i adresem"),
+      n === 1 && s6.wyslane && (await tekstEl("#wyslane-potwierdzenie")) === TEKST.wyslane_bez_potwierdzenia_ogolny.replace("{adres}", `bez-potwierdzenia@${D}`), JSON.stringify(s6));
+    await zrzut(`${wariant}-ogolny-3-wyslane`);
+
+    // Odpowiedź z potwierdzeniem w trybie ogólnym: ekran ma brzmienie wyslane_potwierdzenie_ogolny.
+    await otworz();
+    await dodaj([plikPge], 1);
+    await naKrok(6);
+    n = await wyslijZAdresem(`jan@${D}`);
+    const potwierdzenie = await tekstEl("#wyslane-potwierdzenie");
+    sprawdz(w("200 z potwierdzeniem: wyslane_potwierdzenie_ogolny z adresem"), n === 1 && potwierdzenie === TEKST.wyslane_potwierdzenie_ogolny.replace("{adres}", `jan@${D}`), potwierdzenie);
+
+    // 2. Arkusz XLSX od Enei: układ rozpoznany z arkusza, wiersze pominięte, liczby z arkusza.
+    await otworz();
+    await dodaj([plikEnea], 1);
+    k = await karta();
+    sprawdz(w("enea (arkusz): karta jak plik Taurona: tekst o układzie, operator, zdanie o liczbach z arkusza, wiersze pominięte („2 przed nią i 1 po niej”), bez zdania o postaci pliku"),
+      k.plakietka === "Przyjęty" && JSON.stringify(k.zdania) === JSON.stringify([TEKST.ogolny_uklad_enea, nazwaOp("enea_operator"), TEKST.arkusz_liczby, "Narzędzie pominęło wiersze, które nie należą do tabeli z danymi: 2 przed nią i 1 po niej."]), JSON.stringify(k.zdania));
+    sprawdz(w("enea (arkusz): bez liczby wierszy, listy kolumn, pól wyboru i tabeli z początkiem pliku"),
+      k.wiersze === null && k.kolumny.length === 0 && k.tabela === null && !(await js("Boolean(document.querySelector('#lista-plikow .plik-ogolny input, #lista-plikow .plik-ogolny table, #lista-plikow .plik-ogolny ul'))")), JSON.stringify(k));
+    sprawdz(w("enea (arkusz): zakres jednego miesiąca w formie „1 pełny miesiąc”"), (await zakresTekst()) === "Pliki obejmują 1 pełny miesiąc z rzędu, od października 2026 r. do października 2026 r.", await zakresTekst());
+    sprawdz(w("enea (arkusz): bez poziomego przewijania strony"), await bezPrzewijaniaWPoziomie(px));
+    sprawdz(w("enea (arkusz z jednym arkuszem): bez tekstu arkusz_wybrany"), !k.zdania.some((z) => z.startsWith("W tym pliku jest kilka arkuszy")));
+    await zrzut(`${wariant}-ogolny-4-enea`);
+    await otworz();
+    await dodaj([plikDwaArkusze], 1);
+    k = await karta();
+    sprawdz(w("arkusz z dwoma tabelami: arkusz_wybrany z nazwą arkusza z najdłuższą tabelą jako tekst (kod HTML w nazwie nie tworzy elementów)"),
+      k.zdania.includes(TEKST.arkusz_wybrany.replace("{nazwa}", "Dane <b>x")) && (await js("document.querySelectorAll('#lista-plikow b').length")) === 0 && k.wiersze === null && k.kolumny.length === 0, JSON.stringify(k.zdania));
+    sprawdz(w("arkusz z dwoma tabelami (układ rozpoznany): kolejność karty: tekst układu, operator, potem uwagi pliku: arkusz_wybrany, arkusz_liczby, wiersze pominięte"),
+      JSON.stringify(k.zdania) === JSON.stringify([TEKST.ogolny_uklad_enea, nazwaOp("enea_operator"), TEKST.arkusz_wybrany.replace("{nazwa}", "Dane <b>x"), TEKST.arkusz_liczby,
+        "Narzędzie pominęło wiersze, które nie należą do tabeli z danymi: 2 przed nią i 1 po niej."]), JSON.stringify(k.zdania));
+
+    // Zakres bez pełnego miesiąca (plik PGE za 1–10.10.2026, „Pobierz dane” za trzy dni): tekst ogolny_zakres_brak, wysyłka możliwa.
+    for (const [opis, sciezka] of [["pge", plikPgeKrotki], ["pobierz dane", plikDaneKrotki]]) {
+      await otworz();
+      await dodaj([sciezka], 1);
+      sprawdz(w(`${opis} bez pełnego miesiąca: ogolny_zakres_brak zamiast zakres_brak, bez wyjątku`), (await zakresTekst()).startsWith(TEKST.ogolny_zakres_brak), await zakresTekst());
+      await dalej();
+      sprawdz(w(`${opis} bez pełnego miesiąca: „Dalej” przechodzi do kroku 2`), (await krok()) === 2);
+    }
+
+    // 3. „Pobierz dane” z eLicznika: układ rozpoznany, operator Tauron Dystrybucja, rysunek faktury widoczny.
+    await otworz();
+    await dodaj([plikDane], 1);
+    k = await karta();
+    sprawdz(w("pobierz dane: karta jak plik Taurona: tekst o układzie, zdanie o raporcie godzinowym i operator, bez zdania o postaci pliku, listy kolumn i tabeli"),
+      JSON.stringify(k.zdania) === JSON.stringify([TEKST.ogolny_uklad_elicznik_dane, TEKST.ogolny_elicznik_raport, nazwaOp("tauron_dystrybucja")]) &&
+      k.wiersze === null && k.kolumny.length === 0 && k.tabela === null, JSON.stringify(k));
+    await naKrok(2);
+    sprawdz(w("pobierz dane: krok 2 z rysunkiem faktury Taurona (operator Tauron Dystrybucja)"), (await widoczny("#krok-faktura details.rysunek-pokaz")) && (await tekstEl('#krok-faktura [data-tekst="faktura_wstep"]')) === TEKST.faktura_wstep_ogolny);
+    sprawdz(w("pobierz dane: krok 2 z numerami pól i pomoc_okres z odwołaniem do rysunku"),
+      (await js("[...document.querySelectorAll('.nr')].every((e) => !e.hidden)")) && (await tekstEl('#krok-faktura [data-tekst="pomoc_okres"]')) === TEKST.pomoc_okres);
+
+    // 4. Plik o nieznanym układzie: lista wyboru operatora, role i jednostka do poprawienia.
+    await otworz();
+    await dodaj([plikNieznany], 1);
+    k = await karta();
+    sprawdz(w("nieznany: ogolny_wstep, ogolny_role_wstep i lista operatora bez wartości wybranej z góry (siedem pozycji, pierwsza pusta)"),
+      k.zdania[0] === TEKST.ogolny_wstep && k.zdania[1] === TEKST.ogolny_role_wstep && k.operator &&
+      (await js("(() => { const s = document.querySelector('#operator-pliku'); return JSON.stringify([s.value, [...s.options].map((o) => o.textContent)]); })()")) === JSON.stringify(["", ["", ...Object.values(TEKST.opcje_operator)]]), JSON.stringify(k.zdania.slice(0, 2)));
+    sprawdz(w("nieznany: etykieta „Kto jest Twoim operatorem sieci?” i podpowiedź pod listą"), (await tekstEl('label[for="operator-pliku"]')) === TEKST.ogolny_operator && (await tekstEl("#operator-pomoc")) === TEKST.ogolny_operator_pomoc);
+    sprawdz(w("nieznany: kolumny: dane do zgłoszenia zaznaczone z listą ról, punkt poboru bez możliwości przywrócenia, numer licznika i opisy usunięte z możliwością przywrócenia"),
+      JSON.stringify(nazwyKolumn(k)) === JSON.stringify(["Data i godzina", "Pobór [kWh]", "Oddanie [kWh]", "Strefa", "Punkt poboru", "Nr licznika", "Uwagi odczytu"]) &&
+      k.kolumny.slice(0, 4).every((c) => c.zaznaczona && c.lista) && k.kolumny[0].rola === TEKST.opcje_rola.data_godzina && k.kolumny[1].rola === TEKST.opcje_rola.pobor && k.kolumny[2].rola === TEKST.opcje_rola.oddanie && k.kolumny[3].rola === TEKST.opcje_rola.strefa &&
+      k.kolumny[4].nieaktywna && !k.kolumny[4].zaznaczona && k.kolumny[4].powod === TEKST.ogolny_powod_punkt && k.kolumny[4].wartosci === null &&
+      !k.kolumny[5].nieaktywna && !k.kolumny[5].zaznaczona && k.kolumny[5].powod === TEKST.ogolny_powod_stala && k.kolumny[5].wartosci === Array(3).fill(PLATNICY_FIKCYJNI[0]).join(" · ") &&
+      !k.kolumny[6].nieaktywna && !k.kolumny[6].zaznaczona && k.kolumny[6].powod === TEKST.ogolny_powod_tekst && k.kolumny[6].wartosci.split(" · ").length === 3, JSON.stringify(k.kolumny));
+    sprawdz(w("nieznany: lista ról ma dwanaście pozycji z tekstów, jednostka z nagłówka (kWh), zdanie o postaci, zakres z dni bez pełnego miesiąca (pięć dób)"),
+      (await js("[...document.querySelector('.kolumna select').options].map((o) => o.textContent).join('|')")) === Object.values(TEKST.opcje_rola).join("|") &&
+      (await js("(() => { const s = document.querySelector('[data-akcja=\"jednostka\"]'); return [s.value, [...s.options].map((o) => o.textContent).join('|'), document.querySelector('label[for=\"' + s.id + '\"]').textContent]; })()")).join("/") === `kWh/${Object.values(TEKST.opcje_jednostka).join("|")}/${TEKST.ogolny_jednostka}` &&
+      k.zdania.includes(TEKST.ogolny_postac_kolumnowy) && (await zakresTekst()).startsWith(TEKST.ogolny_zakres_brak), await zakresTekst());
+    sprawdz(w("nieznany: bez poziomego przewijania strony"), await bezPrzewijaniaWPoziomie(px));
+    await zrzut(`${wariant}-ogolny-5-nieznany`);
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("nieznany: „Dalej” bez operatora: krok 1 zostaje, ogolny_operator_brak, fokus na liście operatora"), st.krok === 1 && st.komunikat === TEKST.ogolny_operator_brak && st.fokus === "operator-pliku", JSON.stringify(st));
+    // W czasie odczytu kolejnego pliku pola listy kolumn, ról, jednostki i operatora są nieaktywne (poza kolumnami bez
+    // możliwości przywrócenia, które są nieaktywne zawsze), a po odczycie wracają do stanu sprzed.
+    const odczytPol = await js(`(async () => {
+      const stan = () => [...document.querySelectorAll('#lista-plikow input, #lista-plikow select')].map((e) => e.disabled);
+      const przed = stan();
+      const lista = new DataTransfer();
+      lista.items.add(new File(['x'], 'odczyt.csv', { type: 'text/csv' }));
+      const wejscie = document.querySelector('#wybor-plikow');
+      wejscie.files = lista.files;
+      wejscie.dispatchEvent(new Event('change', { bubbles: true }));
+      const w = stan();
+      await new Promise((ok) => setTimeout(ok, 1500));
+      return { przed, w, po: stan() };
+    })()`);
+    sprawdz(w("odczyt w toku: pola kolumn, ról, jednostki i operatora nieaktywne; po odczycie stan sprzed odczytu"),
+      odczytPol.przed.length > 8 && odczytPol.przed.includes(false) && odczytPol.w.every(Boolean) && odczytPol.po.length === odczytPol.przed.length + 0 && JSON.stringify(odczytPol.po) === JSON.stringify(odczytPol.przed), JSON.stringify({ przed: odczytPol.przed.length, w: odczytPol.w.length, po: odczytPol.po.length }));
+    await ustawListe("#operator-pliku", "enea_operator");
+    sprawdz(w("nieznany: po wyborze operatora lista zostaje na wybranej pozycji, fokus na liście, komunikat znika"),
+      (await js("document.querySelector('#operator-pliku').value")) === "enea_operator" && (await fokusId()) === "operator-pliku" && (await stanKreatora()).komunikat === false);
+    await zmienRoleKolumny("Pobór [kWh]", "nie_wiem");
+    await ustawListe('[data-akcja="jednostka"]', "Wh");
+    k = await karta();
+    sprawdz(w("nieznany: zmiana roli i jednostki: nowa rola na liście, jednostka wybrana, fokus przy zmianie"), k.kolumny[1].rola === TEKST.opcje_rola.nie_wiem && (await js("document.querySelector('[data-akcja=\"jednostka\"]').value")) === "Wh" && (await fokusId()).startsWith("jednostka-"), JSON.stringify(k.kolumny[1]));
+    await kliknijKolumne("Nr licznika");
+    k = await karta();
+    sprawdz(w("nieznany: przywrócenie kolumny z możliwością przywrócenia: zaznaczona, z listą ról, w tabeli"), k.kolumny[5].zaznaczona && k.kolumny[5].lista && k.tabela.naglowki.includes("Nr licznika"), JSON.stringify(k.kolumny[5]));
+    await kliknijKolumne("Nr licznika");
+    // Za mało kolumn: zostaje jedna, „Dalej” zatrzymane; wracają wszystkie.
+    for (const nazwa of ["Data i godzina", "Oddanie [kWh]", "Strefa"]) await kliknijKolumne(nazwa);
+    k = await karta();
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("nieznany: jedna pozostawiona kolumna po usunięciu daty i oddania: przy pliku ogolny_brak_danych_usuniete zamiast ogolny_brak_danych, „Dalej” zatrzymane z ogolny_za_malo_kolumn, ogolny_brak_danych_usuniete i ogolny_kierunek_usuniety (wszystkie teksty, jak przy zbiegu innych zatrzymań)"),
+      k.uwagi.includes(TEKST.ogolny_brak_danych_usuniete) && !k.uwagi.includes(TEKST.ogolny_brak_danych) && st.krok === 1 && st.komunikat === `${TEKST.ogolny_za_malo_kolumn} ${TEKST.ogolny_brak_danych_usuniete} ${TEKST.ogolny_kierunek_usuniety}`, JSON.stringify({ uwagi: k.uwagi, st }));
+    for (const nazwa of ["Data i godzina", "Oddanie [kWh]", "Strefa"]) await kliknijKolumne(nazwa);
+
+    // N113: usunięcie całej daty albo wszystkich kolumn z liczbami, które narzędzie zostawiało, zatrzymuje „Dalej” (zostają co najmniej dwie kolumny).
+    await kliknijKolumne("Data i godzina");
+    k = await karta();
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("nieznany: usunięta Data: przy pliku ogolny_brak_danych_usuniete, „Dalej” zatrzymane tym tekstem (bez ogolny_za_malo_kolumn), fokus na komunikacie"),
+      k.uwagi.includes(TEKST.ogolny_brak_danych_usuniete) && st.krok === 1 && st.komunikat === TEKST.ogolny_brak_danych_usuniete, JSON.stringify({ uwagi: k.uwagi, st }));
+    await kliknijKolumne("Data i godzina");
+    k = await karta();
+    sprawdz(w("nieznany: po przywróceniu Daty komunikat przy pliku znika"), !k.uwagi.includes(TEKST.ogolny_brak_danych_usuniete) && !k.uwagi.includes(TEKST.ogolny_brak_danych), JSON.stringify(k.uwagi));
+    for (const nazwa of ["Pobór [kWh]", "Oddanie [kWh]"]) await kliknijKolumne(nazwa);
+    k = await karta();
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("nieznany: usunięte kolumny z liczbami (Strefa i Data zostają): ogolny_brak_danych_usuniete i ogolny_kierunek_usuniety (usunięte pobór i oddanie), „Dalej” zatrzymane oboma tekstami"),
+      k.uwagi.includes(TEKST.ogolny_brak_danych_usuniete) && k.uwagi.includes(TEKST.ogolny_kierunek_usuniety) && st.krok === 1 && st.komunikat === `${TEKST.ogolny_brak_danych_usuniete} ${TEKST.ogolny_kierunek_usuniety}`, JSON.stringify({ uwagi: k.uwagi, st }));
+    await kliknijKolumne("Pobór [kWh]");
+    k = await karta();
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("nieznany: po przywróceniu samego Poboru (Oddanie nadal usunięte) zostaje tylko ogolny_kierunek_usuniety, „Dalej” zatrzymane tym tekstem"),
+      !k.uwagi.includes(TEKST.ogolny_brak_danych_usuniete) && k.uwagi.includes(TEKST.ogolny_kierunek_usuniety) && st.krok === 1 && st.komunikat === TEKST.ogolny_kierunek_usuniety, JSON.stringify({ uwagi: k.uwagi, st }));
+    await kliknijKolumne("Oddanie [kWh]");
+    k = await karta();
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("nieznany: po przywróceniu obu kolumn z liczbami komunikaty przy pliku znikają, „Dalej” przechodzi do kroku 2"), !k.uwagi.includes(TEKST.ogolny_kierunek_usuniety) && !k.uwagi.includes(TEKST.ogolny_brak_danych_usuniete) && st.krok === 2, JSON.stringify({ uwagi: k.uwagi, st }));
+    sprawdz(w("nieznany: operator wybrany, dwie kolumny i więcej: „Dalej” prowadzi do kroku 2"), st.krok === 2, JSON.stringify(st));
+    sprawdz(w("nieznany: przy operatorze Enea nie ma rysunku faktury Taurona"), !(await widoczny("#krok-faktura details.rysunek-pokaz")));
+    sprawdz(w("nieznany, operator Enea, krok 2: numery pól ukryte, pomoc_okres_ogolny"), (await numeryUkryte()) && (await tekstEl('#krok-faktura [data-tekst="pomoc_okres"]')) === TEKST.pomoc_okres_ogolny);
+    await naKrok(1);
+    await ustawListe("#operator-pliku", "tauron_dystrybucja");
+    await naKrok(2);
+    sprawdz(w("nieznany: po zmianie operatora na Tauron Dystrybucja rysunek faktury jest widoczny"), await widoczny("#krok-faktura details.rysunek-pokaz"));
+    // Tryb ogólny z operatorem Tauron Dystrybucja: rysunek widoczny, więc numery pól i podpowiedzi z odwołaniem do rysunku jak w
+    // trybie Taurona, a brzmienia zależne od trybu (wstęp, system rozliczenia) zostają ogólne.
+    const numeryWidoczne = () => js("(() => { const n = [...document.querySelectorAll('.nr')]; return n.length > 0 && n.every((e) => !e.hidden); })()");
+    sprawdz(w("nieznany, operator Tauron Dystrybucja, krok 2: numery pól widoczne, pomoc_okres z odwołaniem do rysunku, wstęp i system nadal _ogolny"),
+      (await numeryWidoczne()) && (await tekstEl('#krok-faktura [data-tekst="pomoc_okres"]')) === TEKST.pomoc_okres &&
+      (await tekstEl('#krok-faktura [data-tekst="faktura_wstep"]')) === TEKST.faktura_wstep_ogolny && (await tekstEl('#krok-faktura [data-tekst="pomoc_system"]')) === TEKST.pomoc_system_ogolny);
+    await naKrok(3);
+    sprawdz(w("nieznany, operator Tauron Dystrybucja, krok 3: rysunek i numery pól widoczne, pomoc_taryfa i pomoc_cena_stala z odwołaniem do rysunku"),
+      (await widoczny("#krok-cena details.rysunek-pokaz")) && (await numeryWidoczne()) && (await tekstEl('#krok-cena [data-tekst="pomoc_taryfa"]')) === TEKST.pomoc_taryfa &&
+      (await tekstEl('#krok-cena [data-tekst="pomoc_cena_stala"]')) === TEKST.pomoc_cena_stala);
+    await naKrok(5);
+    sprawdz(w("nieznany, krok 5: ogolny_co_dalej i niezaznane pole potwierdzenia z etykietą ogolny_potwierdzenie"),
+      (await js(`(() => { const b = document.querySelector('#ogolny-potwierdzenie-blok'); return !b.hidden && b.querySelector('p').textContent === ${JSON.stringify(TEKST.ogolny_co_dalej)} && b.querySelector('label').textContent === ${JSON.stringify(TEKST.ogolny_potwierdzenie)} && !b.querySelector('input').checked; })()`)) && (await widoczny("#p-potwierdzenie")));
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("nieznany, krok 5: „Dalej” bez potwierdzenia: krok 5 zostaje, ogolny_potwierdzenie_brak, fokus na polu potwierdzenia"),
+      st.krok === 5 && st.komunikat === TEKST.ogolny_potwierdzenie_brak && st.fokus === "p-potwierdzenie", JSON.stringify(st));
+    await klik("#p-potwierdzenie");
+    await czekaj(500);
+    const nieznanyJson = JSON.parse(await zPodgladu("zgloszenie.json"));
+    const kolumnyJson = nieznanyJson.pliki[0].kolumny;
+    sprawdz(w("zgloszenie.json (nieznany): operator z listy, jednostka Wh ze źródłem klient, rola nie_wiem ze źródłem klient, rola z narzędzia"),
+      nieznanyJson.operator === "tauron_dystrybucja" && nieznanyJson.sprawdzone_przez_uzytkownika === true && nieznanyJson.pliki[0].opis_ukladu.jednostka === "Wh" && nieznanyJson.pliki[0].opis_ukladu.jednostka_zrodlo === "klient" &&
+      kolumnyJson[1].rola === "nie_wiem" && kolumnyJson[1].rola_zrodlo === "klient" && kolumnyJson[0].rola === "data_godzina" && kolumnyJson[0].rola_zrodlo === "narzedzie" && nieznanyJson.zakres === undefined,
+      JSON.stringify(nieznanyJson.pliki[0]).slice(0, 400));
+    sprawdz(w("zgloszenie.json (nieznany): kolumna punktu poboru i stała bez roli, nazwa nagłówka bez numeru"), kolumnyJson[4].zostaje === false && kolumnyJson[4].rola === undefined && kolumnyJson[5].zostaje === false && kolumnyJson[5].powod === "stala" && !JSON.stringify(nieznanyJson).includes(PPE_FIKCYJNE[0]));
+    sprawdz(w("krok 5 (nieznany): pomiary_1.csv bez usuniętych kolumn w początku pliku"), !(await zPodgladu("pomiary_1.csv")).includes("Punkt poboru") && !(await zPodgladu("pomiary_1.csv")).includes("Nr licznika"));
+
+    // Zmiana roli w kroku 1 też odznacza potwierdzenie z kroku 5.
+    await naKrok(1);
+    await zmienRoleKolumny("Pobór [kWh]", "pobor");
+    await naKrok(5);
+    sprawdz(w("nieznany: po zmianie roli w kroku 1 potwierdzenie z kroku 5 odznaczone"), !(await js("document.querySelector('#p-potwierdzenie').checked")));
+    // Zmiana kolumn też odznacza potwierdzenie; klient potwierdza to, co widzi teraz.
+    await klik("#p-potwierdzenie");
+    sprawdz(w("nieznany: potwierdzenie zaznaczone przed zmianą kolumn"), await js("document.querySelector('#p-potwierdzenie').checked"));
+    await naKrok(1);
+    await kliknijKolumne("Nr licznika");
+    await kliknijKolumne("Nr licznika");
+    await naKrok(5);
+    sprawdz(w("nieznany: po zmianie kolumn w kroku 1 potwierdzenie odznaczone, „Dalej” znów wymaga potwierdzenia"), !(await js("document.querySelector('#p-potwierdzenie').checked")) && (await dalej(), (await krok()) === 5));
+
+    // Plik o nieznanym układzie z 24 kolumnami godzin: grupa jako jedna pozycja z listą ról, rozwijanie, tabela przewijana palcem.
+    await otworz();
+    await dodaj([plikNieznanyDoba], 1);
+    k = await karta();
+    sprawdz(w("nieznany z godzinami: kolumny Data i grupa „H01 – H24 (24 kolumny)” jako jedna pozycja z jednym polem wyboru i listą ról"),
+      JSON.stringify(nazwyKolumn(k)) === JSON.stringify(["Data", "H01 – H24 (24 kolumny)"]) && k.kolumny[1].grupa && k.kolumny[1].zaznaczona && !k.kolumny[1].nieaktywna && k.kolumny[1].lista && k.kolumny[1].rola === TEKST.opcje_rola.godziny_doby, JSON.stringify(k.kolumny));
+    sprawdz(w("nieznany z godzinami: zdanie o postaci pliku, tytuł i tabela z pięcioma wierszami"),
+      k.zdania.includes(TEKST.ogolny_postac_doba) && k.zdania.includes(TEKST.ogolny_podglad_tytul) && k.tabela.wiersze === 5 && k.tabela.naglowki.length === 25 && k.tabela.naglowki[0] === "Data", JSON.stringify(k.tabela));
+    if (px < 600) {
+      // Szeroka tabela przewija się dotykiem w poziomie we własnej ramce, a strona stoi.
+      sprawdz(w("nieznany z godzinami: tabela z początkiem pliku szersza niż ramka"), k.tabela.przewija, JSON.stringify(k.tabela));
+      const przed = await js(`(() => { const t = document.querySelector('.plik-ogolny .tabela-przewijana'); t.scrollIntoView({ block: 'center' }); const r = t.getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), przesuniecie: t.scrollLeft }; })()`);
+      await strona("Input.synthesizeScrollGesture", { x: przed.x, y: przed.y, xDistance: -250, yDistance: 0, gestureSourceType: "touch", speed: 800 });
+      await czekaj(500);
+      const po = await js("(() => { const t = document.querySelector('.plik-ogolny .tabela-przewijana'); return { przesuniecie: t.scrollLeft, stronaX: window.scrollX, szerokosc: document.documentElement.scrollWidth }; })()");
+      sprawdz(w("nieznany z godzinami: przesunięcie palcem przewija tabelę w poziomie we własnej ramce, strona nie przewija się w bok"), przed.przesuniecie === 0 && po.przesuniecie > 0 && po.stronaX === 0 && po.szerokosc <= px, JSON.stringify({ przed, po }));
+    }
+    await js("document.querySelector('.kolumna button').click()");
+    await czekaj(400);
+    k = await karta();
+    sprawdz(w("nieznany z godzinami: „Pokaż każdą kolumnę osobno”: 25 pozycji, bez grupy, fokus na kolumnie H01"), k.kolumny.length === 25 && k.kolumny.every((c) => !c.grupa) && k.kolumny[1].nazwa === "H01" && (await fokusId()).startsWith("kol-"), JSON.stringify(nazwyKolumn(k).slice(0, 4)));
+    await kliknijKolumne("H05");
+    k = await karta();
+    sprawdz(w("nieznany z godzinami: usunięcie kolumny „H05”: pozycja przekreślona bez roli i bez dopisku powodu, nagłówek tabeli bez niej, fokus na polu"),
+      k.kolumny[5].usunieta && !k.kolumny[5].zaznaczona && !k.kolumny[5].nieaktywna && k.kolumny[5].rola === null && k.kolumny[5].powod === null && !k.tabela.naglowki.includes("H05") && (await fokusId()) === "kol-1-k5", JSON.stringify(k.kolumny[5]));
+    await kliknijKolumne("H05");
+    k = await karta();
+    sprawdz(w("nieznany z godzinami: przywrócenie kolumny: zaznaczona, rola wraca, nagłówek tabeli ją ma"), k.kolumny[5].zaznaczona && !k.kolumny[5].usunieta && k.kolumny[5].rola === TEKST.opcje_rola.godziny_doby && k.tabela.naglowki.includes("H05"), JSON.stringify(k.kolumny[5]));
+
+    // Plik bez kolumny z datą od początku: uwaga ogolny_brak_danych przy pliku, „Dalej” nie jest zatrzymane (N113).
+    await otworz();
+    await dodaj([plikBezCzasu], 1);
+    await ustawListe("#operator-pliku", "inny");
+    k = await karta();
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("nieznany bez kolumny z datą od początku: ogolny_brak_danych przy pliku, bez ogolny_brak_danych_usuniete, „Dalej” przechodzi do kroku 2"),
+      k.uwagi.includes(TEKST.ogolny_brak_danych) && !k.uwagi.includes(TEKST.ogolny_brak_danych_usuniete) && st.krok === 2, JSON.stringify({ uwagi: k.uwagi, st }));
+
+    // N115: usunięcie kolumny Oddanie (jedynej z rolą oddanie w zgłoszeniu) zatrzymuje „Dalej” tekstem przy pliku; przywrócenie puszcza.
+    const zakresMiesiaca = "Pliki obejmują 1 pełny miesiąc z rzędu, od października 2026 r. do października 2026 r.";
+    await otworz();
+    await dodaj([plikNieznanyMiesiac], 1);
+    await ustawListe("#operator-pliku", "inny");
+    await kliknijKolumne("Oddanie [kWh]");
+    k = await karta();
+    // Usuniętej kolumny nie da się opisać rolą: lista ról jest tylko przy kolumnach, które zostają. Wyjście, gdy narzędzie
+    // źle rozpoznało kolumnę, to przywrócenie, zmiana roli i ponowne usunięcie (sprawdzane niżej).
+    const oddanieUsuniete = k.kolumny.find((c) => c.nazwa === "Oddanie [kWh]");
+    sprawdz(w("N115 nieznany: usunięta kolumna nie ma listy ról (rolę zmienia się po przywróceniu)"), oddanieUsuniete.usunieta && !oddanieUsuniete.lista && oddanieUsuniete.rola === null, JSON.stringify(oddanieUsuniete));
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("N115 nieznany: usunięte Oddanie: przy pliku ogolny_kierunek_usuniety (styl uwagi), bez ogolny_brak_danych_usuniete, „Dalej” zatrzymane tym tekstem i fokus na komunikacie"),
+      k.uwagi.includes(TEKST.ogolny_kierunek_usuniety) && !k.uwagi.includes(TEKST.ogolny_brak_danych_usuniete) && st.krok === 1 && st.komunikat === TEKST.ogolny_kierunek_usuniety, JSON.stringify({ uwagi: k.uwagi, st }));
+    await kliknijKolumne("Oddanie [kWh]");
+    k = await karta();
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("N115 nieznany: po przywróceniu Oddania tekst przy pliku znika, „Dalej” przechodzi do kroku 2"), !k.uwagi.includes(TEKST.ogolny_kierunek_usuniety) && st.krok === 2, JSON.stringify({ uwagi: k.uwagi, st }));
+    // Zmiana roli Oddania na „coś innego” przed usunięciem: kolumna ze zmienioną rolą nie zatrzymuje (wyjście, gdy narzędzie źle ją rozpoznało).
+    await naKrok(1);
+    await zmienRoleKolumny("Oddanie [kWh]", "inna");
+    await kliknijKolumne("Oddanie [kWh]");
+    k = await karta();
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("N115 nieznany: Oddanie ze zmienioną rolą (inna) i usunięte: bez ogolny_kierunek_usuniety, „Dalej” przechodzi, zakres bez obu kierunków (ogolny_zakres_kierunek)"),
+      !k.uwagi.includes(TEKST.ogolny_kierunek_usuniety) && st.krok === 2, JSON.stringify({ uwagi: k.uwagi, st }));
+    await naKrok(1);
+    sprawdz(w("N115 nieznany: z samym poborem zakres to ogolny_zakres_kierunek, bez pełnych miesięcy"), (await zakresTekst()).startsWith(TEKST.ogolny_zakres_kierunek), await zakresTekst());
+
+    // N116: zakres pliku nieznanego z dni: tekst ogolny_zakres_miesiace i lista miesięcy w kroku 2 (październik); bez daty zakres znika.
+    await otworz();
+    await dodaj([plikNieznanyMiesiac], 1);
+    await ustawListe("#operator-pliku", "inny");
+    sprawdz(w("N116 nieznany: zakres z dni: ogolny_zakres_miesiace (1 pełny miesiąc, październik 2026), bez zakres_niepelny (ostatni wiersz z północą 1 listopada to skrajna doba, która się nie liczy)"),
+      (await zakresTekst()) === zakresMiesiaca && (await js("[...document.querySelectorAll('#zakres > p')].length")) === 1, await zakresTekst());
+    await naKrok(2);
+    const pozycjeMiesiecy = await js("(() => { const l = document.querySelector('#p-okres-lista'); return { widac: !l.hidden && l.getClientRects().length > 0, pozycje: [...l.options].map((o) => o.textContent) }; })()");
+    sprawdz(w("N116 nieznany: krok 2: lista pełnych miesięcy z pliku z samym październikiem 2026 (jak przy układach rozpoznanych)"),
+      pozycjeMiesiecy.widac && JSON.stringify(pozycjeMiesiecy.pozycje.slice(1, -1)) === JSON.stringify(["październik 2026"]), JSON.stringify(pozycjeMiesiecy));
+    await naKrok(1);
+    await zmienRoleKolumny("Data i godzina", "inna");
+    sprawdz(w("N116 nieznany: rola daty zmieniona na „coś innego”: zakres liczony od nowa, wraca ogolny_zakres"), (await zakresTekst()) === TEKST.ogolny_zakres, await zakresTekst());
+    await naKrok(2);
+    sprawdz(w("N116 nieznany: bez zakresu krok 2 nie ma listy miesięcy z pliku (dwie listy)"), !(await js("(() => { const l = document.querySelector('#p-okres-lista'); return !l.hidden && l.getClientRects().length > 0; })()")));
+    await naKrok(1);
+    await zmienRoleKolumny("Data i godzina", "data_godzina");
+    sprawdz(w("N116 nieznany: rola daty z propozycji: zakres wraca"), (await zakresTekst()).startsWith(zakresMiesiaca), await zakresTekst());
+
+    // N117: zmiana roli Oddania na pobór: ostrzeżenie ogolny_rola_powtorzona z nazwą roli, bez zatrzymania „Dalej”.
+    const powtorzona = (rola) => TEKST.ogolny_rola_powtorzona.replace("{rola}", rola);
+    await zmienRoleKolumny("Oddanie [kWh]", "pobor");
+    k = await karta();
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("N117 nieznany: Oddanie jako pobór: przy pliku jedno zdanie ogolny_rola_powtorzona z „energia pobrana z sieci” (styl uwagi), zakres ogolny_zakres_kierunek, „Dalej” przechodzi"),
+      k.uwagi.filter((u) => u.startsWith("Przy kilku kolumnach")).join("|") === powtorzona(TEKST.opcje_rola.pobor) && (await naKrok(1), (await zakresTekst()).startsWith(TEKST.ogolny_zakres_kierunek)) && st.krok === 2, JSON.stringify({ uwagi: k.uwagi, st }));
+    await zmienRoleKolumny("Oddanie [kWh]", "oddanie");
+    k = await karta();
+    sprawdz(w("N117 nieznany: powrót do propozycji zdejmuje ostrzeżenie"), !k.uwagi.some((u) => u.startsWith("Przy kilku kolumnach")), JSON.stringify(k.uwagi));
+
+    // Plik, którego plik wyjściowy nie przechodzi bezpiecznika po przywróceniu kolumny przez klienta: karta z listą kolumn
+    // zostaje (z komunikatem bezpiecznika), klient odznacza kolumnę i błąd znika.
+    await otworz();
+    await dodaj([plikBlokada], 1);
+    k = await karta();
+    sprawdz(w("blokada po przywróceniu kolumny: przed przywróceniem plik przyjęty, kolumna „Opis odczytu” usunięta z możliwością przywrócenia"),
+      k.plakietka === "Przyjęty" && k.kolumny.at(-1).nazwa === "Opis odczytu" && !k.kolumny.at(-1).zaznaczona && !k.kolumny.at(-1).nieaktywna, JSON.stringify(k.kolumny.at(-1)));
+    await kliknijKolumne("Opis odczytu");
+    k = await karta();
+    sprawdz(w("blokada po przywróceniu kolumny: plik odrzucony z komunikatem blad_bezpiecznik, lista kolumn i tabela zostają, kolumna zaznaczona do odznaczenia"),
+      k.plakietka === "Odrzucony" && (k.blad ?? "").includes("nadal jest coś, co wygląda na numer albo adres e-mail") && k.kolumny.length === 4 && k.kolumny.at(-1).zaznaczona && !k.kolumny.at(-1).nieaktywna && k.tabela?.wiersze === 5, JSON.stringify({ blad: k.blad, kolumny: k.kolumny.length }));
+    sprawdz(w("blokada po przywróceniu kolumny: fokus zostaje na polu kolumny (element istnieje po odświeżeniu listy), „Dalej” zatrzymane blokadą"),
+      (await fokusId()).startsWith("kol-") && (await (async () => { await dalej(); const s = await stanKreatora(); return s.krok === 1 && s.komunikat.includes("nadal jest coś"); })()));
+    await kliknijKolumne("Opis odczytu");
+    k = await karta();
+    sprawdz(w("blokada po odznaczeniu kolumny: plik znów przyjęty, bez komunikatu"), k.plakietka === "Przyjęty" && k.blad === null, JSON.stringify({ p: k.plakietka, b: k.blad }));
+
+    // 5. Raport z eLicznika (tryb Taurona): pole uwag jest w każdym trybie, komentarz.txt jest ostatni w podglądzie,
+    // a potwierdzenie trybu ogólnego się nie pokazuje.
+    await otworz();
+    await dodaj([plikStyczen], 1);
+    await naKrok(5);
+    sprawdz(w("tryb Taurona, krok 5: brak potwierdzenia trybu ogólnego, jest pole uwag"), !(await widoczny("#ogolny-potwierdzenie-blok")) && (await widoczny("#p-komentarz")));
+    await wpisz("#p-komentarz", "Uwaga do raportu.", "input");
+    sprawdz(w("tryb Taurona, krok 5: komentarz.txt jako ostatni plik w podglądzie, zgłoszenie z komentarzem nie ma potwierdzenia trybu ogólnego"),
+      (await listaPodgladu()).at(-1) === "komentarz.txt" && JSON.parse(await zPodgladu("zgloszenie.json")).tryb === "tauron");
+    await dalej();
+    sprawdz(w("tryb Taurona: „Dalej” z krokiem 5 bez potwierdzenia przechodzi do kroku 6"), (await krok()) === 6);
+
+    // 6. Plik, którego przeglądarka nie dała odczytać (arrayBuffer odrzuca obietnicę): tekst zależy od trybu zgłoszenia.
+    // Tryb ogólny i tryb jeszcze nieznany dostają tekst neutralny, tryb Taurona zostaje przy tekście o eLiczniku.
+    const psujOdczyt = () => js("Blob.prototype.arrayBuffer = () => Promise.reject(new Error('próba: plik nie do odczytu'))");
+    await otworz();
+    await psujOdczyt();
+    await dodaj([plikPge], 1);
+    k = await karta();
+    sprawdz(w("plik nieczytelny dla przeglądarki, tryb nieznany: plakietka „Odrzucony” i blad_nieznany_ogolny"), k.plakietka === "Odrzucony" && k.blad === TEKST.blad_nieznany_ogolny, JSON.stringify({ p: k.plakietka, b: k.blad }));
+    await otworz();
+    await dodaj([plikPge], 1);
+    await psujOdczyt();
+    await dodaj([plikKopia], 2);
+    k = await karta(1);
+    sprawdz(w("plik nieczytelny dla przeglądarki, zgłoszenie w trybie ogólnym: blad_nieznany_ogolny"), (await karta(0)).plakietka === "Przyjęty" && k.plakietka === "Odrzucony" && k.blad === TEKST.blad_nieznany_ogolny, JSON.stringify({ p: k.plakietka, b: k.blad }));
+    await otworz();
+    await dodaj([plikStyczen], 1);
+    await psujOdczyt();
+    await dodaj([plikPge], 2);
+    k = await karta(1);
+    sprawdz(w("plik nieczytelny dla przeglądarki, zgłoszenie w trybie Taurona: blad_nieznany o eLiczniku, jak dotąd"), (await karta(0)).plakietka === "Przyjęty" && k.plakietka === "Odrzucony" && k.blad === TEKST.blad_nieznany, JSON.stringify({ p: k.plakietka, b: k.blad }));
+    await otworz();
+  };
+
+  // Wiadomość bez pliku: jeden ekran zamiast sześciu kroków, ten sam sposób wysyłania.
+  const probaWiadomosci = async (wariant, px) => {
+    const w = (opis) => `${wariant}, wiadomość bez pliku: ${opis}`;
+    biezacaSzerokosc = px;
+    await szerokosc(px);
+    await otworz();
+    const numerKreatora = await numerStrony();
+    const odZadan = zgloszenia().length;
+    const widokWiadomosci = () => js(`(() => { const widac = (s) => { const e = document.querySelector(s); return Boolean(e) && !e.hidden && e.getClientRects().length > 0; };
+      const kroki = [...document.querySelectorAll('section.krok')].filter((s) => !s.hidden).length;
+      return { ekran: widac('#ekran-wiadomosc'), kroki, pasek: widac('#pasek'), przyciski: widac('#kreator-przyciski'), napis: document.querySelector('#kreator-krok').textContent,
+        tytul: document.querySelector('#wiadomosc-tytul').textContent, wstep: widac('#wiadomosc-wstep') && document.querySelector('#wiadomosc-wstep').textContent,
+        pola: widac('#wiadomosc-pola'), niedostepna: widac('#wiadomosc-niedostepna') && document.querySelector('#wiadomosc-niedostepna').textContent, odcisk: widac('#wiadomosc-odcisk'),
+        wyslij: widac('#w-wyslij'), wyslijAktywny: !document.querySelector('#w-wyslij').disabled, wyslijNapis: document.querySelector('#w-wyslij').textContent, wroc: widac('#w-wroc'),
+        wiadomoscBlad: widac('#w-komentarz-blad') && document.querySelector('#w-komentarz-blad').textContent, adresBlad: widac('#w-adres-blad') && document.querySelector('#w-adres-blad').textContent,
+        komunikat: widac('#w-komunikat') && document.querySelector('#w-komunikat').textContent, licznik: document.querySelector('#w-komentarz-licznik').textContent,
+        czekanie: widac('#w-czekanie') && document.querySelector('#w-czekanie').textContent,
+        bez: widac('#w-bez-potwierdzenia') && document.querySelector('#w-bez-potwierdzenia').textContent, odciskAktywny: !document.querySelector('#w-odcisk').disabled,
+        odciskZaznaczony: document.querySelector('#w-odcisk').checked, numerPomoc: document.querySelector('#wiadomosc-wyslane .ramka-numer span:last-child').textContent,
+        wyslana: widac('#wiadomosc-wyslane'), wyslanaTytul: document.querySelector('#w-wyslane-tytul').textContent, wyslanaNumer: document.querySelector('#w-wyslane-numer').textContent,
+        wyslanaPotwierdzenie: document.querySelector('#w-wyslane-potwierdzenie').textContent, wyslanaAdres: document.querySelector('#w-wyslane-potwierdzenie strong')?.textContent ?? null,
+        fokus: document.activeElement?.id ?? '' }; })()`);
+    const wyslijWiadomosc = async (adres, ile = 1, doKonca = true) => {
+      await wpisz("#w-adres", adres, "input");
+      await czekajNaPrzycisk("#w-wyslij");
+      const przed = zgloszenia().length;
+      await js("document.querySelector('#w-wyslij').click()");
+      return poWyslaniu("#w-wyslij", przed, ile, doKonca);
+    };
+
+    // Wejście bez próby dodania pliku: nie ma opisu układu, jest operator, wiadomość, adres i ramka.
+    await klik("#komentarz-tylko-pokaz");
+    let v = await widokWiadomosci();
+    sprawdz(w("ekran zamiast sześciu kroków: żaden krok nie jest widoczny, bez paska, przycisków kreatora i napisu o kroku, tytuł z fokusem"),
+      v.ekran && v.kroki === 0 && !v.pasek && !v.przyciski && v.napis === "" && v.tytul === TEKSTY.komentarz_tylko_tytul && v.fokus === "wiadomosc-tytul", JSON.stringify(v));
+    sprawdz(w("wstęp, pola, ramka, przyciski „Wróć do dodawania pliku” i „Wyślij wiadomość”; bez opisu układu, bo plik nie był dodawany"),
+      v.wstep === TEKSTY.komentarz_tylko_wstep && v.pola && !v.odcisk && !v.odciskAktywny && v.wyslij && v.wroc && v.wyslijNapis === TEKSTY.komentarz_tylko_przycisk &&
+      (await tekstEl("#wiadomosc-co")) === TEKSTY.komentarz_tylko_co && (await tekstEl('label[for="w-komentarz"]')) === TEKSTY.komentarz_tylko_pole && (await tekstEl('label[for="w-operator"]')) === TEKSTY.ogolny_operator &&
+      (await tekstEl("#w-operator-pomoc")) === TEKSTY.ogolny_operator_pomoc && (await tekstEl('label[for="w-adres"]')) === TEKSTY.wysylka_adres, JSON.stringify(v));
+    sprawdz(w("lista operatora: pusta pozycja i sześć operatorów, bez wartości wybranej z góry"),
+      (await js("(() => { const s = document.querySelector('#w-operator'); return JSON.stringify([s.value, [...s.options].map((o) => o.textContent)]); })()")) === JSON.stringify(["", ["", ...Object.values(TEKSTY.opcje_operator)]]));
+    sprawdz(w(`bez poziomego przewijania, ${px} px`), await bezPrzewijaniaWPoziomie(px));
+    await zrzut(`${wariant}-wiadomosc-1`);
+
+    // Pusta wiadomość: tekst przy polu dopiero po próbie, bez żądania; za długa: komunikat od razu.
+    sprawdz(w("przed próbą wysłania pusta wiadomość nie ma komunikatu, licznik „0 / 1000”"), v.wiadomoscBlad === false && v.licznik === "0 / 1000", JSON.stringify(v));
+    let n = await wyslijWiadomosc(`jan@${D}`, 0);
+    v = await widokWiadomosci();
+    sprawdz(w("pusta wiadomość: komentarz_tylko_pusty przy polu, fokus w polu wiadomości, bez żądania"), n === 0 && v.wiadomoscBlad === TEKSTY.komentarz_tylko_pusty && v.fokus === "w-komentarz", JSON.stringify(v));
+    await wpisz("#w-komentarz", "y".repeat(1001), "input");
+    v = await widokWiadomosci();
+    sprawdz(w("wiadomość dłuższa niż 1000 znaków: komentarz_tylko_za_dlugi przy polu (nie komentarz_za_dlugi) i „1001 / 1000”"), v.wiadomoscBlad === TEKSTY.komentarz_tylko_za_dlugi && v.licznik === "1001 / 1000", JSON.stringify(v));
+    n = await wyslijWiadomosc(`jan@${D}`, 0);
+    sprawdz(w("za długa wiadomość: bez żądania"), n === 0);
+    await wpisz("#w-komentarz", "Pobrałem plik od operatora, ale narzędzie go nie przyjmuje. Proszę o pomoc.", "input");
+    await ustawListe("#w-operator", "enea_operator");
+
+    // Błędy: adres przy polu, pozostałe odpowiedzi jako komentarz_blad; każda próba ma nowy numer.
+    n = await wyslijWiadomosc("jan", 0);
+    v = await widokWiadomosci();
+    sprawdz(w("zły adres wpisany przez klienta: wysylka_adres_blad przy polu adresu, bez żądania"), n === 0 && v.adresBlad === ADRES_BLAD && v.komunikat === false, JSON.stringify(v));
+    n = await wyslijWiadomosc(`zly-adres@${D}`);
+    v = await widokWiadomosci();
+    sprawdz(w("400 zly_adres: wysylka_adres_blad przy polu adresu, bez komunikatu, przycisk znów aktywny"), n === 1 && v.adresBlad === ADRES_BLAD && v.komunikat === false && v.wyslijAktywny && v.wyslijNapis === TEKSTY.komentarz_tylko_przycisk, JSON.stringify(v));
+    for (const [lokalna, opis] of [["za-duze", "413"], ["limit", "429"], ["niedostepne", "503"], ["zly-zip", "400 zly_zip"], ["zabronione", "403"], ["zly-typ", "415"]]) {
+      n = await wyslijWiadomosc(`${lokalna}@${D}`);
+      v = await widokWiadomosci();
+      const oczekiwany = lokalna === "limit" ? TEKSTY.wysylka_blad_limit_komentarz : TEKSTY.komentarz_blad;
+      sprawdz(w(`${opis}: ${lokalna === "limit" ? "wysylka_blad_limit_komentarz" : "komentarz_blad z adresem do napisania"}, przycisk znów aktywny, bez wysyłki`), n === 1 && v.komunikat === oczekiwany && v.adresBlad === false && v.wyslijAktywny && !v.wyslana, JSON.stringify(v));
+    }
+    n = await wyslijWiadomosc(`brak-odpowiedzi@${D}`, 1, false);
+    v = await widokWiadomosci();
+    sprawdz(w("w trakcie wysyłki: przycisk nieaktywny z napisem wysylka_trwa, „Wróć” nieaktywny"), n === 1 && !v.wyslijAktywny && v.wyslijNapis === TEKSTY.wysylka_trwa && (await js("document.querySelector('#w-wroc').disabled")), JSON.stringify(v));
+    await koniecWysylki("#w-wyslij");
+    v = await widokWiadomosci();
+    sprawdz(w("brak odpowiedzi do końca limitu czasu: komentarz_blad, przycisk znów aktywny"), v.komunikat === TEKSTY.komentarz_blad && v.wyslijAktywny && v.wyslijNapis === TEKSTY.komentarz_tylko_przycisk, JSON.stringify(v));
+    const numery = zgloszenia().slice(odZadan).map((z) => naglowekZadania(z, "x-numer"));
+    sprawdz(w("każda próba wysłania wiadomości ma inny numer, żadna nie ma numeru zgłoszenia z plikami"), new Set(numery).size === numery.length && numery.length === 8 && !numery.includes(numerKreatora), numery.join(", "));
+    await wpisz("#w-adres", `j@${D}`, "input");
+    sprawdz(w("zmiana adresu po nieudanej wysyłce chowa komunikat"), (await widokWiadomosci()).komunikat === false);
+
+    // 200 bez potwierdzenia: formularz zostaje, nad nim tekst; pola zostają; ponowna wysyłka ma nowy numer.
+    n = await wyslijWiadomosc(`bez-potwierdzenia@${D}`);
+    v = await widokWiadomosci();
+    const numerBez = naglowekZadania(zgloszenia().at(-1), "x-numer");
+    sprawdz(w("200 bez potwierdzenia: ekran zostaje przy formularzu, nad nim wyslane_komentarz_bez_potwierdzenia z adresem, pola zostają, fokus na tekście"),
+      n === 1 && !v.wyslana && v.pola && v.bez === TEKSTY.wyslane_komentarz_bez_potwierdzenia.replace("{adres}", `bez-potwierdzenia@${D}`) && v.fokus === "w-bez-potwierdzenia" && v.wyslijAktywny &&
+      (await js("document.querySelector('#w-adres').value")) === `bez-potwierdzenia@${D}` && (await js("document.querySelector('#w-komentarz').value")).startsWith("Pobrałem plik") && (await js("document.querySelector('#w-operator').value")) === "enea_operator", JSON.stringify(v));
+    n = await wyslijWiadomosc(`jan@${D}`);
+    v = await widokWiadomosci();
+    const ostatnie = zgloszenia().at(-1);
+    const zip = await zipZadania();
+    sprawdz(w("ponowna wysyłka po 200 bez potwierdzenia ma nowy numer; po poprawnej odpowiedzi tekst nad formularzem znika, jest ekran wysłanej wiadomości"),
+      n === 1 && naglowekZadania(ostatnie, "x-numer") !== numerBez && v.wyslana && v.bez === false && v.wyslanaNumer === naglowekZadania(ostatnie, "x-numer"), JSON.stringify(v));
+    sprawdz(w("ekran wysłanej wiadomości: tytuł, wyslane_komentarz z adresem, numer z podpowiedzią wyslane_numer_pomoc_komentarz (nie tekst o zgodzie), fokus na tytule"),
+      v.wyslanaTytul === TEKSTY.wyslane_komentarz_tytul && v.wyslanaPotwierdzenie === TEKSTY.wyslane_komentarz.replace("{adres}", `jan@${D}`) && v.numerPomoc === TEKSTY.wyslane_numer_pomoc_komentarz && v.fokus === "w-wyslane-tytul", JSON.stringify(v));
+    sprawdz(w("ZIP wiadomości: tylko zgloszenie.json (tryb komentarz, operator, numer z nagłówka, bez klucza pliki i bez odcisku) i komentarz.txt"),
+      zip && zip.map((p) => p.nazwa).join(",") === "zgloszenie.json,komentarz.txt" && jsonZip(zip, "zgloszenie.json").tryb === "komentarz" && jsonZip(zip, "zgloszenie.json").operator === "enea_operator" &&
+      jsonZip(zip, "zgloszenie.json").numer === naglowekZadania(ostatnie, "x-numer") && !("pliki" in jsonZip(zip, "zgloszenie.json")) && !("odcisk" in jsonZip(zip, "zgloszenie.json")) &&
+      new TextDecoder().decode(zip[1].bajty) === "Pobrałem plik od operatora, ale narzędzie go nie przyjmuje. Proszę o pomoc.\n", zip?.map((p) => p.nazwa).join(","));
+    sprawdz(w("po wysłaniu strona nie pyta przed opuszczeniem"), !(await pytaPrzedWyjsciem()));
+    await zrzut(`${wariant}-wiadomosc-2-wyslana`);
+    await otworz();
+    await klik("#komentarz-tylko-pokaz");
+    await wpisz("#w-komentarz", "Druga wiadomość.", "input");
+    n = await wyslijWiadomosc(`jan@${D}`);
+    v = await widokWiadomosci();
+    sprawdz(w("200 z potwierdzeniem na świeżym ekranie: wyslane_komentarz z adresem"), n === 1 && v.wyslana && v.wyslanaPotwierdzenie === TEKSTY.wyslane_komentarz.replace("{adres}", `jan@${D}`), JSON.stringify(v));
+
+    // Po próbie dodania pliku: opis układu za zgodą klienta, z pokazaniem dokładnej treści.
+    await otworz();
+    await dodaj([plikPdf, plikNieznany, plikOle], 3);
+    const przyciskiOdrzuconego = await js("[...document.querySelectorAll('#lista-plikow > li')[0].querySelectorAll('button')].map((b) => b.textContent)");
+    sprawdz(w("pod tekstem odrzuconego pliku odnośnik „Nie udało się dodać pliku? Napisz do nas”"), JSON.stringify(przyciskiOdrzuconego) === JSON.stringify([TEKSTY.plik_usun, TEKSTY.komentarz_tylko_pokaz]), JSON.stringify(przyciskiOdrzuconego));
+    await js("document.querySelectorAll('#lista-plikow > li')[0].querySelectorAll('button')[1].click()");
+    await czekajNa(async () => (await tekstEl("#w-odcisk-tresc")) !== "");
+    v = await widokWiadomosci();
+    sprawdz(w("po próbie dodania pliku: pole wyboru opisu układu widoczne, niezaznaczone, z tekstem komentarz_odcisk i przyciskiem „Pokaż, co zostanie dołączone”"),
+      v.odcisk && (await js("document.querySelector('#w-odcisk').checked")) === false && (await tekstEl("#wiadomosc-odcisk .opcja-zgody span")) === TEKSTY.komentarz_odcisk && (await tekstEl("#w-odcisk-pokaz")) === TEKSTY.komentarz_odcisk_pokaz &&
+      (await js("document.querySelector('#w-odcisk-pokaz').getAttribute('aria-expanded')")) === "false" && !(await widoczny("#w-odcisk-tresc")), JSON.stringify(v));
+    await klik("#w-odcisk-pokaz");
+    sprawdz(w("zgoda na opis układu aktywna dopiero po przygotowaniu opisu (tu: opis jest gotowy i zgoda aktywna, niezaznaczona)"), v.odciskAktywny && !v.odciskZaznaczony, JSON.stringify(v));
+    const opis = await tekstEl("#w-odcisk-tresc");
+    const opisJson = JSON.parse(opis);
+    sprawdz(w("opis układu po rozwinięciu: trzy pliki (binarny, tekst z tabelą, arkusz OLE), bez wartości z komórek i bez nazw plików"),
+      (await widoczny("#w-odcisk-tresc")) && opisJson.length === 3 && opisJson[0].rodzaj_pliku === "binarny" && opisJson[1].rodzaj_pliku === "tekst" && opisJson[1].wynik === "PRZYJETY" && opisJson[2].rodzaj_pliku === "arkusz" &&
+      !opis.includes(PLATNICY_FIKCYJNI[0]) && !opis.includes(PPE_FIKCYJNE[0]) && !/dokument|tabela_nieznana|stary_arkusz/.test(opis) && opisJson[1].kolumny.some((c) => c.nazwa === "Nr licznika" && c.rola === "nie_wiem"), opis.slice(0, 300));
+    await wpisz("#w-komentarz", "Mam trzy pliki, żaden nie działa.", "input");
+    await js("document.querySelector('#w-odcisk').click()");
+    await czekajNaPrzycisk("#w-wyslij");
+    n = await wyslijWiadomosc(`jan@${D}`);
+    const zOpisem = await zipZadania();
+    sprawdz(w("po zaznaczeniu opisu układu w ZIP-ie zgloszenie.json ma klucz odcisk równy pokazanemu opisowi"), n === 1 && zOpisem && JSON.stringify(jsonZip(zOpisem, "zgloszenie.json").odcisk) === JSON.stringify(opisJson), zOpisem?.map((p) => p.nazwa).join(","));
+
+    // Zgoda jest odznaczana przy każdym wejściu na ekran wiadomości.
+    await klik("#w-wroc");
+    await klik("#komentarz-tylko-pokaz");
+    await czekajNa(async () => (await widokWiadomosci()).odciskAktywny);
+    v = await widokWiadomosci();
+    sprawdz(w("ponowne wejście na ekran: zgoda na opis układu odznaczona (była zaznaczona), aktywna"), v.odciskAktywny && !v.odciskZaznaczony, JSON.stringify(v));
+
+    // Nieudana budowa ZIP-a wiadomości: komentarz_blad zamiast niemego przycisku.
+    await otworz();
+    await klik("#komentarz-tylko-pokaz");
+    await js("(() => { window.__probaSetUint32 = DataView.prototype.setUint32; DataView.prototype.setUint32 = function () { throw new Error('próba: zepsuta budowa ZIP-a'); }; })()");
+    await wpisz("#w-komentarz", "Wiadomość z zepsutą budową ZIP-a.", "input");
+    await czekajNaStan(`(() => { const k = document.querySelector('#w-komunikat'); return !k.hidden && k.textContent === ${JSON.stringify(TEKSTY.komentarz_blad)}; })()`);
+    v = await widokWiadomosci();
+    sprawdz(w("nieudana budowa ZIP-a wiadomości: komentarz_blad przy przycisku, bez żądania"), v.komunikat === TEKSTY.komentarz_blad, JSON.stringify(v));
+    await otworz();
+
+    // „Wróć do dodawania pliku”: z powrotem do kroku 1, niczego nie kasuje.
+    await otworz();
+    await dodaj([plikNieznany], 1);
+    await klik("#komentarz-tylko-pokaz");
+    await wpisz("#w-komentarz", "Tekst, który zostaje w polu.", "input");
+    await klik("#w-wroc");
+    const st = await stanKreatora();
+    v = await widokWiadomosci();
+    sprawdz(w("„Wróć do dodawania pliku”: krok 1 z paskiem i przyciskami, lista plików bez zmian, ekran wiadomości schowany"),
+      st.krok === 1 && st.napis === "Krok 1 z 6" && !v.ekran && v.pasek && v.przyciski && (await js("document.querySelectorAll('#lista-plikow > li').length")) === 1, JSON.stringify({ st, v }));
+    await klik("#komentarz-tylko-pokaz");
+    sprawdz(w("ponowne wejście: tekst wiadomości zostaje w polu"), (await js("document.querySelector('#w-komentarz').value")) === "Tekst, który zostaje w polu.");
+
+    // Pod nazwą inną niż 127.0.0.1 i localhost wysyłka jest niedostępna: tekst zamiast pól.
+    await otworz(ADRES_INNY);
+    await klik("#komentarz-tylko-pokaz");
+    v = await widokWiadomosci();
+    const przedNiedostepna = zgloszeniaWszedzie();
+    await js("document.querySelector('#w-wyslij').click()");
+    await czekaj(400);
+    sprawdz(w("pod inną nazwą serwera: komentarz_niedostepny zamiast pól, bez wstępu i przycisku wysyłki, przycisk „Wróć” zostaje, kliknięcie ukrytego przycisku nie wysyła"),
+      v.niedostepna === TEKSTY.komentarz_niedostepny && !v.pola && !v.wstep && !v.wyslij && v.wroc && zgloszeniaWszedzie() === przedNiedostepna, JSON.stringify(v));
+    await otworz();
+  };
+
+  // --- Nowe pola kroków 3 i 4, grupy taryfowe i nazwy stref według operatora, opusty bez kroku 3 -------------
+  // Rodzaj umowy (tylko przy cenie stałej), roczna produkcja z okresem, oferta na magazyn (schowana przy odpowiedzi
+  // „tak”), lista grup taryfowych i nazwy stref według operatora z kroku 1 (tryb Taurona wygląda jak dotąd),
+  // Pstryk z ceną stałą, zmiana operatora po wpisaniu cen, rysunek faktury w krokach 2 i 3 i pomijanie kroku 3
+  // przy opustach. Tabela grup i nazw poniżej jest zapisana osobno od kodu strony.
+  const probaNowychPol = async (wariant, px) => {
+    const w = (opis) => `${wariant}, nowe pola i grupy: ${opis}`;
+    biezacaSzerokosc = px;
+    await szerokosc(px);
+    const rok = Number(await js("new Date().getFullYear()"));
+    const radio = (nazwa, wartosc) => klik(`input[name="${nazwa}"][value="${wartosc}"]`);
+    const grupy = () => js("[...document.querySelectorAll('input[name=\"taryfa\"]')].map((e) => e.value)");
+    const etykietyGrup = () => js("[...document.querySelectorAll('input[name=\"taryfa\"]')].map((e) => e.parentElement.textContent)");
+    const zaznaczonaGrupa = () => js("document.querySelector('input[name=\"taryfa\"]:checked')?.value ?? ''");
+    const etykietyStref = () => js("[...document.querySelectorAll('#cena-pola label')].map((e) => e.textContent)");
+    const polaCen = () => js("[...document.querySelectorAll('#cena-pola input')].map((e) => e.value)");
+    const wpiszCeny = async (...ceny) => {
+      for (const [i, c] of ceny.entries()) await wpisz(`#p-cena-${i}`, c);
+      await czekaj(300);
+    };
+    const bladPola = (pole) => js(`(() => { const b = document.querySelector('[data-pole="${pole}"] > .blad'); return b && !b.hidden && b.getClientRects().length > 0 ? b.textContent : false; })()`);
+    const podpowiedzi = () => js(`(() => { const widac = (s) => { const e = document.querySelector(s); return Boolean(e) && !e.hidden && e.getClientRects().length > 0; };
+      return { inna: widac('#taryfa-inna-pomoc'), przedplata: widac('#taryfa-przedplata-pomoc'), nazwy: widac('#strefy-nazwy-pomoc'), jedna: widac('#cena-strefy-jedna'), kolejnosc: widac('#strefy-kolejnosc') }; })()`);
+    const jsonPodgladu = async (nazwa) => {
+      const tekst = await zPodgladu(nazwa);
+      return tekst ? JSON.parse(tekst) : null;
+    };
+    const razem = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const rysunkiWidoczne = () => js("[...document.querySelectorAll('details.rysunek-pokaz')].map((d) => !d.hidden)");
+    const popraw = (pole) => TEKST.kreator_popraw.replace("{pola}", TEKST.pola_nazwy[pole]);
+
+    // Grupy taryfowe i nazwy stref według operatora.
+    const dn = TEKST.strefy_g12;
+    const sp = TEKST.strefy_g12w;
+    const OPERATORY = {
+      tauron_dystrybucja: { grupy: ["g11", "g12", "g12w", "g13", "inna"], nazwy: { g12: dn, g12w: sp, g13: TEKST.strefy_g13 } },
+      pge_dystrybucja: { grupy: ["g11", "g12", "g12w", "g12n", "inna"], nazwy: { g12: dn, g12w: dn, g12n: dn } },
+      enea_operator: { grupy: ["g11", "g12", "g12w", "inna"], nazwy: { g12: dn, g12w: sp } },
+      energa_operator: { grupy: ["g11", "g12", "g12w", "g12r", "inna"], nazwy: { g12: dn, g12w: dn, g12r: sp } },
+      stoen_operator: { grupy: ["g11", "g12", "g12w", "g12as", "inna"], nazwy: { g12: dn, g12w: dn, g12as: dn } },
+      inny: { grupy: ["g11", "g12", "g12w", "inna"], nazwy: { g12: TEKST.strefy_ogolne_2, g12w: TEKST.strefy_ogolne_2 } },
+    };
+    // Lista grup operatora z napisami opcji i nazwy stref po wybraniu każdej grupy z kilkoma strefami (cena stała).
+    const sprawdzOperatora = async (operator, opis) => {
+      const o = OPERATORY[operator];
+      sprawdz(w(`${opis}: lista grup ${o.grupy.join(", ")} z napisami z opcje_taryfa, „inna” na końcu`),
+        razem(await grupy(), o.grupy) && razem(await etykietyGrup(), o.grupy.map((g) => TEKST.opcje_taryfa[g])), JSON.stringify(await grupy()));
+      for (const [grupa, nazwy] of Object.entries(o.nazwy)) {
+        await radio("taryfa", grupa);
+        sprawdz(w(`${opis}, grupa ${TEKST.opcje_taryfa[grupa]}: nazwy stref przy polach cen i dwie albo trzy ceny`), razem(await etykietyStref(), nazwy) && (await polaCen()).length === nazwy.length, JSON.stringify(await etykietyStref()));
+      }
+    };
+
+    // 1. Tryb Taurona (raport z eLicznika): krok 3 jak dotąd, rysunek faktury na górze, rodzaj umowy, Pstryk, opusty.
+    await otworz();
+    await dodaj([plikStyczen], 1);
+    await naKrok(3);
+    let st = await stanKreatora();
+    const rysunek3 = await js(`(() => { const d = document.querySelector('#krok-cena details.rysunek-pokaz'); const kontener = document.querySelector('#cena-kontener');
+      const poza = [...document.querySelectorAll('#krok-cena > *')].filter((e) => !e.matches('h1, .kreator-komunikat, #cena-kontener, #faktura-brak')).length;
+      return { pierwszy: kontener.firstElementChild === d, zwiniety: !d.open, widoczny: !d.hidden && d.getClientRects().length > 0, napis: d.querySelector('summary').textContent,
+        przedRodzajem: Boolean(d.compareDocumentPosition(document.querySelector('[data-pole="rodzaj_ceny"]')) & Node.DOCUMENT_POSITION_FOLLOWING), poza,
+        opisy: [...document.querySelectorAll('.rysunek-strony')].map((r) => r.getAttribute('aria-label')), legenda: d.querySelectorAll('.legenda li').length, zakres: d.querySelector('figcaption .drobny').textContent }; })()`);
+    sprawdz(w("krok 3: rysunek faktury na górze, zwinięty, nad polem „rodzaj ceny”, bez wstępu, ta sama legenda i dopisek, opis dla czytnika ekranu na obu rysunkach"),
+      st.krok === 3 && rysunek3.pierwszy && rysunek3.zwiniety && rysunek3.widoczny && rysunek3.napis === TEKST.faktura_rysunek_pokaz && rysunek3.przedRodzajem && rysunek3.poza === 0 &&
+      rysunek3.opisy.length === 2 && rysunek3.opisy.every((o) => o === TEKST.faktura_rysunek_opis) && rysunek3.legenda === TEKST.faktura_legenda.length && rysunek3.zakres === TEKST.faktura_rysunek_zakres, JSON.stringify(rysunek3));
+    sprawdz(w("tryb Taurona: numery przy polach widoczne w krokach 2 i 3, brzmienia pomoc_taryfa, pomoc_okres i pomoc_cena_stala z odwołaniem do rysunku"),
+      (await js("(() => { const n = [...document.querySelectorAll('.nr')]; return n.length > 0 && n.every((e) => !e.hidden); })()")) &&
+      (await tekstEl('#krok-cena [data-tekst="pomoc_taryfa"]')) === TEKST.pomoc_taryfa && (await tekstEl('#krok-cena [data-tekst="pomoc_cena_stala"]')) === TEKST.pomoc_cena_stala &&
+      (await tekstEl('#krok-faktura [data-tekst="pomoc_okres"]')) === TEKST.pomoc_okres);
+    await js("document.querySelector('#krok-cena details.rysunek-pokaz > summary').click()");
+    await czekaj(400);
+    const otwarcie3 = await js(`(() => { const [a, b] = document.querySelectorAll('#krok-cena .rysunek-strony img'); const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      return { otwarty: document.querySelector('#krok-cena details.rysunek-pokaz').open, krok2Zwiniety: !document.querySelector('#krok-faktura details.rysunek-pokaz').open,
+        zaladowane: a.naturalWidth > 0 && b.naturalWidth > 0, obok: Math.abs(ra.top - rb.top) < 1 && rb.left > ra.right, podSoba: rb.top >= ra.bottom }; })()`);
+    sprawdz(w("krok 3: rysunek rozwija się niezależnie od rysunku w kroku 2, obie strony załadowane, strony obok siebie albo jedna pod drugą jak w kroku 2"),
+      otwarcie3.otwarty && otwarcie3.krok2Zwiniety && otwarcie3.zaladowane && (px >= 600 ? otwarcie3.obok : otwarcie3.podSoba), JSON.stringify(otwarcie3));
+    await js("document.querySelector('#krok-cena details.rysunek-pokaz > summary').click()");
+
+    // Rodzaj umowy: tylko przy cenie stałej, zaraz po rodzaju ceny w faktury.json (wersja formatu 2).
+    const umowa = () => js(`(() => { const e = document.querySelector('[data-pole="rodzaj_umowy"]');
+      return { widac: !e.hidden && e.getClientRects().length > 0, legenda: e.querySelector('legend').textContent, opcje: [...e.querySelectorAll('input')].map((i) => i.value), etykiety: [...e.querySelectorAll('.opcja span')].map((s) => s.textContent),
+        podpowiedz: e.querySelector('.podpowiedz').textContent, zaznaczona: e.querySelector('input:checked')?.value ?? '' }; })()`);
+    let u = await umowa();
+    sprawdz(w("rodzaj umowy: bez wybranego rodzaju ceny pytanie jest schowane"), !u.widac, JSON.stringify(u));
+    await radio("rodzaj_ceny", "stala");
+    u = await umowa();
+    sprawdz(w("rodzaj umowy przy cenie stałej: pytanie faktura_rodzaj_umowy, trzy odpowiedzi, podpowiedź pomoc_rodzaj_umowy, bez odpowiedzi wybranej z góry"),
+      u.widac && u.legenda === TEKST.faktura_rodzaj_umowy && razem(u.opcje, ["taryfa_ure", "oferta", "nie_wiem"]) && razem(u.etykiety, Object.values(TEKST.opcje_rodzaj_umowy)) && u.podpowiedz === TEKST.pomoc_rodzaj_umowy && u.zaznaczona === "", JSON.stringify(u));
+    let f = await jsonPodgladu("faktury.json");
+    sprawdz(w("rodzaj umowy bez odpowiedzi: klucza nie ma w faktury.json"), f !== null && !("rodzaj_umowy" in f.raport), JSON.stringify(f?.raport));
+    await radio("rodzaj_umowy", "oferta");
+    f = await jsonPodgladu("faktury.json");
+    let klucze = Object.keys(f.raport);
+    sprawdz(w("rodzaj umowy „oferta”: w faktury.json (wersja formatu 2) zaraz po rodzaju ceny"), f.wersja_formatu === 2 && f.raport.rodzaj_umowy === "oferta" && klucze[klucze.indexOf("rodzaj_ceny") + 1] === "rodzaj_umowy", JSON.stringify(f));
+    await radio("rodzaj_ceny", "dynamiczna");
+    u = await umowa();
+    f = await jsonPodgladu("faktury.json");
+    sprawdz(w("cena dynamiczna: pytanie schowane, odpowiedź nie trafia do faktury.json"), !u.widac && !("rodzaj_umowy" in f.raport), JSON.stringify([u.widac, f.raport]));
+    await radio("rodzaj_ceny", "stala");
+    u = await umowa();
+    f = await jsonPodgladu("faktury.json");
+    sprawdz(w("powrót do ceny stałej: pytanie wraca z poprzednią odpowiedzią, odpowiedź znów w faktury.json"), u.widac && u.zaznaczona === "oferta" && f.raport.rodzaj_umowy === "oferta", JSON.stringify([u.zaznaczona, f.raport.rodzaj_umowy]));
+
+    // Tryb Taurona: lista z G13, nazwy stref jak w poprzedniej wersji, bez nowych podpowiedzi.
+    await sprawdzOperatora("tauron_dystrybucja", "tryb Taurona");
+    let p = await podpowiedzi();
+    sprawdz(w("tryb Taurona: bez podpowiedzi o grupie „inna”, o przedpłacie i o nazwach stref (krok 3 jak dotąd), zdanie o jednej cenie w każdym polu zostaje"), !p.inna && !p.przedplata && !p.nazwy && p.jedna, JSON.stringify(p));
+    sprawdz(w(`krok 3, ${px} px: bez poziomego przewijania`), await bezPrzewijaniaWPoziomie(px));
+    await zrzut(`${wariant}-nowe-pola-3-cena-tauron`);
+
+    // Pstryk z ceną stałą: jedno pole ceny bez względu na grupę.
+    await naKrok(2);
+    await radio("sprzedawca", "pstryk");
+    await naKrok(3);
+    sprawdz(w("Pstryk: wybór sprzedawcy ustawia cenę dynamiczną"), (await js("document.querySelector('input[name=\"rodzaj_ceny\"]:checked')?.value")) === "dynamiczna");
+    await radio("rodzaj_ceny", "stala");
+    await radio("taryfa", "g12");
+    const jedna = await js(`(() => ({ pola: document.querySelectorAll('#cena-pola input').length, strefy: document.querySelectorAll('[data-strefa]').length, tryb: document.querySelector('#cena-tryb').hidden, zdanie: document.querySelector('#cena-strefy-jedna').hidden }))()`);
+    sprawdz(w("N67: Pstryk z ceną stałą i grupą G12: jedno pole ceny, bez pól stref, bez wyboru jednej ceny i bez zdania o jednej cenie w każdym polu"), jedna.pola === 1 && jedna.strefy === 0 && jedna.tryb && jedna.zdanie, JSON.stringify(jedna));
+    await wpisz("#p-cena", "0,55");
+    f = await jsonPodgladu("faktury.json");
+    sprawdz(w("N67: w faktury.json jedna cena (tekst, nie lista)"), f.raport.sprzedawca === "pstryk" && f.raport.taryfa === "g12" && f.raport.cena_energii_netto_zl_kwh === "0.55", JSON.stringify(f.raport));
+    await radio("taryfa", "inna");
+    sprawdz(w("Pstryk z ceną stałą i grupą „inna”: jedno pole ceny bez wyboru jednej ceny i cen w strefach"), (await js("document.querySelectorAll('#cena-pola input').length")) === 1 && (await js("document.querySelector('#cena-tryb').hidden")));
+    await radio("taryfa", "g12");
+    await naKrok(2);
+    await radio("sprzedawca", "tauron_sprzedaz");
+    await naKrok(3);
+    sprawdz(w("po zmianie sprzedawcy z Pstryka pola stref grupy G12 wracają (strefa dzienna i nocna)"), razem(await etykietyStref(), dn), JSON.stringify(await etykietyStref()));
+
+    // Opusty pomijają krok 3.
+    await wpiszCeny("0,61000", "0,42000");
+    await naKrok(2);
+    await js("document.querySelector('#krok-faktura details.rysunek-pokaz > summary').click()");
+    const krok2Otwarty = await js("({ k2: document.querySelector('#krok-faktura details.rysunek-pokaz').open, k3: document.querySelector('#krok-cena details.rysunek-pokaz').open })");
+    sprawdz(w("rysunek faktury w kroku 2 rozwija się niezależnie od rysunku w kroku 3"), krok2Otwarty.k2 && !krok2Otwarty.k3, JSON.stringify(krok2Otwarty));
+    await js("document.querySelector('#krok-faktura details.rysunek-pokaz > summary').click()");
+    await radio("system_rozliczenia", "opusty");
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("opusty: „Dalej” z kroku 2 pomija krok 3: krok 4, napis „Krok 4 z 6”, cztery odcinki paska, krok 3 schowany"),
+      st.krok === 4 && st.napis === "Krok 4 z 6" && st.pasek === 4 && st.widoczne === 1 && (await js("document.querySelector('#krok-cena').hidden")), JSON.stringify(st));
+    await wstecz();
+    st = await stanKreatora();
+    sprawdz(w("opusty: „Wstecz” z kroku 4 prowadzi do kroku 2, nie do kroku 3"), st.krok === 2 && st.napis === "Krok 2 z 6" && st.pasek === 2, JSON.stringify(st));
+    await dalej();
+    await dalej();
+    sprawdz(w("opusty: z kroku 4 „Dalej” prowadzi do kroku 5, a „Wstecz” z kroku 5 do kroku 4"), (await krok()) === 5 && (await (async () => { await wstecz(); return krok(); })()) === 4);
+    await wstecz();
+    await radio("system_rozliczenia", "net_billing_rce");
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("po zmianie na net-billing krok 3 wraca („Dalej” z kroku 2 prowadzi do kroku 3), grupa G12 i wpisane ceny na miejscu"),
+      st.krok === 3 && st.napis === "Krok 3 z 6" && (await zaznaczonaGrupa()) === "g12" && razem(await polaCen(), ["0,61000", "0,42000"]), JSON.stringify(st));
+    await dalej();
+    await wstecz();
+    sprawdz(w("bez opustów „Wstecz” z kroku 4 prowadzi do kroku 3"), (await krok()) === 3);
+
+    // 2. Krok 4: roczna produkcja z okresem i oferta na magazyn.
+    await naKrok(4);
+    const pola4 = await js(`(() => { const widac = (s) => { const e = document.querySelector(s); return Boolean(e) && !e.hidden && e.getClientRects().length > 0; };
+      const okres = document.querySelector('#p-produkcja_okres'); const etykieta = (id) => document.querySelector('label[for="' + id + '"]').textContent;
+      return { kolejnosc: [...document.querySelectorAll('#krok-dodatkowe [data-pole]')].map((e) => e.dataset.pole).filter((p) => p !== 'moc_przed_kwp').join(','),
+        produkcja: etykieta('p-produkcja_roczna_kwh'), pomoc: document.querySelector('#produkcja-pomoc').textContent, okresEtykieta: etykieta('p-produkcja_okres'),
+        okresy: [...okres.options].map((o) => [o.value, o.textContent]), okresWartosc: okres.value, produkcjaPusta: document.querySelector('#p-produkcja_roczna_kwh').value === '',
+        oferta: widac('#oferta-magazyn'), opis: document.querySelector('#oferta-opis').textContent, pojemnosc: etykieta('p-oferta_magazyn_pojemnosc_kwh'), cena: etykieta('p-oferta_magazyn_cena_brutto_zl') }; })()`);
+    const okresy = [["", ""], ["ostatnie_12_miesiecy", TEKST.opcje_produkcja_okres.ostatnie_12_miesiecy], ...[1, 2, 3].map((i) => [String(rok - i), TEKST.opcje_produkcja_okres.rok.replace("{rok}", String(rok - i))])];
+    sprawdz(w("krok 4: produkcja i okres po mocy instalacji, oferta po pytaniu o magazyn, przed zmianami; etykiety i podpowiedź z tekstów"),
+      pola4.kolejnosc === "moc_pv_kwp,produkcja_roczna_kwh,produkcja_okres,magazyn,magazyn_pojemnosc_kwh,magazyn_od,oferta_magazyn_pojemnosc_kwh,oferta_magazyn_cena_brutto_zl,zmiany" &&
+      pola4.produkcja === TEKST.instalacja_produkcja && pola4.pomoc === TEKST.instalacja_produkcja_pomoc && pola4.okresEtykieta === TEKST.instalacja_produkcja_okres && pola4.opis === TEKST.instalacja_oferta &&
+      pola4.pojemnosc === TEKST.instalacja_oferta_pojemnosc && pola4.cena === TEKST.instalacja_oferta_cena, JSON.stringify(pola4));
+    sprawdz(w("krok 4: lista okresu: pusta pozycja, ostatnie 12 miesięcy i trzy ostatnie zakończone lata od dzisiejszej daty; bez wyboru z góry, produkcja pusta"),
+      razem(pola4.okresy, okresy) && pola4.okresWartosc === "" && pola4.produkcjaPusta, JSON.stringify(pola4.okresy));
+    sprawdz(w("krok 4: bez odpowiedzi o magazynie oferta jest widoczna"), pola4.oferta);
+
+    // Produkcja bez okresu zatrzymuje „Dalej”; okres bez produkcji nie jest zapisywany.
+    await wpisz("#p-moc_pv_kwp", "6,5");
+    await radio("magazyn", "nie");
+    await wpisz("#p-produkcja_roczna_kwh", "6100");
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("produkcja bez okresu: „Dalej” zatrzymane w kroku 4, komunikat z nazwą „okres produkcji”, fokus na liście okresu, instalacja_produkcja_okres_brak przy liście"),
+      st.krok === 4 && st.komunikat === popraw("produkcja_okres") && st.fokus === "p-produkcja_okres" && (await bladPola("produkcja_okres")) === TEKST.instalacja_produkcja_okres_brak, JSON.stringify(st));
+    await wpisz("#p-produkcja_okres", String(rok - 1));
+    st = await stanKreatora();
+    sprawdz(w("po wyborze okresu błąd i komunikat kreatora znikają"), st.komunikat === false && (await bladPola("produkcja_okres")) === false, JSON.stringify(st));
+    for (const zly of ["0", "6100,5", "12 34"]) {
+      await wpisz("#p-produkcja_roczna_kwh", zly);
+      await dalej();
+      st = await stanKreatora();
+      sprawdz(w(`produkcja ${JSON.stringify(zly)}: instalacja_produkcja_format przy polu, „Dalej” zatrzymane, fokus na polu`),
+        st.krok === 4 && (await bladPola("produkcja_roczna_kwh")) === TEKST.instalacja_produkcja_format && st.komunikat === popraw("produkcja_roczna_kwh") && st.fokus === "p-produkcja_roczna_kwh", JSON.stringify(st));
+    }
+    // Za dużo cyfr (osiem) ma własny tekst zamiast tekstu formatu.
+    const osiemCyfr = ["1234", "5678"].join("");
+    await wpisz("#p-produkcja_roczna_kwh", osiemCyfr);
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("produkcja z ośmioma cyframi: instalacja_liczba_za_duza przy polu, „Dalej” zatrzymane, fokus na polu"),
+      st.krok === 4 && (await bladPola("produkcja_roczna_kwh")) === TEKST.instalacja_liczba_za_duza &&
+      st.komunikat === popraw("produkcja_roczna_kwh") && st.fokus === "p-produkcja_roczna_kwh", JSON.stringify(st));
+    await wpisz("#p-produkcja_roczna_kwh", "");
+    let ins = await jsonPodgladu("instalacja.json");
+    sprawdz(w("okres bez produkcji: bez błędu, okres nie jest zapisywany"), !("produkcja_okres" in ins) && !("produkcja_roczna_kwh" in ins) && (await bladPola("produkcja_okres")) === false && (await stanKreatora()).komunikat === false, JSON.stringify(ins));
+    await wpisz("#p-produkcja_roczna_kwh", "6 100");
+    sprawdz(w("produkcja „6 100” (odstęp między grupami cyfr): bez błędu"), (await bladPola("produkcja_roczna_kwh")) === false && (await stanKreatora()).komunikat === false);
+
+    // Oferta na magazyn.
+    await wpisz("#p-oferta_magazyn_cena_brutto_zl", "24 000");
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("oferta z samą ceną: instalacja_oferta_niepelna przy pojemności, „Dalej” zatrzymane, fokus na polu pojemności"),
+      st.krok === 4 && (await bladPola("oferta_magazyn_pojemnosc_kwh")) === TEKST.instalacja_oferta_niepelna && st.komunikat === popraw("oferta_magazyn_pojemnosc_kwh") && st.fokus === "p-oferta_magazyn_pojemnosc_kwh", JSON.stringify(st));
+    await wpisz("#p-oferta_magazyn_cena_brutto_zl", "24 000 zł");
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("cena „24 000 zł”: instalacja_oferta_cena_format przy polu ceny, „Dalej” zatrzymane, fokus na polu ceny"),
+      st.krok === 4 && (await bladPola("oferta_magazyn_cena_brutto_zl")) === TEKST.instalacja_oferta_cena_format && st.komunikat === popraw("oferta_magazyn_cena_brutto_zl") && st.fokus === "p-oferta_magazyn_cena_brutto_zl", JSON.stringify(st));
+    // Pojemność z oferty z siedmioma cyframi: własny tekst za dużej liczby przy polu pojemności.
+    await wpisz("#p-oferta_magazyn_pojemnosc_kwh", "1000000");
+    await wpisz("#p-oferta_magazyn_cena_brutto_zl", "24 000");
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("pojemność z oferty „1000000”: instalacja_liczba_za_duza przy polu pojemności, „Dalej” zatrzymane, fokus na polu pojemności"),
+      st.krok === 4 && (await bladPola("oferta_magazyn_pojemnosc_kwh")) === TEKST.instalacja_liczba_za_duza && st.komunikat === popraw("oferta_magazyn_pojemnosc_kwh") && st.fokus === "p-oferta_magazyn_pojemnosc_kwh", JSON.stringify(st));
+    // Cena z oferty niepasująca do pojemności (1 zł przy 10 kWh): uwaga pod polem ceny, bez błędu i bez blokady,
+    // oferta zapisana bez zmian, zgloszenie.json bez zmian względem oferty z typową ceną; uwaga znika po
+    // poprawie ceny, po zmianie samej pojemności i po odpowiedzi „magazyn: tak”.
+    const uwagaOferty = () => widoczny("#oferta-nietypowa");
+    const bezNumeru = ({ numer, utworzono, ...reszta }) => reszta;
+    await wpisz("#p-oferta_magazyn_pojemnosc_kwh", "10");
+    await wpisz("#p-oferta_magazyn_cena_brutto_zl", "1");
+    sprawdz(w("oferta 10 kWh i 1 zł: pod polem ceny stoi instalacja_oferta_nietypowa w stylu uwagi, bez błędu pola i bez komunikatu kreatora"),
+      (await uwagaOferty()) && (await tekstEl("#oferta-nietypowa")) === TEKST.instalacja_oferta_nietypowa &&
+      (await js("document.querySelector('#oferta-nietypowa').classList.contains('uwaga') && document.querySelector('#oferta-nietypowa').closest('[data-pole]').dataset.pole")) === "oferta_magazyn_cena_brutto_zl" &&
+      (await bladPola("oferta_magazyn_cena_brutto_zl")) === false && (await bladPola("oferta_magazyn_pojemnosc_kwh")) === false && (await stanKreatora()).komunikat === false);
+    ins = await jsonPodgladu("instalacja.json");
+    const zgloszenieTania = await jsonPodgladu("zgloszenie.json");
+    sprawdz(w("oferta 10 kWh i 1 zł: instalacja.json ma ofertę bez zmian"), ins.oferta_magazyn_pojemnosc_kwh === "10.00" && ins.oferta_magazyn_cena_brutto_zl === 1, JSON.stringify(ins));
+    // Uwaga nie zatrzymuje „Dalej”: krok 5, a po „Wstecz” krok 4 z tą samą uwagą.
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("oferta 10 kWh i 1 zł: „Dalej” przechodzi do kroku 5"), st.krok === 5, JSON.stringify(st));
+    await wstecz();
+    st = await stanKreatora();
+    sprawdz(w("oferta 10 kWh i 1 zł: po „Wstecz” krok 4, uwaga i wartości na miejscu"),
+      st.krok === 4 && (await uwagaOferty()) && (await js("document.querySelector('#p-oferta_magazyn_cena_brutto_zl').value")) === "1", JSON.stringify(st));
+    await wpisz("#p-oferta_magazyn_cena_brutto_zl", "5000");
+    sprawdz(w("oferta 10 kWh i 5000 zł (próg równy): bez uwagi"), !(await uwagaOferty()));
+    await wpisz("#p-oferta_magazyn_cena_brutto_zl", "1");
+    sprawdz(w("oferta 10 kWh i 1 zł: uwaga wraca"), await uwagaOferty());
+    await radio("magazyn", "tak");
+    sprawdz(w("oferta 10 kWh i 1 zł, odpowiedź „magazyn: tak”: uwaga schowana razem z polami oferty"), !(await uwagaOferty()) && !(await widoczny("#oferta-magazyn")));
+    await radio("magazyn", "nie");
+    sprawdz(w("po powrocie do odpowiedzi „nie”: uwaga wraca razem z polami oferty"), (await uwagaOferty()) && (await widoczny("#oferta-magazyn")));
+    await wpisz("#p-oferta_magazyn_cena_brutto_zl", "50");
+    sprawdz(w("oferta 10 kWh i 50 zł: uwaga stoi"), await uwagaOferty());
+    await wpisz("#p-oferta_magazyn_pojemnosc_kwh", "0,1");
+    sprawdz(w("zmiana samej pojemności na 0,1 kWh (50 zł, czyli 500 zł za 1 kWh, próg równy): uwaga znika"), !(await uwagaOferty()));
+    await wpisz("#p-oferta_magazyn_pojemnosc_kwh", "10");
+    await wpisz("#p-oferta_magazyn_cena_brutto_zl", "24 000");
+    sprawdz(w("po poprawie ceny (24 000 zł) uwaga znika"), !(await uwagaOferty()));
+    const zgloszenieTypowa = await jsonPodgladu("zgloszenie.json");
+    sprawdz(w("zgloszenie.json przy 1 zł jest taki sam jak przy 24 000 zł (bez numeru i znacznika czasu): uwagi o cenie nie ma w zgłoszeniu"),
+      razem(bezNumeru(zgloszenieTania), bezNumeru(zgloszenieTypowa)), JSON.stringify(zgloszenieTania));
+    ins = await jsonPodgladu("instalacja.json");
+    const OCZEKIWANA_INSTALACJA = [["format", "prosumentlab/instalacja"], ["wersja_formatu", 3], ["moc_pv_kwp", "6.50"], ["produkcja_roczna_kwh", 6100], ["produkcja_okres", String(rok - 1)],
+      ["magazyn", "nie"], ["oferta_magazyn_pojemnosc_kwh", "10.00"], ["oferta_magazyn_cena_brutto_zl", 24000]];
+    sprawdz(w("instalacja.json w podglądzie: wersja formatu 3, klucze w kolejności (produkcja i okres po mocy, oferta po magazynie), cena z odstępem jako liczba całkowita"), razem(Object.entries(ins), OCZEKIWANA_INSTALACJA), JSON.stringify(ins));
+    for (const odpowiedz of ["nie_wiem", "nie"]) {
+      await radio("magazyn", odpowiedz);
+      sprawdz(w(`oferta przy odpowiedzi „${odpowiedz}”: widoczna z wpisanymi wartościami`), (await widoczny("#oferta-magazyn")) && (await js("document.querySelector('#p-oferta_magazyn_cena_brutto_zl').value")) === "24 000");
+    }
+    await radio("magazyn", "tak");
+    ins = await jsonPodgladu("instalacja.json");
+    sprawdz(w("magazyn „tak”: pola oferty znikają i nie są zapisywane (instalacja.json bez kluczy oferty), pytanie o pojemność jest"),
+      !(await widoczny("#oferta-magazyn")) && (await widoczny("#p-magazyn_pojemnosc_kwh")) && !("oferta_magazyn_pojemnosc_kwh" in ins) && !("oferta_magazyn_cena_brutto_zl" in ins) && ins.magazyn === "tak", JSON.stringify(ins));
+    await radio("magazyn", "nie");
+    await wpisz("#p-oferta_magazyn_cena_brutto_zl", "24 000 zł");
+    await radio("magazyn", "tak");
+    await dalej();
+    sprawdz(w("błąd w schowanym polu oferty (po odpowiedzi „tak”) nie zatrzymuje „Dalej”"), (await krok()) === 5 && (await bladPola("oferta_magazyn_cena_brutto_zl")) === false);
+    await naKrok(4);
+    await radio("magazyn", "nie");
+    await wpisz("#p-oferta_magazyn_cena_brutto_zl", "24 000");
+    sprawdz(w(`krok 4, ${px} px: bez poziomego przewijania`), await bezPrzewijaniaWPoziomie(px));
+    await zrzut(`${wariant}-nowe-pola-4-dodatkowe`);
+
+    // Nowe klucze w ZIP-ie wysłanym przez stronę.
+    await naKrok(6);
+    const wyslane = await wyslijZAdresem(`jan@${D}`);
+    const zip = await zipZadania();
+    const instalacjaZip = zip && jsonZip(zip, "instalacja.json");
+    const fakturyZip = zip && jsonZip(zip, "faktury.json");
+    const kluczeZip = Object.keys(fakturyZip?.raport ?? {});
+    sprawdz(w("ZIP wysłany przez stronę: instalacja.json (wersja 3) z nowymi kluczami w kolejności, faktury.json (wersja 2) z rodzaj_umowy po rodzaj_ceny"),
+      wyslane === 1 && razem(Object.entries(instalacjaZip ?? {}), OCZEKIWANA_INSTALACJA) && fakturyZip.wersja_formatu === 2 && fakturyZip.raport.rodzaj_umowy === "oferta" &&
+      kluczeZip[kluczeZip.indexOf("rodzaj_ceny") + 1] === "rodzaj_umowy", JSON.stringify([instalacjaZip, kluczeZip]));
+
+    // 3. PGE (tryb ogólny): G12n, podpowiedzi, brak rysunku faktury Taurona w krokach 2 i 3, ostrzeżenie o kolejności cen.
+    await otworz();
+    await dodaj([plikPge], 1);
+    await naKrok(3);
+    sprawdz(w("PGE: rysunek faktury Taurona schowany w kroku 3 (i w kroku 2)"), razem(await rysunkiWidoczne(), [false, false]), JSON.stringify(await rysunkiWidoczne()));
+    await radio("rodzaj_ceny", "stala");
+    await sprawdzOperatora("pge_dystrybucja", "PGE");
+    p = await podpowiedzi();
+    sprawdz(w("PGE: pod listą grup taryfa_inna_pomoc (bez zdania o przedpłacie), pod polami cen strefy_nazwy_pomoc"),
+      p.inna && !p.przedplata && p.nazwy && (await tekstEl("#taryfa-inna-pomoc")) === TEKST.taryfa_inna_pomoc && (await tekstEl("#strefy-nazwy-pomoc")) === TEKST.strefy_nazwy_pomoc, JSON.stringify(p));
+    await radio("taryfa", "g12n");
+    await wpiszCeny("0,40000", "0,70000");
+    const kolejnosc = await js("(() => { const e = document.querySelector('#faktura-ceny-kolejnosc'); return !e.hidden && e.getClientRects().length > 0 ? e.textContent : false; })()");
+    sprawdz(w("G12n: ceny w odwrotnej kolejności dają ostrzeżenie z nazwami stref „strefa dzienna” i „strefa nocna”"), kolejnosc === TEKST.faktura_ceny_kolejnosc.replace("{najdrozsza}", dn[0]).replace("{najtansza}", dn[1]), String(kolejnosc));
+    await wpiszCeny("0,70000", "0,40000");
+    f = await jsonPodgladu("faktury.json");
+    sprawdz(w("G12n: w faktury.json grupa g12n i dokładnie dwie ceny, bez ostrzeżenia o kolejności"),
+      f.raport.taryfa === "g12n" && razem(f.raport.cena_energii_netto_zl_kwh, ["0.70000", "0.40000"]) && !(await widoczny("#faktura-ceny-kolejnosc")), JSON.stringify(f.raport));
+    sprawdz(w(`krok 3, ${px} px: bez poziomego przewijania`), await bezPrzewijaniaWPoziomie(px));
+    await zrzut(`${wariant}-nowe-pola-3-cena-pge`);
+
+    // 4. Enea (arkusz): lista bez grup spoza taryfy, zdanie o przedpłacie pod listą.
+    await otworz();
+    await dodaj([plikEnea], 1);
+    await naKrok(3);
+    sprawdz(w("Enea: rysunek faktury Taurona schowany w kroku 3"), razem(await rysunkiWidoczne(), [false, false]));
+    await radio("rodzaj_ceny", "stala");
+    await sprawdzOperatora("enea_operator", "Enea");
+    p = await podpowiedzi();
+    sprawdz(w("Enea: pod listą grup taryfa_inna_pomoc i taryfa_przedplata_pomoc, pod polami cen strefy_nazwy_pomoc"),
+      p.inna && p.przedplata && p.nazwy && (await tekstEl("#taryfa-przedplata-pomoc")) === TEKST.taryfa_przedplata_pomoc, JSON.stringify(p));
+
+    // 5. Plik o nieznanym układzie: operator z kroku 1 (Stoen, Energa, „inny”), zmiana operatora po wpisaniu cen.
+    await otworz();
+    await dodaj([plikNieznany], 1);
+    await ustawListe("#operator-pliku", "stoen_operator");
+    await naKrok(3);
+    await radio("rodzaj_ceny", "stala");
+    await sprawdzOperatora("stoen_operator", "Stoen (wybrany w kroku 1)");
+    await wpiszCeny("0,61000", "0,42000");
+    f = await jsonPodgladu("faktury.json");
+    sprawdz(w("Stoen G12as: w faktury.json grupa g12as i dokładnie dwie ceny"), f.raport.taryfa === "g12as" && razem(f.raport.cena_energii_netto_zl_kwh, ["0.61000", "0.42000"]) && f.raport.operator_dystrybucyjny === "stoen_operator", JSON.stringify(f.raport));
+    await naKrok(1);
+    await ustawListe("#operator-pliku", "inny");
+    await naKrok(3);
+    sprawdz(w("N68: po zmianie operatora na „inny” lista grup bez G12as, grupa wraca do pustego wyboru, wpisane ceny zostają w dwóch polach z numerami stref i zdaniem o kolejności"),
+      razem(await grupy(), OPERATORY.inny.grupy) && (await zaznaczonaGrupa()) === "" && razem(await polaCen(), ["0,61000", "0,42000"]) &&
+      razem(await etykietyStref(), [1, 2].map((n) => TEKST.strefa_inna.replace("{n}", String(n)))) && (await podpowiedzi()).kolejnosc, JSON.stringify([await zaznaczonaGrupa(), await polaCen(), await etykietyStref()]));
+    sprawdz(w("N68: przy liście grup błąd faktura_taryfa_po_zmianie, przy cenach żadnego błędu (nic nie ginie bez wiedzy klienta)"),
+      (await bladPola("taryfa")) === TEKST.faktura_taryfa_po_zmianie && (await bladPola("cena_energii_netto_zl_kwh")) === false, JSON.stringify([await bladPola("taryfa"), await bladPola("cena_energii_netto_zl_kwh")]));
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("N68: „Dalej” zatrzymane z nazwą pola „grupa taryfowa”, fokus na liście grup (pierwszy przycisk wyboru)"),
+      st.krok === 3 && st.komunikat === popraw("taryfa") && (await js("document.activeElement?.name")) === "taryfa" && (await js("document.activeElement?.closest('[data-pole=\"taryfa\"]') !== null")), JSON.stringify(st));
+    sprawdz(w(`N68: krok 3, ${px} px: bez poziomego przewijania`), await bezPrzewijaniaWPoziomie(px));
+    await zrzut(`${wariant}-nowe-pola-3-cena-n68`);
+    await radio("taryfa", "g12");
+    sprawdz(w("N68: po przypisaniu grupy G12 ceny na miejscu, nazwy ogólne („strefa droższa”, „strefa tańsza”), błąd znika"),
+      razem(await polaCen(), ["0,61000", "0,42000"]) && razem(await etykietyStref(), TEKST.strefy_ogolne_2) && (await bladPola("taryfa")) === false && (await bladPola("cena_energii_netto_zl_kwh")) === false && !(await podpowiedzi()).kolejnosc, JSON.stringify(await etykietyStref()));
+    sprawdz(w("N68: po przypisaniu grupy „Dalej” w kroku 3 przechodzi do kroku 4"), (await dalej(), (await krok()) === 4));
+    await wstecz();
+    f = await jsonPodgladu("faktury.json");
+    sprawdz(w("N68: w faktury.json grupa g12 i te same dwie ceny"), f.raport.taryfa === "g12" && razem(f.raport.cena_energii_netto_zl_kwh, ["0.61000", "0.42000"]), JSON.stringify(f.raport));
+    // Grupa, którą nowy operator też ma, zostaje zaznaczona; nazwy stref zmieniają się według operatora.
+    await naKrok(1);
+    await ustawListe("#operator-pliku", "enea_operator");
+    await naKrok(3);
+    sprawdz(w("zmiana operatora na Eneę: grupa G12 zostaje zaznaczona, nazwy stref dzienna i nocna, ceny na miejscu"), (await zaznaczonaGrupa()) === "g12" && razem(await etykietyStref(), dn) && razem(await polaCen(), ["0,61000", "0,42000"]));
+    await radio("taryfa", "g12w");
+    sprawdz(w("Enea G12w: strefa szczytowa i pozaszczytowa, ceny na miejscu"), razem(await etykietyStref(), sp) && razem(await polaCen(), ["0,61000", "0,42000"]));
+    await naKrok(1);
+    await ustawListe("#operator-pliku", "energa_operator");
+    await naKrok(3);
+    sprawdz(w("zmiana operatora z Enei na Energę przy G12w: grupa zostaje, nazwy stref według Energi (dzienna i nocna)"), (await zaznaczonaGrupa()) === "g12w" && razem(await etykietyStref(), dn));
+    await sprawdzOperatora("energa_operator", "Energa (wybrana w kroku 1)");
+    await naKrok(1);
+    await ustawListe("#operator-pliku", "inny");
+    await naKrok(3);
+    await sprawdzOperatora("inny", "operator „inny”");
+    p = await podpowiedzi();
+    sprawdz(w("operator „inny”: taryfa_inna_pomoc, bez strefy_nazwy_pomoc (ogólne nazwy stref nie pochodzą z taryfy) i bez zdania o przedpłacie"), p.inna && !p.przedplata && !p.nazwy && p.jedna, JSON.stringify(p));
+    sprawdz(w("operator „inny”: rysunek faktury Taurona schowany w kroku 3"), razem(await rysunkiWidoczne(), [false, false]));
+    await naKrok(1);
+    await ustawListe("#operator-pliku", "tauron_dystrybucja");
+    await naKrok(3);
+    sprawdz(w("plik o nieznanym układzie i operator Tauron Dystrybucja: rysunek faktury widoczny w kroku 3 (i w kroku 2), lista grup z G13"),
+      razem(await rysunkiWidoczne(), [true, true]) && razem(await grupy(), OPERATORY.tauron_dystrybucja.grupy), JSON.stringify(await rysunkiWidoczne()));
+    sprawdz(w("operator Tauron w trybie ogólnym: podpowiedź taryfa_inna_pomoc jest (tryb ogólny), bez zdania o przedpłacie"), (await podpowiedzi()).inna && !(await podpowiedzi()).przedplata);
+
+    // Zmiana grupy na taką z mniejszą liczbą stref nie chowa wpisanej ceny (G13 zmienione na G12, potem zmiana operatora na PGE).
+    await radio("rodzaj_ceny", "stala");
+    await radio("taryfa", "g13");
+    await wpiszCeny("0,60000", "0,70000", "0,40000");
+    await radio("taryfa", "g12");
+    sprawdz(w("G13 zmienione na G12 (Tauron): trzy pola z wpisanymi cenami zostają, trzecie z numerem strefy i zdaniem o kolejności, ceny na miejscu"),
+      razem(await etykietyStref(), [...dn, TEKST.strefa_inna.replace("{n}", "3")]) && razem(await polaCen(), ["0,60000", "0,70000", "0,40000"]) && (await podpowiedzi()).kolejnosc, JSON.stringify([await etykietyStref(), await polaCen()]));
+    sprawdz(w("G13 zmienione na G12: faktura_strefy_liczba przy cenach (grupa jest wybrana), „Dalej” zatrzymane z nazwą pola „cena energii”"),
+      (await bladPola("cena_energii_netto_zl_kwh")) === TEKST.faktura_strefy_liczba && (await bladPola("taryfa")) === false && (await (async () => { await dalej(); return (await stanKreatora()).komunikat; })()) === popraw("cena_energii_netto_zl_kwh"));
+    await naKrok(1);
+    await ustawListe("#operator-pliku", "pge_dystrybucja");
+    await naKrok(3);
+    sprawdz(w("po zmianie operatora na PGE (G12 jest na liście): grupa G12 zostaje, trzy pola z cenami zostają, błąd cen jak wcześniej"),
+      (await zaznaczonaGrupa()) === "g12" && razem(await polaCen(), ["0,60000", "0,70000", "0,40000"]) && (await bladPola("cena_energii_netto_zl_kwh")) === TEKST.faktura_strefy_liczba);
+    await wpisz("#p-cena-2", "");
+    sprawdz(w("po wyczyszczeniu trzeciej ceny błąd znika, w faktury.json dwie ceny"), (await bladPola("cena_energii_netto_zl_kwh")) === false && razem((await jsonPodgladu("faktury.json")).raport.cena_energii_netto_zl_kwh, ["0.60000", "0.70000"]));
+    await radio("taryfa", "g12w");
+    sprawdz(w("po zmianie grupy i wyczyszczeniu trzeciej ceny wracają dwa pola"), (await polaCen()).length === 2);
+
+    // Tryb Taurona: usunięcie pliku i dodanie go ponownie nie przerysowuje listy grup ani nie kasuje wyboru
+    // (operator to zawsze Tauron, a zestaw bez pliku nie ma operatora).
+    await otworz();
+    await dodaj([plikStyczen], 1);
+    await naKrok(3);
+    await radio("rodzaj_ceny", "stala");
+    await radio("taryfa", "g13");
+    await wpiszCeny("0,60000", "0,70000", "0,40000");
+    await naKrok(1);
+    await klik("#lista-plikow .plik-naglowek button");
+    await czekajNa(async () => (await js("document.querySelectorAll('#lista-plikow > li').length")) === 0);
+    sprawdz(w("po usunięciu pliku lista grup z G13 i wybór G13 zostają, trzy ceny w polach"),
+      razem(await grupy(), OPERATORY.tauron_dystrybucja.grupy) && (await zaznaczonaGrupa()) === "g13" && razem(await polaCen(), ["0,60000", "0,70000", "0,40000"]), JSON.stringify([await grupy(), await zaznaczonaGrupa(), await polaCen()]));
+    await dodaj([plikStyczen], 1);
+    await naKrok(3);
+    sprawdz(w("po dodaniu pliku krok 3 jak przed usunięciem: G13, nazwy trzech stref, trzy ceny, bez błędów przy grupie i cenach"),
+      (await zaznaczonaGrupa()) === "g13" && razem(await etykietyStref(), TEKST.strefy_g13) && razem(await polaCen(), ["0,60000", "0,70000", "0,40000"]) &&
+      (await bladPola("taryfa")) === false && (await bladPola("cena_energii_netto_zl_kwh")) === false);
+    sprawdz(w("tryb Taurona po usunięciu i dodaniu pliku: nowe podpowiedzi trybu ogólnego nadal schowane"), !(await widoczny("#taryfa-inna-pomoc")) && !(await widoczny("#strefy-nazwy-pomoc")));
+
+    // Lista okresów produkcji jest liczona przy wejściu do kroku 4 z dzisiejszej daty: po przełomie roku okres, którego
+    // nie ma już na liście, wraca do pustego wyboru i przy wpisanej produkcji klient dostaje instalacja_produkcja_okres_brak.
+    await otworz();
+    await dodaj([plikStyczen], 1);
+    await naKrok(4);
+    await wpisz("#p-produkcja_roczna_kwh", "6100");
+    await wpisz("#p-produkcja_okres", String(rok - 3));
+    await naKrok(5);
+    await js(`(() => { const D = Date; window.__probaDate = D;
+      window.Date = class extends D { getFullYear() { return super.getFullYear() + 1; } }; })()`);
+    await wstecz();
+    const lista = await js("[...document.querySelectorAll('#p-produkcja_okres option')].map((o) => o.value)");
+    sprawdz(w("po przełomie roku lista okresów liczona od nowej daty przy wejściu do kroku 4"), razem(lista, ["", "ostatnie_12_miesiecy", String(rok), String(rok - 1), String(rok - 2)]), JSON.stringify(lista));
+    sprawdz(w("okres spoza nowej listy wraca do pustego wyboru, przy produkcji błąd instalacja_produkcja_okres_brak, a w instalacja.json nie ma okresu"),
+      (await js("document.querySelector('#p-produkcja_okres').value")) === "" && (await js("(() => { const b = document.querySelector('[data-pole=\"produkcja_okres\"] > .blad'); return b.hidden ? false : b.textContent; })()")) === TEKST.instalacja_produkcja_okres_brak &&
+      !("produkcja_okres" in ((await jsonPodgladu("instalacja.json")) ?? {})));
+    await js("window.Date = window.__probaDate");
+    await wpisz("#p-produkcja_okres", String(rok - 1));
+    sprawdz(w("okres z listy: błąd znika"), (await js("document.querySelector('#p-produkcja_okres').value")) === String(rok - 1) && (await bladPola("produkcja_okres")) === false);
+
+    // Przełom roku w kroku 4: klient zostaje w kroku, a strona liczy już od nowej daty. Wybrany wcześniej okres nie
+    // jest na nowej liście, więc dostaje blad_wyboru przy polu, lista okresów liczy się od nowa, a wartość spoza listy
+    // nie zostaje w polu. Kolejna zmiana pola liczy już od pustego wyboru (instalacja_produkcja_okres_brak).
+    await otworz();
+    await dodaj([plikStyczen], 1);
+    await naKrok(4);
+    await wpisz("#p-produkcja_roczna_kwh", "6100");
+    await wpisz("#p-produkcja_okres", String(rok - 3));
+    sprawdz(w("przełom roku w kroku 4, przed zmianą daty: okres z listy bez błędu"), (await bladPola("produkcja_okres")) === false);
+    await js(`(() => { const D = Date; window.__probaDate = D;
+      window.Date = class extends D { getFullYear() { return super.getFullYear() + 1; } }; })()`);
+    await wpisz("#p-moc_pv_kwp", "6,5");
+    await czekaj(400);
+    const listaPo = await js("[...document.querySelectorAll('#p-produkcja_okres option')].map((o) => o.value)");
+    sprawdz(w("przełom roku w kroku 4: lista okresów liczona od nowa, wartość spoza listy nie zostaje w polu, przy polu blad_wyboru"),
+      razem(listaPo, ["", "ostatnie_12_miesiecy", String(rok), String(rok - 1), String(rok - 2)]) && (await js("document.querySelector('#p-produkcja_okres').value")) === "" &&
+      (await js("(() => { const b = document.querySelector('[data-pole=\"produkcja_okres\"] > .blad'); return b.hidden ? false : b.textContent; })()")) === TEKST.blad_wyboru, JSON.stringify(listaPo));
+    await dalej();
+    st = await stanKreatora();
+    sprawdz(w("przełom roku w kroku 4: „Dalej” zatrzymane z nazwą pola „okres produkcji”, fokus na liście okresu"), st.krok === 4 && st.komunikat === popraw("produkcja_okres") && st.fokus === "p-produkcja_okres", JSON.stringify(st));
+    await js("window.Date = window.__probaDate");
+    await wpisz("#p-produkcja_okres", String(rok - 1));
+    sprawdz(w("przełom roku w kroku 4: po wyborze z listy błąd znika"), (await bladPola("produkcja_okres")) === false && (await stanKreatora()).komunikat === false);
+  };
+
+  // Raport z eLicznika z sześcioma seriami: dwie „netto” i cztery dodatkowe (energia czynna bez zbilansowania i energia
+  // bierna). Narzędzie usuwa serie dodatkowe z pliku, mówi o tym tekstem plik_serie_usuniete w kroku 1 i w podglądzie
+  // (plik jest przyjęty „z uwagą”), zapisuje ich nazwy w zgloszenie.json i wysyła pomiary takie same jak dla pliku
+  // z samymi seriami „netto”.
+  const probaSerii = async (wariant, px) => {
+    const w = (opis) => `${wariant}, serie dodatkowe: ${opis}`;
+    biezacaSzerokosc = px;
+    await szerokosc(px);
+    await otworz();
+    await zrzut(`${wariant}-stopka-0-3-0`);
+    sprawdz(w("stopka: wersja 0.3.0"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.0. "));
+    const numer = await numerStrony();
+    const tekstSerii = TEKSTY.plik_serie_usuniete.replace("{serie}", SERIE_DODATKOWE.join(", "));
+    await dodaj([plikSzescSerii], 1);
+    const li = () => js(`(() => { const li = document.querySelectorAll('#lista-plikow > li')[0];
+      return { plakietka: li.querySelector('.plakietka').textContent, uwagi: [...li.querySelectorAll('p.uwaga')].map((p) => p.textContent), tekst: li.textContent }; })()`);
+    const k = await li();
+    sprawdz(w("krok 1: plik przyjęty z uwagą, tekst plik_serie_usuniete z nazwami czterech usuniętych serii w kolejności alfabetycznej, bez słów o energii biernej w starym brzmieniu"),
+      k.plakietka === TEKSTY.plik_stan_uwaga && k.uwagi.length === 1 && k.uwagi[0] === tekstSerii && !k.tekst.includes("zostawia te wiersze bez zmian"), JSON.stringify(k));
+    sprawdz(w("krok 1: zakres z samych serii „netto” (styczeń: jeden pełny miesiąc)"), (await tekstEl("#zakres")).includes("1 pełny miesiąc"), await tekstEl("#zakres"));
+    await zrzut(`${wariant}-serie-krok1`);
+
+    sprawdz(w("do kroku 5"), await naKrok(5));
+    const podglad = await listaPodgladu();
+    sprawdz(w("podgląd: lista plików zgłoszenia bez serii dodatkowych w nazwach"), JSON.stringify(podglad) === JSON.stringify(["zgloszenie.json", "pomiary_1.csv"]), JSON.stringify(podglad));
+    const zgl = JSON.parse(await zPodgladu("zgloszenie.json"));
+    sprawdz(w("podgląd zgloszenie.json: usuniete_serie z czterema nazwami, na końcu wpisu pliku po usuniete_kolumny"),
+      JSON.stringify(zgl.pliki[0].usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && JSON.stringify(Object.keys(zgl.pliki[0]).slice(-2)) === JSON.stringify(["usuniete_kolumny", "usuniete_serie"]), JSON.stringify(zgl.pliki[0]));
+    sprawdz(w("podgląd zgloszenie.json: bez uwagi o energii biernej"), !JSON.stringify(zgl.uwagi ?? []).includes("BIERNA"), JSON.stringify(zgl.uwagi));
+    sprawdz(w("podgląd zgloszenie.json: uwaga SERIE_USUNIETE przy pliku 0, jedna"),
+      (zgl.uwagi ?? []).filter((u) => u.kod === "SERIE_USUNIETE").length === 1 && (zgl.uwagi ?? []).some((u) => u.kod === "SERIE_USUNIETE" && u.gdzie === "pliki[0]"), JSON.stringify(zgl.uwagi));
+    await js("document.querySelector('#podglad details[data-plik=\"pomiary_1.csv\"] summary').click()");
+    await czekaj(300);
+    const wPodgladzie = await js(`(() => { const d = document.querySelector('#podglad details[data-plik="pomiary_1.csv"]');
+      return { tekst: [...d.querySelectorAll('p.drobny')].map((p) => p.textContent), pre: d.querySelector('pre').textContent, usuniete: d.querySelector('dl').textContent }; })()`);
+    sprawdz(w("podgląd pliku pomiarów: tekst plik_serie_usuniete pod usuniętymi kolumnami, pierwsze wiersze bez usuniętych serii"),
+      wPodgladzie.tekst[0] === tekstSerii && wPodgladzie.usuniete.includes(TEKSTY.podglad_usuniete) && !wPodgladzie.pre.includes("bierna") && !wPodgladzie.pre.includes("energia czynna pobrana;"), JSON.stringify(wPodgladzie).slice(0, 300));
+    await zrzut(`${wariant}-serie-podglad`);
+
+    sprawdz(w("do kroku 6"), await naKrok(6));
+    await czekaj(500);
+    const wyslane = await wyslijZAdresem(`jan@${D}`);
+    const zip = await zipZadania();
+    sprawdz(w("wysyłka: jedno żądanie, ZIP z zgloszenie.json i pomiary_1.csv"), wyslane === 1 && JSON.stringify(zip?.map((x) => x.nazwa)) === JSON.stringify(["zgloszenie.json", "pomiary_1.csv"]), JSON.stringify(zip?.map((x) => x.nazwa)));
+    const pomiary = zip?.find((x) => x.nazwa === "pomiary_1.csv")?.bajty;
+    sprawdz(w("wysłany ZIP: pomiary_1.csv bajt w bajt jak dla pliku z samymi seriami „netto”, bez żadnej usuniętej serii"),
+      Boolean(pomiary) && Buffer.compare(Buffer.from(pomiary), pomiaryStycznia) === 0, `${pomiary?.length} B, oczekiwane ${pomiaryStycznia.length} B`);
+    const wyslanyJson = zip ? jsonZip(zip, "zgloszenie.json") : null;
+    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.0"),
+      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.0", JSON.stringify(wyslanyJson?.pliki?.[0]));
+    sprawdz(w("po przyjęciu: ekran z numerem zgłoszenia"), (await stan6()).wyslane);
+  };
+
+  // Opis układu plików w wiadomości bez pliku: starsze liczenie, które kończy się po nowszym, nie nadpisuje jego
+  // wyniku. Odczyt pierwszego pliku z listy prób jest wstrzymany w karcie do czasu, aż nowsze liczenie się skończy.
+  const probaWyscigu = async () => {
+    const w = (opis) => `komputer, opis układu plików: ${opis}`;
+    biezacaSzerokosc = 1280;
+    await szerokosc(1280);
+    await otworz();
+    await dodaj([plikNieznany], 1);
+    const rozmiar = readFileSync(plikNieznany).length;
+    await js(`(() => { const oryginal = Blob.prototype.arrayBuffer; let wstrzymaj = true;
+      window.__probaZwolnij = () => {};
+      Blob.prototype.arrayBuffer = function () {
+        if (wstrzymaj && this.size === ${rozmiar}) { wstrzymaj = false; return new Promise((ok) => { window.__probaZwolnij = ok; }).then(() => oryginal.call(this)); }
+        return oryginal.call(this);
+      }; })()`);
+    const zgoda = () => js("({ aktywna: !document.querySelector('#w-odcisk').disabled, tresc: document.querySelector('#w-odcisk-tresc').textContent })");
+    // Pierwsze liczenie (jeden plik na liście prób) czeka na odczyt pliku.
+    await klik("#komentarz-tylko-pokaz");
+    await czekaj(500);
+    let z = await zgoda();
+    sprawdz(w("pierwsze liczenie czeka na odczyt pliku: zgoda na opis układu nieaktywna"), !z.aktywna && z.tresc === "", JSON.stringify(z));
+    // Klient wraca, dodaje drugi plik i wchodzi na ekran ponownie: nowsze liczenie (dwa pliki) kończy się od razu.
+    await klik("#w-wroc");
+    await dodaj([plikPge], 2);
+    await klik("#komentarz-tylko-pokaz");
+    sprawdz(w("nowsze liczenie (dwa pliki) kończy się, zgoda na opis układu aktywna"), await czekajNa(async () => (await zgoda()).aktywna, 15000));
+    // Teraz kończy się starsze liczenie: wynik nowszego zostaje.
+    await js("window.__probaZwolnij()");
+    await czekaj(800);
+    z = await zgoda();
+    await klik("#w-odcisk-pokaz");
+    const opis = JSON.parse(await tekstEl("#w-odcisk-tresc") || "[]");
+    sprawdz(w("starsze liczenie, które skończyło się po nowszym, nie nadpisuje wyniku: zgoda nadal aktywna, opis obejmuje oba pliki"), z.aktywna && opis.length === 2, JSON.stringify({ z: z.aktywna, plikow: opis.length }));
+  };
+
+  // Plik XLSX, który po rozpakowaniu ma 40 MiB w jednej części przy małym rozmiarze w nagłówku: strona kończy
+  // odczyt kodem OGOLNY_ZA_DUZY (tekst blad_za_duzy_ogolny) bez awarii karty i nadal działa.
+  const probaBombyZip = async () => {
+    biezacaSzerokosc = 1280;
+    await szerokosc(1280);
+    await otworz();
+    // Pomiary: stos JS karty (Runtime.getHeapUsage, co kilka milisekund) i RSS procesu karty z ps (co 200 ms).
+    // Są przybliżone, ale pokazują, czy odczyt ZIP-a o 40 MiB po rozpakowaniu nie dokłada setek megabajtów.
+    const rssKarty = () => {
+      const ps = spawnSync("ps", ["-A", "-o", "rss=,command="], { encoding: "utf8" });
+      const rss = (ps.stdout ?? "").split("\n").filter((l) => l.includes(PRACA) && l.includes("--type=renderer")).map((l) => Number(l.trim().split(/\s+/)[0]));
+      return rss.length ? Math.max(...rss) * 1024 : 0;
+    };
+    const pomiary = [];
+    const pomiaryRss = [];
+    let czynny = true;
+    const probkujStos = async () => {
+      while (czynny) {
+        try {
+          pomiary.push((await strona("Runtime.getHeapUsage")).usedSize);
+        } catch {
+          // karta mogła zniknąć: brak pomiaru
+        }
+        await czekaj(5);
+      }
+    };
+    const probkujRss = async () => {
+      while (czynny) {
+        pomiaryRss.push(rssKarty());
+        await czekaj(200);
+      }
+    };
+    const przed = await strona("Runtime.getHeapUsage");
+    const rssPrzed = rssKarty();
+    const pomiar = Promise.all([probkujStos(), probkujRss()]);
+    const t0 = Date.now();
+    await ustawPliki([plikBomba, plikBomba, plikBomba], 0);
+    const gotowe = await czekajNa(async () => (await js("document.querySelectorAll('#lista-plikow > li').length")) >= 3 && !(await js("document.querySelector('#wybor-plikow').disabled")), 60000);
+    const czasOdczytu = Date.now() - t0;
+    await czekaj(300);
+    czynny = false;
+    await pomiar;
+    const teksty = await js("[...document.querySelectorAll('#lista-plikow > li')].map((li) => li.textContent)");
+    const szczytSterty = Math.max(0, ...pomiary);
+    const szczytRss = Math.max(0, ...pomiaryRss);
+    sprawdz("bomba ZIP w arkuszu (część 40 MiB po rozpakowaniu, mały rozmiar w nagłówku), trzy razy: każdy plik odrzucony tekstem blad_za_duzy_ogolny",
+      gotowe && teksty.length === 3 && teksty.every((t) => t.includes(TEKSTY.blad_za_duzy_ogolny) && t.includes("Odrzucony")), String(teksty[0]).slice(0, 160));
+    sprawdz("bomba ZIP: karta żyje po odczycie (wyrażenie w stronie działa), strona przyjmuje potem zwykły plik",
+      (await js("1 + 1")) === 2 && await dodaj([plikPge], 4) && (await plakietkiStrony()).join(",") === "Odrzucony,Odrzucony,Odrzucony,Przyjęty");
+    const mib = (b) => `${(b / 1048576).toFixed(0)} MiB`;
+    sprawdz("bomba ZIP: pomiar pamięci karty w czasie odczytu trzech plików (stos JS i RSS procesu karty), bez awarii i bez wzrostu rzędu setek megabajtów",
+      pomiary.length > 0 && szczytSterty - przed.usedSize < 256 * 1048576 && (szczytRss === 0 || szczytRss - rssPrzed < 512 * 1048576),
+      `plik ${(rozmiarBomby / 1048576).toFixed(1)} MiB, odczyt trzech plików ${(czasOdczytu / 1000).toFixed(1)} s, stos JS przed ${mib(przed.usedSize)}, szczyt ${mib(szczytSterty)} (${pomiary.length} próbek), RSS karty przed ${mib(rssPrzed)}, szczyt ${mib(szczytRss)} (${pomiaryRss.length} próbek)`);
+    await otworz();
+  };
+
+  const koncowe = async () => {
+    // Sieć, konsola, polityka treści, przechowywanie w przeglądarce: końcowe sprawdzenie każdej części próby.
+    // Zdarzenia sieci pochodzą z karty ze stroną, więc sprawdzenie dotyczy zapytań strony. Ruch samej
+    // przeglądarki jest poza nim; ten wyłączają flagi przy starcie.
+    const zapytania = zdarzenia.filter((z) => z.method === "Network.requestWillBeSent").map((z) => ({ url: z.params.request.url, metoda: z.params.request.method }));
+    // Jedyny dopuszczony adres data: to wbudowana ikona kalendarza pola daty w Chrome (obrazek SVG),
+    // nie zapytanie strony. blob: to ZIP zapisywany przez stronę.
+    const obce = zapytania.filter(({ url }) => !url.startsWith(ADRES) && !url.startsWith(ADRES_INNY) && !url.startsWith("blob:") && !url.startsWith("data:image/svg+xml"));
+    sprawdz("karta: żadnych zapytań poza 127.0.0.1 (także pod nazwą proba.invalid)", obce.length === 0, obce.map((z) => z.url).join(", "));
+    const wlasne = zapytania.filter(({ url }) => url.startsWith(ADRES) || url.startsWith(ADRES_INNY)).map(({ url, metoda }) => ({ sciezka: new URL(url).pathname, metoda }));
+    const zle = wlasne.filter(({ sciezka, metoda }) => !(metoda === "GET" && /^\/(?:[A-Za-z0-9_\-/]+\.(?:js|css|svg|woff2|ico))?$/.test(sciezka)) && !(metoda === "POST" && sciezka === "/zgloszenie/"));
+    sprawdz("karta: zapytania tylko o pliki strony i POST pod /zgloszenie/", zle.length === 0, JSON.stringify([...new Set(zle.map((z) => `${z.metoda} ${z.sciezka}`))]));
+    sprawdz("karta: żądania pod /zgloszenie/ tylko metodą POST i tylko z kliknięcia wysyłki", zgloszenia().every((z) => z.method === "POST") && zgloszenia().length > 0, String(zgloszenia().length));
+    const bledy = zdarzenia
+      .filter((z) => z.method === "Runtime.exceptionThrown" ||
+        (z.method === "Runtime.consoleAPICalled" && ["error", "warning"].includes(z.params.type)) ||
+        (z.method === "Log.entryAdded" && ["error", "warning"].includes(z.params.entry.level)))
+      // Czcionki lokalnie nie istnieją (są na stronie), favicon.ico też: 404 rozpoznajemy po adresie.
+      // Odpowiedzi atrapy z kodem błędu (400, 413, 429, 503) i przerwane żądanie bez odpowiedzi
+      // przeglądarka wpisuje do konsoli z adresem /zgloszenie/; to zamierzone przypadki próby.
+      .filter((z) => !/favicon\.ico|\/czcionki\/|\/zgloszenie\/$/.test(z.params.entry?.url ?? ""))
+      // Przejście próby na inną stronę bez działania użytkownika: przeglądarka nie pokazuje pytania
+      // z beforeunload i odnotowuje to w konsoli (to potwierdza, że strona pytanie ustawiła).
+      .filter((z) => !(z.params.entry?.text ?? "").startsWith("Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture"))
+      // Zamierzona nieudana budowa ZIP-a w próbie 4b: strona zapisuje błąd w konsoli.
+      .filter((z) => !(z.method === "Runtime.consoleAPICalled" && JSON.stringify(z.params.args ?? []).includes("próba: zepsuta budowa ZIP-a")))
+      // Pod nazwą proba.invalid po HTTP (jak serwer próbny w sieci domowej) przeglądarka pomija
+      // nagłówek Cross-Origin-Opener-Policy, bo działa on tylko na stronie z HTTPS albo localhost.
+      .filter((z) => !((z.params.entry?.url ?? "").startsWith(ADRES_INNY) && (z.params.entry?.text ?? "").startsWith("The Cross-Origin-Opener-Policy header has been ignored")))
+      .map((z) => `${z.params.entry?.text ?? z.params.exceptionDetails?.exception?.description ?? JSON.stringify(z.params.args?.map((a) => a.value ?? a.description))} ${z.params.entry?.url ?? ""}`);
+    sprawdz("konsola bez błędów i naruszeń polityki treści", bledy.length === 0, bledy.join(" | "));
+    sprawdz("przechowywanie w przeglądarce puste", (await js("localStorage.length + sessionStorage.length + document.cookie.length")) === 0);
+  };
+
+  // Wynik próby: lista sprawdzeń, dopisek (np. pomiar czasu przeliczenia), liczba sprawdzeń i czas próby.
+  const podsumowanie = (dopisek = "") => {
+    process.stdout.write(`${wyniki.join("\n")}\n${dopisek}\nLiczba sprawdzeń: ${wyniki.length}, czas próby: ${Math.round((Date.now() - poczatek) / 1000)} s\n`);
+    return wyniki.some((x) => x.startsWith("BŁĄD")) ? 1 : 0;
+  };
+
+  // Część „ogolna” próby podzielonej na dwa zadania CI (--czesc ogolna): tryb ogólny, wiadomość bez pliku, nowe pola
+  // i grupy taryfowe, serie dodatkowe, wyścig liczenia opisu układu i bomba ZIP, w obu wariantach, z końcowym
+  // sprawdzeniem sieci, konsoli i pamięci przeglądarki.
+  if (CZESC === "ogolna") {
+    for (const [wariant, px, dotyk] of [["komputer", 1280, false], ["telefon", 390, true]]) {
+      if (dotyk) await strona("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+      await probaOgolna(wariant, px);
+      await probaWiadomosci(wariant, px);
+      await probaNowychPol(wariant, px);
+      await probaSerii(wariant, px);
+      if (!dotyk) {
+        await probaWyscigu();
+        await probaBombyZip();
+      }
+      if (dotyk) await strona("Emulation.setTouchEmulationEnabled", { enabled: false });
+    }
+    await koncowe();
+    return podsumowanie();
+  }
+
+  // Tylko tryb ogólny i wiadomość bez pliku (do pracy nad tymi ekranami; pełna próba biegnie bez tej opcji).
+  if (values["tylko-ogolna"]) {
+    for (const [wariant, px, dotyk] of [["komputer", 1280, false], ["telefon", 390, true]]) {
+      if (dotyk) await strona("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+      await probaOgolna(wariant, px);
+      await probaWiadomosci(wariant, px);
+      if (dotyk) await strona("Emulation.setTouchEmulationEnabled", { enabled: false });
+    }
+    await probaBombyZip();
+    return podsumowanie();
+  }
+
+  if (values["tylko-nowe"]) {
+    await szerokosc(1280);
+    await otworz();
+    const strukturaNowe = await js(`(${strukturaStrony.toString()})()`);
+    sprawdz("struktura strony", strukturaNowe.length === 0, strukturaNowe.join("; "));
+    for (const [wariant, px, dotyk] of [["komputer", 1280, false], ["telefon", 390, true]]) {
+      if (dotyk) await strona("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+      await probaNowychPol(wariant, px);
+      await probaSerii(wariant, px);
+      if (!dotyk) await probaWyscigu();
+      if (dotyk) await strona("Emulation.setTouchEmulationEnabled", { enabled: false });
+    }
+    return podsumowanie();
+  }
 
   // 1. Pusta strona (raz, 1280 px).
   await szerokosc(1280);
@@ -495,13 +2091,14 @@ async function proba() {
   sprawdz("powód w kroku 6: brak plików", (await tekstEl("#zapis-powod")) === "Najpierw wybierz plik godzinowy.");
   sprawdz("bez uwagi o brakujących polach na pustej stronie", await js("document.querySelector('#faktura-brak').hidden"));
   const odnosniki = await js("[...document.querySelectorAll('#plik-instrukcja a, #zgoda-wiecej a, #wersja a')].map(a => [a.getAttribute('href'), a.target, a.rel])");
-  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.2.0", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.2.0"), String(odnosniki[2]?.[0]));
+  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.0", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.0"), String(odnosniki[2]?.[0]));
   sprawdz("odnośniki instrukcji, zgody i repozytorium w nowej karcie", odnosniki.length === 3 && odnosniki.every(([, t, r]) => t === "_blank" && r === "noopener noreferrer"), JSON.stringify(odnosniki));
-  sprawdz("krok 1: „jak go pobrać z eLicznika” prowadzi do /jak-pobrac-dane-z-elicznika/", await js(`(() => { const p = document.querySelector('#plik-instrukcja'); const a = p.querySelector('a');
-    return p.previousElementSibling.dataset.tekst === 'pliki_wybor' && p.textContent === 'Nie masz jeszcze pliku? Zobacz, jak go pobrać z eLicznika.' && a.textContent === 'jak go pobrać z eLicznika' && a.getAttribute('href') === '/jak-pobrac-dane-z-elicznika/'; })()`));
+  sprawdz("krok 1: „jak go pobrać od swojego operatora” prowadzi do /jak-pobrac-dane-z-licznika/, pod zdaniem o wyborze pliku", await js(`(() => { const p = document.querySelector('#plik-instrukcja'); const a = p.querySelector('a');
+    return p.previousElementSibling.dataset.tekst === 'pliki_wybor' && !document.querySelector('[data-tekst="pliki_wybor_inny"]') &&
+      p.textContent === 'Nie masz jeszcze pliku? Zobacz, jak go pobrać od swojego operatora.' && a.textContent === 'jak go pobrać od swojego operatora' && a.getAttribute('href') === '/jak-pobrac-dane-z-licznika/'; })()`));
   sprawdz("odnośnik zgody poza etykietą pola", await js("!document.querySelector('#zgoda-etykieta a') && document.querySelector('#zgoda-wiecej a').getAttribute('href') === '/prywatnosc/'"));
   sprawdz("zakres przed dodaniem pliku: zakres_pusty", (await tekstEl("#zakres")) === "Zakres pojawi się tu po dodaniu pliku.");
-  sprawdz("stopka: tekst wersji z numerem 0.2.0", (await tekstEl("#wersja")) === "To jest wersja 0.2.0. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła tylko zgłoszenie i dopiero po wybraniu „Wyślij zgłoszenie”. Nie wysyła niczego do usług AI.");
+  sprawdz("stopka: tekst wersji z numerem 0.3.0 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.0. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
   const panel = await js(`(() => { const d = document.querySelector('#krok-pliki details.panel');
     return { otwarty: d.open, napis: d.querySelector('summary').textContent, trafia: [...d.querySelectorAll('ul')][1].children.length, ostatni: [...d.querySelectorAll('ul')][1].lastElementChild.textContent }; })()`);
   sprawdz("krok 1: „Co zostaje u Ciebie, a co trafia do nas?” zwinięte, adres e-mail na liście „Trafia do nas”",
@@ -556,20 +2153,24 @@ async function proba() {
     const przyklejone = await js("[...document.querySelectorAll('body *')].filter((e) => ['sticky', 'fixed'].includes(getComputedStyle(e).position)).map((e) => e.id || e.className || e.tagName)");
     sprawdz(w("nic na stronie nie jest przyklejone do ekranu (position: sticky ani fixed)"), przyklejone.length === 0, przyklejone.join(", "));
     const dlugoscHistorii = await js("history.length");
-    sprawdz(w("krok 1: tytuł, wstęp i akapit o operatorze"), (await tekstEl("#krok-pliki h1")) === "Plik z eLicznika" &&
-      (await tekstEl('[data-tekst="wstep_opis"]')).startsWith("Narzędzie przygotowuje z Twojego pliku nowy plik") && (await widoczny('[data-tekst="wstep_operator"]')));
+    sprawdz(w("krok 1: tytuł, wstęp i akapit o operatorze"), (await tekstEl("#krok-pliki h1")) === "Plik z licznika" &&
+      (await tekstEl('[data-tekst="wstep_opis"]')) === TEKSTY.wstep_opis && (await widoczny('[data-tekst="wstep_operator"]')));
     sprawdz(w("przed dodaniem pliku bez pytania przy opuszczaniu strony"), !(await pytaPrzedWyjsciem()));
     await dalej();
     st = await stanKreatora();
     sprawdz(w("„Dalej” bez pliku: krok 1 zostaje, kreator_pliki_brak, fokus na komunikacie"),
-      st.krok === 1 && st.komunikat === "Dodaj plik z eLicznika, żeby przejść dalej." && st.fokus === "komunikat", JSON.stringify(st));
+      st.krok === 1 && st.komunikat === "Dodaj plik z danymi z licznika, żeby przejść dalej." && st.fokus === "komunikat", JSON.stringify(st));
     await ustawPliki([plikRok, plikStyczen, plikArkusz]);
     st = await stanKreatora();
     sprawdz(w("po dodaniu pliku komunikat kreatora znika"), st.komunikat === false, JSON.stringify(st));
     const plakietki = await js("[...document.querySelectorAll('.plakietka')].map(e => e.textContent)");
     sprawdz(w("plakietki plików"), JSON.stringify(plakietki) === JSON.stringify(["Przyjęty", "Przyjęty", "Odrzucony"]), plakietki.join(", "));
     sprawdz(w("plik_przyjety w nowym brzmieniu przy przyjętym pliku"), (await js("document.querySelectorAll('.plik')[0].textContent")).includes("Narzędzie odczytało plik. Do zgłoszenia trafi jego kopia bez numeru punktu poboru i numeru płatnika. Twój oryginalny plik zostaje bez zmian i nie jest wysyłany."));
-    sprawdz(w("komunikat przy pliku arkusza"), (await js("document.querySelectorAll('.plik')[2].textContent")).includes("plik arkusza kalkulacyjnego"));
+    // Plik zaczynający się jak arkusz, ale bez poprawnego ZIP-a: arkusz_nie_odczytano, a pod tekstem
+    // odrzucenia odnośnik do wiadomości bez pliku.
+    sprawdz(w("komunikat przy uszkodzonym arkuszu: arkusz_nie_odczytano i odnośnik „Nie udało się dodać pliku? Napisz do nas”"),
+      (await js("document.querySelectorAll('.plik')[2].textContent")).includes("Otwórz go w arkuszu kalkulacyjnym, zapisz jeszcze raz jako XLSX albo CSV") &&
+      JSON.stringify(await js("[...document.querySelectorAll('.plik')[2].querySelectorAll('button')].map((b) => b.textContent)")) === JSON.stringify(["Usuń plik", "Nie udało się dodać pliku? Napisz do nas"]));
     const zakres = await tekstEl("#zakres");
     sprawdz(w("zakres w kroku 1: 13 miesięcy, jedna kropka po „r.”"), zakres.includes("Dane obejmują 13 pełnych miesięcy z rzędu, od stycznia 2025 r. do stycznia 2026 r. To wystarczy do pełnego raportu.") && !zakres.includes(".."), zakres.slice(0, 110));
     sprawdz(w("wczytane pliki: strona pyta przed opuszczeniem"), await pytaPrzedWyjsciem());
@@ -597,9 +2198,9 @@ async function proba() {
     sprawdz(w("numery pól ukryte przed czytnikiem ekranu, Pstryk przed „inny”"), faktura.numery && faktura.sprzedawcy.endsWith("pstryk,inny"), faktura.sprzedawcy);
     await js("document.querySelector('#krok-faktura details.rysunek-pokaz > summary').click()");
     await czekaj(500);
-    const rysunek = await js(`(() => { const [a, b] = document.querySelectorAll('.rysunek-strony img'); const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+    const rysunek = await js(`(() => { const [a, b] = document.querySelectorAll('#krok-faktura .rysunek-strony img'); const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
       return { zaladowane: a.naturalWidth > 0 && b.naturalWidth > 0, obok: Math.abs(ra.top - rb.top) < 1 && rb.left > ra.right, podSoba: rb.top >= ra.bottom, szerokosc: ra.width,
-        opis: document.querySelector('#rysunek-faktury').getAttribute('aria-label') }; })()`);
+        opis: document.querySelector('#krok-faktura .rysunek-strony').getAttribute('aria-label') }; })()`);
     sprawdz(w("rysunek po rozwinięciu: obie strony załadowane, opis dla czytnika ekranu"), rysunek.zaladowane && rysunek.opis?.startsWith("Schemat dwóch stron faktury"), JSON.stringify(rysunek));
     if (px >= 600) sprawdz(w("rysunek: strony obok siebie"), rysunek.obok, `szerokość strony ${rysunek.szerokosc.toFixed(0)} px`);
     else {
@@ -637,6 +2238,16 @@ async function proba() {
     sprawdz(w(`krok 2, ${px} px: bez poziomego przewijania`), await bezPrzewijaniaWPoziomie(px));
     await zrzut(`${wariant}-2-faktura`);
 
+    // Krok 2 ma to samo ostrzeżenie pod ostatnim polem, ale tylko z polami obowiązkowymi tego kroku
+    // (nie ma w nim grupy taryfowej, rodzaju ceny i ceny energii). Sprzedawca nie ma wartości domyślnej.
+    const brakKroku2 = () => js(`(() => { const u = document.querySelector('#faktura-brak-krok2'); return { widac: !u.hidden && u.getClientRects().length > 0, tekst: u.textContent,
+      ostatni: document.querySelector('#krok-faktura').lastElementChild === u }; })()`);
+    const POCZATEK_BRAKU = "Bez tych danych nie przygotujemy raportu: ";
+    let b2 = await brakKroku2();
+    sprawdz(w("krok 2: uwaga faktura_brak_obowiazkowych pod ostatnim polem kroku, tylko z polami kroku 2 (bez grupy taryfowej, rodzaju ceny i ceny energii)"),
+      b2.widac && b2.ostatni && b2.tekst.startsWith(`${POCZATEK_BRAKU}sposób wyceny energii oddanej, sprzedawca, początek okresu, koniec okresu. Jeśli ich nie znajdziesz`), JSON.stringify(b2));
+    sprawdz(w("krok 2: żaden sprzedawca nie jest zaznaczony z góry"), (await js("document.querySelectorAll('input[name=\"sprzedawca\"]:checked').length")) === 0);
+
     // Brak danych obowiązkowych nie zatrzymuje: krok 3 z uwagą pod ostatnim polem.
     await dalej();
     st = await stanKreatora();
@@ -665,6 +2276,21 @@ async function proba() {
     sprawdz(w("po wyborze z listy komunikat kreatora znika, dwie listy schowane"), (await stanKreatora()).komunikat === false && !(await stanMiesiaca()).dwie);
     sprawdz(w("styczeń 2026 z listy: okres w faktury.json od 2026-01-01 do 2026-01-31, bez uwagi o okresie spoza danych"),
       (await fakturyWPodgladzie()).includes('"okres_od": "2026-01-01",\n    "okres_do": "2026-01-31",') && !(await widoczny("#faktura-poza-zakresem")), await fakturyWPodgladzie());
+    // Ostrzeżenie w kroku 2 znika pole po polu: po miesiącu zostają sposób wyceny i sprzedawca, po wyborze
+    // sposobu wyceny sam sprzedawca, po wyborze sprzedawcy ostrzeżenia nie ma, choć w kroku 3 są braki.
+    b2 = await brakKroku2();
+    sprawdz(w("krok 2: po wyborze miesiąca ostrzeżenie wymienia już tylko sposób wyceny energii oddanej i sprzedawcę"),
+      b2.widac && b2.tekst.startsWith(`${POCZATEK_BRAKU}sposób wyceny energii oddanej, sprzedawca. Jeśli ich nie znajdziesz`), JSON.stringify(b2));
+    await js("document.querySelector('input[name=\"system_rozliczenia\"][value=\"net_billing_rce\"]').click()");
+    await poPrzeliczeniu();
+    b2 = await brakKroku2();
+    sprawdz(w("krok 2: po wyborze sposobu wyceny ostrzeżenie wymienia już tylko sprzedawcę"),
+      b2.widac && b2.tekst.startsWith(`${POCZATEK_BRAKU}sprzedawca. Jeśli ich nie znajdziesz`), JSON.stringify(b2));
+    await js("document.querySelector('input[name=\"sprzedawca\"][value=\"tauron_sprzedaz\"]').click()");
+    await poPrzeliczeniu();
+    b2 = await brakKroku2();
+    sprawdz(w("krok 2: po wyborze sprzedawcy ostrzeżenie znika, a w kroku 3 braki zostają"),
+      !b2.widac && b2.tekst === "" && !(await js("document.querySelector('#faktura-brak').hidden")), JSON.stringify(b2));
     await js(`(() => {
       document.querySelector('input[name="system_rozliczenia"][value="net_billing_rce"]').click();
       document.querySelector('input[name="sprzedawca"][value="tauron_sprzedaz"]').click();
@@ -684,7 +2310,7 @@ async function proba() {
       wpisz('#p-oplata_abonamentowa_zl_mies', '5,67'); wpisz('#p-oplata_stala_sieciowa_zl_mies', '8,9');
       wpisz('#p-oplata-0-nazwa', 'Opłata handlowa'); wpisz('#p-oplata-0-kwota', '9,99000');
     })()`);
-    await czekaj(600);
+    await poPrzeliczeniu();
     sprawdz(w("strefy G13 z nazwami z faktury"), JSON.stringify(await js("[...document.querySelectorAll('#cena-pola label')].map(e => e.textContent)")) === JSON.stringify(["szczyt przedpołudniowy", "szczyt popołudniowy", "pozostałe godziny doby"]));
     sprawdz(w("komplet pól: bez uwagi o brakujących polach"), await js("document.querySelector('#faktura-brak').hidden"));
     await wpisz("#p-oplata_mocowa_zl_mies", "12,341", "input");
@@ -720,7 +2346,7 @@ async function proba() {
       z.querySelector('[data-czesc="miesiac"]').value = '07'; z.querySelector('[data-czesc="rok"]').value = '2025';
       z.querySelector('select').dispatchEvent(new Event("change", { bubbles: true }));
     })()`);
-    await czekaj(600);
+    await poPrzeliczeniu();
     const rozbudowaPrzed = await js("(() => { const s = document.querySelector('[data-rodzaj=\"rozbudowa_pv\"] .zmiana-szczegoly'); return !s.hidden; })()");
     await js("document.querySelector('[data-rodzaj=\"rozbudowa_pv\"] input[type=\"checkbox\"]').click()");
     await czekaj(300);
@@ -775,7 +2401,7 @@ async function proba() {
     })()`);
     sprawdz(w("krok 5: tytuł „Sprawdzenie i zgoda”, „Pliki zgłoszenia”, wstęp o plikach przygotowanych przez narzędzie, stan zgody"),
       st.krok === 5 && podglad.tytul === "Sprawdzenie i zgoda" && podglad.podtytul === "Pliki zgłoszenia" &&
-      JSON.stringify(podglad.akapity) === JSON.stringify(["Tak wyglądają pliki przygotowane przez narzędzie. Tylko one trafią do nas, a plik pobrany z eLicznika zostaje u Ciebie. Wybierz nazwę pliku, żeby zobaczyć, co jest w środku.", "Zgoda niezaznaczona"]), JSON.stringify(podglad));
+      JSON.stringify(podglad.akapity) === JSON.stringify(["Tak wyglądają pliki przygotowane przez narzędzie. Tylko one trafią do nas, a plik pobrany od operatora zostaje u Ciebie. Wybierz nazwę pliku, żeby zobaczyć, co jest w środku.", "Zgoda niezaznaczona"]), JSON.stringify(podglad));
     sprawdz(w("podgląd: lista plików w kolejności z ZIP-a, wszystkie zwinięte"), JSON.stringify(podglad.lista) === JSON.stringify([
       "zgloszenie.jsonopis zgłoszenia: wersja narzędzia, numer, zakres danych i uwagi",
       "faktury.jsonliczby i nazwy przepisane z faktury",
@@ -788,8 +2414,8 @@ async function proba() {
       return { jest: Boolean(d), otwarte: d?.open, naglowki: [...(d?.querySelectorAll('th') ?? [])].length, wiersze: [...(d?.querySelectorAll('tbody tr') ?? [])].map((tr) => tr.cells[0].textContent) }; })()`);
     sprawdz(w("podgląd: tabela miesięcy osobno, zwinięta, z miesiącami słownie i rokiem (13 wierszy, trzy kolumny)"),
       miesiace.jest && !miesiace.otwarte && miesiace.naglowki === 3 && miesiace.wiersze.length === 13 && miesiace.wiersze.includes("styczeń 2025") && miesiace.wiersze.includes("styczeń 2026"), JSON.stringify(miesiace));
-    const zgodaBez = await js("(() => { const z = document.querySelector('.zgoda').nextElementSibling; return z?.dataset.tekst === 'zgoda_bez' && !z.hidden && z.getClientRects().length > 0 && z.textContent; })()");
-    sprawdz(w("zgoda_bez pod polem zgody, numer pod spodem"), zgodaBez === "Darmowy raport przygotujemy także bez tej zgody: pomagasz nam samym plikiem i danymi z faktury, z którymi porównamy obliczenia. Bez zgody plik i liczby z faktury usuniemy najpóźniej 3 dni po wysłaniu raportu." &&
+    const zgodaBez = await js("(() => { const z = document.querySelector('#p-zgoda').closest('.zgoda').nextElementSibling; return z?.dataset.tekst === 'zgoda_bez' && !z.hidden && z.getClientRects().length > 0 && z.textContent; })()");
+    sprawdz(w("zgoda_bez pod polem zgody, numer zgłoszenia pod polem uwag"), zgodaBez === "Darmowy raport przygotujemy także bez tej zgody: pomagasz nam samym plikiem i danymi z faktury, z którymi porównamy obliczenia. Bez zgody plik i liczby z faktury usuniemy najpóźniej 3 dni po wysłaniu raportu." &&
       (await widoczny("#numer")), String(zgodaBez));
     // Pozycja rozwinięta przez klienta zostaje rozwinięta po przeliczeniu (zmiana zgody przebudowuje podgląd).
     await js("document.querySelector('#podglad details[data-plik=\"faktury.json\"]').open = true");
@@ -822,7 +2448,7 @@ async function proba() {
     const pole = await js("(() => { const p = document.querySelector('#p-adres'); return [p.type, p.autocomplete, p.inputMode, document.querySelector('label[for=\"p-adres\"]').textContent, document.querySelector('#adres-pomoc').textContent]; })()");
     sprawdz(w("pole adresu: type=email, autocomplete=email, inputmode=email, etykieta i podpowiedź"), JSON.stringify(pole) === JSON.stringify(["email", "email", "email", "Twój adres e-mail", "Na ten adres wyślemy potwierdzenie i raport. Sprawdź go dokładnie: bez poprawnego adresu nie odpiszemy."]), JSON.stringify(pole));
     sprawdz(w("ramka wysylka_co z numerem zgłoszenia czcionką o stałej szerokości"),
-      (await tekstEl("#wysylka-co")) === `Do ProsumentLab trafią pliki przygotowane przez narzędzie (zgłoszenie ${numer}), bez numeru PPE i numeru płatnika, oraz Twój adres e-mail. Plik pobrany z eLicznika i faktura zostają u Ciebie.` &&
+      (await tekstEl("#wysylka-co")) === `Do ProsumentLab trafią pliki przygotowane przez narzędzie (zgłoszenie ${numer}), bez numeru PPE i numeru płatnika, oraz Twój adres e-mail. Plik pobrany od operatora i faktura zostają u Ciebie.` &&
       (await js("document.querySelector('#wysylka-co .numer-zgloszenia')?.textContent")) === numer);
     sprawdz(w("odnośnik do drogi zapasowej: wysylka_zapasowa_pokaz"), (await tekstEl("#zapasowa-pokaz")) === "Wolę zapisać plik i wysłać go sam");
     sprawdz(w(`krok 6, ${px} px: bez poziomego przewijania`), await bezPrzewijaniaWPoziomie(px));
@@ -830,7 +2456,7 @@ async function proba() {
 
     // Adres sprawdzany w narzędziu: zły adres daje tekst przy polu, bez żądania.
     for (const zly of ["", "jan", `jan@domena`, `jań@${D}`, `-jan@${D}`, `ja n@${D}`, `ja;n@${D}`, `a@b@${D}`]) {
-      const wyslane = await wyslijZAdresem(zly, 300);
+      const wyslane = await wyslijZAdresem(zly, 0);
       s6 = await stan6();
       sprawdz(w(`adres ${JSON.stringify(zly)}: wysylka_adres_blad przy polu, fokus na polu, bez żądania`), wyslane === 0 && s6.adresBlad === ADRES_BLAD && s6.fokus === "p-adres" && s6.aktywny, JSON.stringify(s6));
     }
@@ -864,12 +2490,13 @@ async function proba() {
     sprawdz(w("żądanie: POST pod /zgloszenie/, typ application/zip, X-Numer z numerem strony, X-Adres z adresem, z treścią"),
       ostatnie?.method === "POST" && naglowki["content-type"] === "application/zip" && naglowki["x-numer"] === numer && naglowki["x-adres"] === `niedostepne@${D}` && ostatnie?.hasPostData === true, JSON.stringify({ metoda: ostatnie?.method, naglowki }));
     await wpisz("#p-adres", `brak-odpowiedzi@${D}`, "input");
+    await czekajNaPrzycisk("#wyslij");
     const przedBrakiem = zgloszenia().length;
     await js("document.querySelector('#wyslij').click()");
-    await czekaj(200);
+    await czekajNa(async () => zgloszenia().length > przedBrakiem, 5000);
     s6 = await stan6();
     sprawdz(w("w trakcie wysyłki: przycisk nieaktywny z napisem wysylka_trwa, „Wstecz” nieaktywne, przed upływem 5 s bez odliczania"), !s6.aktywny && s6.przycisk === "Wysyłanie…" && !s6.wsteczAktywny && s6.czekanie === false, JSON.stringify(s6));
-    await czekaj(2600);
+    await koniecWysylki("#wyslij");
     s6 = await stan6();
     sprawdz(w("brak odpowiedzi do końca limitu czasu: wysylka_blad_sieci, przycisk znów aktywny, bez odliczania"), zgloszenia().length - przedBrakiem === 1 && s6.komunikat === SIEC && s6.aktywny && s6.przycisk === "Wyślij zgłoszenie" && s6.wsteczAktywny && s6.czekanie === false, JSON.stringify(s6));
     sprawdz(w("po nieudanych wysyłkach strona dalej pyta przed opuszczeniem"), await pytaPrzedWyjsciem());
@@ -891,36 +2518,54 @@ async function proba() {
     s6 = await stan6();
     sprawdz(w("poprawny adres po błędnym: tekst przy polu znika, nowa próba ma własny komunikat"), n === 1 && s6.adresBlad === false && s6.komunikat === SERWER, JSON.stringify(s6));
     await wpisz("#p-adres", `zly-adres@${D}`, "input");
+    await czekajNaPrzycisk("#wyslij");
     const przedKliknieciem = zgloszenia().length;
     await js("document.querySelector('#wyslij').click()");
     const zaraz = await stan6();
-    await czekaj(800);
+    await poWyslaniu("#wyslij", przedKliknieciem, 1, true);
     s6 = await stan6();
     sprawdz(w("kliknięcie z poprawnym adresem po nieudanej próbie: komunikat znika od razu, odpowiedź zly_adres tylko przy polu"),
       zaraz.komunikat === false && zgloszenia().length - przedKliknieciem === 1 && s6.adresBlad === ADRES_BLAD && s6.komunikat === false, JSON.stringify({ zaraz, s6 }));
 
-    // Odliczanie: limit w próbie wydłużony do 7,5 s, żeby linia zdążyła się pojawić po 5 s.
+    // Odliczanie: limit w próbie wydłużony do 10 s, żeby linia (po 5 s) i dwa odczyty zdążyły się
+    // pojawić także na wolnej maszynie. Czas odczytów mierzy karta, tym samym zegarem co odliczanie
+    // strony, więc opóźnienia między poleceniami DevTools i obciążenie procesora nie zmieniają wyniku:
+    // karta zapisuje, ile milisekund po kliknięciu odczytała stan, a sprawdzenia porównują liczbę
+    // sekund z tym czasem (tolerancja 1 s, plus 0,1 s na zaokrąglenie ticków).
     await wpisz("#p-adres", `brak-odpowiedzi@${D}`, "input");
-    await js("window.__probaLimitWysylki = 7500");
+    await czekajNaPrzycisk("#wyslij");
+    await js("window.__probaLimitWysylki = 10000");
     const przedOdliczaniem = zgloszenia().length;
-    const t0 = Date.now();
-    await js("document.querySelector('#wyslij').click()");
-    await czekaj(3000);
-    const po3 = await stan6();
-    await czekaj(Math.max(0, 5700 - (Date.now() - t0)));
-    const po57 = await stan6();
-    const polozenie = await js("document.querySelector('#wyslij').nextElementSibling?.id === 'wysylka-czekanie'");
-    await czekaj(Math.max(0, 6900 - (Date.now() - t0)));
-    const po69 = await stan6();
+    const odliczanie = await js(`new Promise((ok) => {
+      const odczyt = () => ${STAN6};
+      const t0 = performance.now();
+      const od = () => Math.round(performance.now() - t0);
+      const wyniki = {};
+      document.querySelector('#wyslij').click();
+      setTimeout(() => { wyniki.po3 = { ...odczyt(), ms: od() }; }, 3000);
+      const krok = () => {
+        const ms = od();
+        const stan = odczyt();
+        if (!wyniki.pierwszy && stan.czekanie) wyniki.pierwszy = { ...stan, ms, polozenie: document.querySelector('#wyslij').nextElementSibling?.id === 'wysylka-czekanie' };
+        else if (wyniki.pierwszy && !wyniki.drugi && ms - wyniki.pierwszy.ms >= 1100 && stan.czekanie) wyniki.drugi = { ...stan, ms };
+        if (wyniki.drugi || ms > 9000) ok(wyniki);
+        else setTimeout(krok, 50);
+      };
+      krok();
+    })`);
     await zrzut(`${wariant}-6a-odliczanie`);
-    await czekaj(Math.max(0, 8800 - (Date.now() - t0)));
+    await koniecWysylki("#wyslij", 15000);
     const poLimicie = await stan6();
     await js("window.__probaLimitWysylki = undefined");
+    const { po3, pierwszy, drugi } = odliczanie;
     const sekundy = (s) => Number(/^Czekamy na odpowiedź, jeszcze najwyżej (\d+) s\.$/.exec(s.czekanie || "")?.[1] ?? NaN);
-    sprawdz(w("odliczanie: przez pierwsze 5 s bez linii"), po3.czekanie === false && !po3.aktywny, JSON.stringify(po3));
+    const zgodneZCzasem = (o) => Math.abs(sekundy(o) - (CZAS_WYSYLKI_MS / 1000 - o.ms / 1000)) <= 1.1;
+    sprawdz(w("odliczanie: przez pierwsze 5 s bez linii"), Boolean(po3) && po3.czekanie === false && !po3.aktywny, JSON.stringify(po3));
     sprawdz(w("odliczanie: po 5 s linia wysylka_czekanie pod przyciskiem z liczbą sekund do końca limitu 60 s"),
-      polozenie && sekundy(po57) >= 53 && sekundy(po57) <= 55 && po57.komunikat === false, String(po57.czekanie));
-    sprawdz(w("odliczanie: liczba sekund maleje co sekundę"), sekundy(po69) === sekundy(po57) - 1, `${po57.czekanie} -> ${po69.czekanie}`);
+      Boolean(pierwszy) && pierwszy.polozenie && pierwszy.ms >= 5000 && zgodneZCzasem(pierwszy) && pierwszy.komunikat === false, JSON.stringify(pierwszy));
+    sprawdz(w("odliczanie: liczba sekund maleje co sekundę"),
+      Boolean(pierwszy) && Boolean(drugi) && sekundy(drugi) < sekundy(pierwszy) && Math.abs(sekundy(pierwszy) - sekundy(drugi) - (drugi.ms - pierwszy.ms) / 1000) <= 1.1 && zgodneZCzasem(drugi),
+      `${pierwszy?.czekanie} (${pierwszy?.ms} ms) -> ${drugi?.czekanie} (${drugi?.ms} ms)`);
     sprawdz(w("odliczanie: po limicie linia znika razem z wysylka_blad_sieci, jedno żądanie"),
       poLimicie.czekanie === false && poLimicie.komunikat === SIEC && poLimicie.aktywny && zgloszenia().length - przedOdliczaniem === 1, JSON.stringify(poLimicie));
 
@@ -1013,14 +2658,14 @@ async function proba() {
         JSON.stringify(zawartosc.map((p) => [p.nazwa, p.metoda, p.skompresowany, p.rozmiar])));
       sprawdz(w("rozmiar w podglądzie równy rozmiarowi zapisanego ZIP-a"), (await tekstEl("#podglad-rozmiar")) === `Rozmiar zgłoszenia: ${rozmiarDoWyswietlenia(bajty.length)}.`, `${await tekstEl("#podglad-rozmiar")} / ${bajty.length} B`);
       const z = JSON.parse(new TextDecoder().decode(zawartosc[0].bajty));
-      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.2.0"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.2.0", JSON.stringify(z).slice(0, 200));
+      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.0"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.0", JSON.stringify(z).slice(0, 200));
       const tekstZip = bajty.toString("latin1");
       sprawdz(w("w ZIP-ie nie ma numerów PPE ani płatnika ani nazw plików ani adresu e-mail"), !tekstZip.includes(PPE_FIKCYJNE[0]) && !tekstZip.includes(PLATNICY_FIKCYJNI[0]) && !tekstZip.includes("eLicznik") && !tekstZip.includes(D));
       const fak = JSON.parse(new TextDecoder().decode(zawartosc[1].bajty));
       sprawdz(w("faktury.json z miesiąca: okres_od i okres_do, opłata „12,34000” jako 12.34"), fak.raport.okres_od === "2026-01-01" && fak.raport.okres_do === "2026-01-31" && fak.raport.oplata_mocowa_zl_mies === "12.34", JSON.stringify(fak.raport));
       const inst = JSON.parse(new TextDecoder().decode(zawartosc[2].bajty));
-      sprawdz(w("instalacja.json w wersji 2: magazyn, pompa ciepła i rozbudowa z mocą przed"),
-        inst.wersja_formatu === 2 && inst.magazyn_od === "2022-04" && JSON.stringify(inst.zmiany) === JSON.stringify([{ rodzaj: "pompa_ciepla", miesiac: "2025-07" }, { rodzaj: "rozbudowa_pv", miesiac: "2025-05", moc_przed_kwp: "3.70" }]), JSON.stringify(inst));
+      sprawdz(w("instalacja.json w wersji 3: magazyn, pompa ciepła i rozbudowa z mocą przed"),
+        inst.wersja_formatu === 3 && inst.magazyn_od === "2022-04" && JSON.stringify(inst.zmiany) === JSON.stringify([{ rodzaj: "pompa_ciepla", miesiac: "2025-07" }, { rodzaj: "rozbudowa_pv", miesiac: "2025-05", moc_przed_kwp: "3.70" }]), JSON.stringify(inst));
     }
     let pz = await potwierdzenie();
     sprawdz(w("po zapisie: zapis_gotowe, „Napisz nową wiadomość” aktywne z mailto, komunikat po zapisie"),
@@ -1110,21 +2755,24 @@ async function proba() {
   // Podwójne kliknięcie myszą z protokołu DevTools. Atrapa nie odpowiada, więc drugie kliknięcie
   // trafia w trakcie wysyłki; po limicie czasu (w próbie 2 s) przycisk jest znów aktywny.
   await wpisz("#p-adres", `brak-odpowiedzi@${D}`, "input");
+  await czekajNaPrzycisk("#wyslij");
   const [x3b, y3b] = await js("(() => { const b = document.querySelector('#wyslij'); b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
   const przedPodwojnym = zgloszenia().length;
   for (const clickCount of [1, 2]) {
     await strona("Input.dispatchMouseEvent", { type: "mousePressed", x: x3b, y: y3b, button: "left", clickCount });
     await strona("Input.dispatchMouseEvent", { type: "mouseReleased", x: x3b, y: y3b, button: "left", clickCount });
   }
-  await czekaj(300);
+  await czekajNa(async () => zgloszenia().length > przedPodwojnym, 5000);
+  await poPrzeliczeniu();
   sprawdz("podwójne kliknięcie myszą „Wyślij zgłoszenie”: jedno żądanie, przycisk w trakcie nieaktywny",
     zgloszenia().length - przedPodwojnym === 1 && !(await stan6()).aktywny, String(zgloszenia().length - przedPodwojnym));
-  await czekaj(2600);
+  await koniecWysylki("#wyslij");
   // Dwa kliknięcia w jednym zadaniu strony, odpowiedź 200.
   await wpisz("#p-adres", `jan@${D}`, "input");
+  await czekajNaPrzycisk("#wyslij");
   const przedDwoma = zgloszenia().length;
   await js("(() => { const b = document.querySelector('#wyslij'); b.click(); b.click(); })()");
-  await czekaj(800);
+  await poWyslaniu("#wyslij", przedDwoma, 1, true);
   sprawdz("dwa kliknięcia „Wyślij zgłoszenie” jedno po drugim: jedno żądanie, ekran po wysłaniu",
     zgloszenia().length - przedDwoma === 1 && (await stan6()).wyslane, String(zgloszenia().length - przedDwoma));
   const zadania3b = zdarzenia.filter((z) => z.method === "Network.requestWillBeSent" && z.params.request.url === ZGLOSZENIE).slice(-2);
@@ -1230,7 +2878,7 @@ async function proba() {
     wpisz('#p-magazyn_pojemnosc_kwh', '10');
   })()`);
   await wybierzZListy("2026-01");
-  await czekaj(600);
+  await poPrzeliczeniu();
   sprawdz("formularz: komplet pól, zapis możliwy", (await zapisMozliwy()) && (await js("document.querySelector('#faktura-brak').hidden")));
   await wpisz('[data-miesiac="magazyn_od"] [data-czesc="miesiac"]', "04");
   await czekaj(300);
@@ -1241,7 +2889,6 @@ async function proba() {
   const pojemnosc = () => js(`(() => { const u = document.querySelector('#pojemnosc-brak');
     return { widac: !u.hidden, tekst: u.textContent, klasa: u.className, pod: u.previousElementSibling?.id }; })()`);
   await wpisz("#p-magazyn_pojemnosc_kwh", "", "input");
-  await czekaj(400);
   let poj = await pojemnosc();
   sprawdz("magazyn „tak” bez pojemności: uwaga instalacja_pojemnosc_brak pod polem, zapis możliwy",
     poj.widac && poj.klasa === "uwaga" && poj.pod === "p-magazyn_pojemnosc_kwh" && (await zapisMozliwy()) &&
@@ -1250,7 +2897,6 @@ async function proba() {
   sprawdz("magazyn „nie”: bez uwagi o pojemności", !(await pojemnosc()).widac);
   await klik('input[name="magazyn"][value="tak"]');
   await wpisz("#p-magazyn_pojemnosc_kwh", "10", "input");
-  await czekaj(400);
   poj = await pojemnosc();
   sprawdz("po wpisaniu pojemności uwaga znika", !poj.widac && (await zapisMozliwy()), JSON.stringify(poj));
 
@@ -1263,9 +2909,11 @@ async function proba() {
     !podgladTeraz.includes('"sprzedawca"') && !podgladTeraz.includes('"oplata_mocowa_zl_mies"') && !podgladTeraz.includes("2026-01-01"), podgladTeraz);
   sprawdz("opusty: bez uwagi o brakujących polach, zapis możliwy", (await js("document.querySelector('#faktura-brak').hidden")) && (await zapisMozliwy()));
   await dalej();
-  sprawdz("opusty: krok 3 bez pól, z tekstem o opustach", (await krok()) === 3 && !(await widoczny("#cena-kontener")) &&
-    (await js("(() => { const u = document.querySelector('#krok-cena > [data-tekst=\"faktura_opusty\"]'); return !u.hidden && u.getClientRects().length > 0 && u.textContent.startsWith('Raportu dla systemu opustów'); })()")));
+  // Przy opustach kreator pomija krok 3: „Dalej” z kroku 2 prowadzi do kroku 4, a „Wstecz” z kroku 4 do kroku 2.
+  sprawdz("opusty: „Dalej” z kroku 2 pomija krok 3 i prowadzi do kroku 4 (napis „Krok 4 z 6”, cztery odcinki paska)",
+    (await stanKreatora()).krok === 4 && (await stanKreatora()).napis === "Krok 4 z 6" && (await stanKreatora()).pasek === 4);
   await wstecz();
+  sprawdz("opusty: „Wstecz” z kroku 4 prowadzi do kroku 2", (await krok()) === 2);
   await klik('input[name="system_rozliczenia"][value="net_billing_rce"]');
   podgladTeraz = await fakturyWPodgladzie();
   sprawdz("po powrocie z opustów wpisane wartości wracają na stronę i do podglądu",
@@ -1285,7 +2933,6 @@ async function proba() {
   sprawdz("cena dynamiczna: jedno pole, bez wyboru stref, własna etykieta",
     dyn.tryb && dyn.pola === 1 && dyn.etykieta === "Średnia cena energii z faktury, netto, zł/kWh" && dyn.aria === dyn.etykieta, JSON.stringify(dyn));
   await wpisz("#p-cena", "2,10", "input");
-  await czekaj(500);
   sprawdz("cena dynamiczna 2,10: uwaga o nietypowej cenie, zapis możliwy",
     (await widoczny("#faktura-cena-nietypowa")) && (await zapisMozliwy()) && (await tekstEl("#podglad")).includes('"cena_energii_netto_zl_kwh": "2.10"'));
   await klik('input[name="rodzaj_ceny"][value="stala"]');
@@ -1363,21 +3010,21 @@ async function proba() {
   const plakietkiTeraz = () => js("[...document.querySelectorAll('.plakietka')].map(e => e.textContent)");
   const tekstPliku = (i) => js(`document.querySelectorAll('.plik')[${i}]?.textContent ?? ""`);
   await otworz();
-  // Liczy odczyty plików przez stronę: pliki spoza pierwszej dziesiątki nie mogą trafić do pamięci.
+  // Liczy odczyty plików przez stronę: pliki spoza pierwszych dwunastu nie mogą trafić do pamięci.
   await js("window.__odczyty = 0; const odczyt = File.prototype.arrayBuffer; File.prototype.arrayBuffer = function () { window.__odczyty++; return odczyt.call(this); };");
   await ustawPliki(plikiDni, 3000);
   const odczytanePliki = await js("window.__odczyty");
   const dwanascie = await plakietkiTeraz();
-  sprawdz("12 plików: 10 przyjętych, 11. i 12. odrzucone", dwanascie.length === 12 && dwanascie.slice(0, 10).every((p) => p === "Przyjęty") && dwanascie.slice(10).every((p) => p === "Odrzucony"), dwanascie.join(", "));
-  sprawdz("11. plik z komunikatem o limicie 10 plików", (await tekstPliku(10)).includes("najwyżej 10 plików"));
-  sprawdz("12 plików: strona odczytała tylko pierwsze 10, pozostałe nie trafiły do pamięci", odczytanePliki === 10, String(odczytanePliki));
+  sprawdz("14 plików: 12 przyjętych, 13. i 14. odrzucone", dwanascie.length === 14 && dwanascie.slice(0, 12).every((p) => p === "Przyjęty") && dwanascie.slice(12).every((p) => p === "Odrzucony"), dwanascie.join(", "));
+  sprawdz("13. plik z komunikatem o limicie 12 plików", (await tekstPliku(12)).includes("Do jednego zgłoszenia możesz dodać najwyżej 12 plików."));
+  sprawdz("14 plików: strona odczytała tylko pierwsze 12, pozostałe nie trafiły do pamięci", odczytanePliki === 12, String(odczytanePliki));
   await js("document.querySelectorAll('.plik')[0].querySelector('button').click()");
   await czekaj(1500);
   const poUsunieciu = await plakietkiTeraz();
-  sprawdz("po usunięciu pliku z pierwszej dziesiątki następny jest czytany", poUsunieciu.length === 11 && poUsunieciu.slice(0, 10).every((p) => p === "Przyjęty") && poUsunieciu[10] === "Odrzucony", poUsunieciu.join(", "));
+  sprawdz("po usunięciu pliku z pierwszych dwunastu następny jest czytany", poUsunieciu.length === 13 && poUsunieciu.slice(0, 12).every((p) => p === "Przyjęty") && poUsunieciu[12] === "Odrzucony", poUsunieciu.join(", "));
 
-  // Odczyt pliku w toku. Na liście jest już 11 plików, więc ten plik jest dwunasty, poza pierwszą
-  // dziesiątką: strona go nie czyta. Sprawdzany jest więc stan blokady, który strona ustawia przed
+  // Odczyt pliku w toku. Na liście jest już 13 plików, więc ten plik jest czternasty, poza pierwszymi
+  // dwunastoma: strona go nie czyta. Sprawdzany jest więc stan blokady, który strona ustawia przed
   // odczytem (w tym samym zadaniu co zmiana pola wyboru), nie sam odczyt: pole wyboru, przyciski
   // „Usuń” i „Dalej” nieaktywne, etykieta „Dodaj plik” wygląda na nieaktywną; po chwili wszystko wraca.
   const odczyt = await js(`(async () => {
@@ -1431,7 +3078,6 @@ async function proba() {
   const podpowiedziNazw = await js(`Object.fromEntries(["sprzedawca_nazwa", "taryfa_nazwa", "oplaty_stale_inne"].map((p) => { const e = document.querySelector('[data-pole="' + p + '"] > .podpowiedz'); return [p, Boolean(e) && !e.hidden && e.textContent.startsWith("Wpisz tylko nazwę z faktury")]; }))`);
   sprawdz("podpowiedź przy każdym polu na nazwę (sprzedawca, taryfa, opłaty stałe): stale w polu, nie schowana", Object.values(podpowiedziNazw).every(Boolean), JSON.stringify(podpowiedziNazw));
   await wpisz("#p-taryfa_nazwa", "Taryfa PPE", "input");
-  await czekaj(600);
   const POLA = "W polach wpisanych ręcznie jest coś";
   sprawdz("słowo PPE w polu: komunikat w kroku 6 przy zapisie i wysyłce, nie pod listą plików",
     (await tekstEl("#zapis-powod")).startsWith(POLA) && !(await js("document.querySelector('#zapis-powod').hidden")) &&
@@ -1448,21 +3094,20 @@ async function proba() {
   await js("document.querySelectorAll('.plik')[1].querySelector('button').click()");
   await czekaj(800);
   await wpisz("#p-taryfa_nazwa", "Taryfa X", "input");
-  await czekaj(600);
   sprawdz("po poprawie pola blokada znika, także komunikat kroku", !(await tekstEl("#zapis-powod")).includes(POLA) && (await zapisMozliwy()) && (await stanKreatora()).komunikat === false);
   // Pole w zwiniętych opłatach stałych, w drugim wierszu: „Dalej” rozwija opłaty i daje fokus
   // nazwie.
   await js("document.querySelector('details.oplaty').open = false; document.querySelector('#dodaj-oplate').click();");
   await js(`(() => { const wpisz = (s, v) => { const e = document.querySelector(s); e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); };
     wpisz('#p-oplata-1-nazwa', 'Opłata PPE'); wpisz('#p-oplata-1-kwota', '1,00'); })()`);
-  await czekaj(600);
+  await poPrzeliczeniu();
   await dalej();
   st = await stanKreatora();
   sprawdz("słowo PPE w nazwie opłaty w drugim wierszu i „Dalej”: krok 3 zostaje, opłaty rozwinięte, fokus na nazwie opłaty",
     st.krok === 3 && st.komunikat === BLOKADA_POL && st.fokus === "p-oplata-1-nazwa" && (await js("document.querySelector('details.oplaty').open")), JSON.stringify(st));
   await js(`(() => { const wpisz = (s, v) => { const e = document.querySelector(s); e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); };
     wpisz('#p-oplata-1-nazwa', ''); wpisz('#p-oplata-1-kwota', ''); })()`);
-  await czekaj(600);
+  await poPrzeliczeniu();
   sprawdz("po wyczyszczeniu nazwy opłaty blokada i komunikat kroku znikają", (await zapisMozliwy()) && (await stanKreatora()).komunikat === false);
   await ustawPliki([plikInnyPunkt]);
   sprawdz("sama blokada z plików: ogólny powód w kroku 6", (await tekstEl("#zapis-powod")) === "Narzędzie nie utworzy pliku ZIP, dopóki nie zniknie problem opisany wyżej.");
@@ -1476,21 +3121,19 @@ async function proba() {
     await naKrok(2);
     const pola2 = await js("[...document.querySelectorAll('#krok-faktura [data-pole]')].map(e => e.dataset.pole)");
     const pola3 = await js("[...document.querySelectorAll('#krok-cena [data-pole]')].map(e => e.dataset.pole)");
-    sprawdz(w("kolejność pytań: krok 2 (system, sprzedawca, miesiąc, korekta), krok 3 (rodzaj ceny, taryfa, cena, opłaty)"),
+    sprawdz(w("kolejność pytań: krok 2 (system, sprzedawca, miesiąc, korekta), krok 3 (rodzaj ceny, rodzaj umowy, taryfa, cena, opłaty)"),
       JSON.stringify(pola2) === JSON.stringify(["system_rozliczenia", "sprzedawca", "sprzedawca_nazwa", "okres_miesiac", "okres_od", "okres_do", "rodzaj_faktury"]) &&
-      JSON.stringify(pola3) === JSON.stringify(["rodzaj_ceny", "taryfa", "taryfa_nazwa", "cena_energii_netto_zl_kwh", "oplata_mocowa_zl_mies", "oplata_abonamentowa_zl_mies", "oplata_stala_sieciowa_zl_mies", "oplata_przejsciowa_zl_mies", "oplaty_stale_inne"]),
+      JSON.stringify(pola3) === JSON.stringify(["rodzaj_ceny", "rodzaj_umowy", "taryfa", "taryfa_nazwa", "cena_energii_netto_zl_kwh", "oplata_mocowa_zl_mies", "oplata_abonamentowa_zl_mies", "oplata_stala_sieciowa_zl_mies", "oplata_przejsciowa_zl_mies", "oplaty_stale_inne"]),
       JSON.stringify([pola2, pola3]));
 
     // Sprzedawca z listy wpisany jako „inny” (krok 2).
     await klik('input[name="sprzedawca"][value="inny"]');
     const naLiscie = () => js(`(() => { const u = document.querySelector('#sprzedawca-na-liscie'); return !u.hidden && u.getClientRects().length > 0 && u.className === 'uwaga' && u.textContent; })()`);
     await wpisz("#p-sprzedawca_nazwa", "Tauron Sprzedaż", "input");
-    await czekaj(500);
     sprawdz(w("„inny” + „Tauron Sprzedaż”: uwaga sprzedawca_na_liscie pod polem, zapis możliwy"),
       (await naLiscie()) === "Ten sprzedawca jest na liście powyżej. Możesz go tam wybrać albo zostawić swój wpis." && (await zapisMozliwy()) &&
       (await tekstEl("#podglad")).includes('"sprzedawca_nazwa": "Tauron Sprzedaż"'), String(await naLiscie()));
     await wpisz("#p-sprzedawca_nazwa", "Moja spółdzielnia", "input");
-    await czekaj(500);
     sprawdz(w("„inny” + „Moja spółdzielnia”: bez uwagi"), (await naLiscie()) === false);
     await klik('input[name="sprzedawca"][value="tauron_sprzedaz"]');
     sprawdz(w("inny sprzedawca z listy: uwaga znika"), (await naLiscie()) === false);
@@ -1515,9 +3158,10 @@ async function proba() {
     // Opusty chowają pola w krokach 2 i 3.
     await klik('input[name="system_rozliczenia"][value="opusty"]');
     sprawdz(w("opusty: pola kroku 2 schowane, tekst o opustach przy systemie rozliczenia"), !(await widoczny("#faktura-pola")) && (await widoczny('[data-pole="system_rozliczenia"] .uwaga')));
-    await naKrok(3);
-    sprawdz(w("opusty: krok 3 bez pól, z tekstem o opustach"), !(await widoczny("#cena-kontener")) && (await widoczny('#krok-cena > [data-tekst="faktura_opusty"]')));
-    await naKrok(2);
+    await dalej();
+    sprawdz(w("opusty: krok 3 jest pomijany („Dalej” z kroku 2 prowadzi do kroku 4), zdanie o opustach tylko w kroku 2"), (await krok()) === 4 &&
+      (await js("document.querySelectorAll('[data-tekst=\"faktura_opusty\"]').length")) === 1 && !(await js("Boolean(document.querySelector('#krok-cena [data-tekst=\"faktura_opusty\"]'))")));
+    await wstecz();
     await klik('input[name="system_rozliczenia"][value="net_billing_rce"]');
     await naKrok(3);
 
@@ -1551,7 +3195,7 @@ async function proba() {
       await js("(() => { const e = document.querySelector('#p-cena'); e.focus(); e.select(); })()");
       await strona("Input.insertText", { text: tekst });
       await js("document.querySelector('#p-cena').blur()");
-      await czekaj(400);
+      await poPrzeliczeniu();
     };
     await wpiszCene("1");
     sprawdz(w("cena „1” po wyjściu z pola: „1,00”, w faktury.json \"1.00\""),
@@ -1572,7 +3216,7 @@ async function proba() {
       await js(`(() => { const e = document.querySelector(${JSON.stringify(wybor)}); e.focus(); e.select(); })()`);
       await strona("Input.insertText", { text: tekst });
       await js(`document.querySelector(${JSON.stringify(wybor)}).blur()`);
-      await czekaj(400);
+      await poPrzeliczeniu();
     };
     const wartoscPola = (wybor) => js(`document.querySelector(${JSON.stringify(wybor)}).value`);
     await wpiszCene(",3");
@@ -1624,7 +3268,7 @@ async function proba() {
       const widac = (s) => { const x = document.querySelector(s); return !x.hidden && x.getClientRects().length > 0; };
       return { gotowe: widac('#zapis-gotowe'), poZapisie: widac('#po-zapisie'), href: document.querySelector('#mailto').hasAttribute('href'),
         zablokowany: document.querySelector('#zapisz').disabled }; })()`);
-    await czekaj(1000);
+    await poPrzeliczeniu();
     sprawdz(w("zła cena i kliknięcie zapisu przed przeliczeniem: bez potwierdzenia i komunikatu po zapisie, wiadomość bez href, bez nowego pliku"),
       !tuzPo.gotowe && !tuzPo.poZapisie && !tuzPo.href && tuzPo.zablokowany && zapisy() === przed + 1 && JSON.stringify(await stanZapisu()) === JSON.stringify({ gotowe: false, poZapisie: false, href: false }), JSON.stringify(tuzPo));
     await wpisz("#p-cena", "0,62");
@@ -1644,7 +3288,7 @@ async function proba() {
       naglowek.tekst === "ProsumentLab" && naglowek.href === "/" && naglowek.target === "_blank" && naglowek.rel === "noopener noreferrer" && naglowek.widoczny, JSON.stringify(naglowek));
     sprawdz(w("krok 1: akapit o operatorze widoczny pod opisem"),
       JSON.stringify(naglowek.akapity) === JSON.stringify(["wstep_opis", "wstep_operator"]) &&
-      naglowek.operator === "Na razie narzędzie przyjmuje pliki z eLicznika Taurona. Nad plikami od innych operatorów pracujemy.", JSON.stringify(naglowek));
+      naglowek.operator === TEKSTY.wstep_operator, JSON.stringify(naglowek));
 
     await naKrok(3);
     const stanCen = () => js(`(() => { const widac = (s) => { const e = document.querySelector(s); return Boolean(e) && !e.hidden && e.getClientRects().length > 0; };
@@ -1677,11 +3321,9 @@ async function proba() {
     sprawdz(w("G12: pola cen w strefach mają inputmode=decimal"), JSON.stringify(await js("[...document.querySelectorAll('#cena-pola input')].map((e) => e.getAttribute('inputmode'))")) === JSON.stringify(["decimal", "decimal"]));
     const bladCeny = () => tekstEl('[data-pole="cena_energii_netto_zl_kwh"] > .blad');
     await wpisz("#p-cena-0", "0,60", "input");
-    await czekaj(500);
     sprawdz(w("G12, cena tylko w jednym polu: błąd faktura_strefy_liczba, zapis zablokowany"),
       (await bladCeny()) === "Wpisz wartość w każdej strefie albo wyczyść te pola." && !(await zapisMozliwy()), await bladCeny());
     await wpisz("#p-cena-1", "0,60", "input");
-    await czekaj(500);
     sprawdz(w("G12, ta sama cena w obu polach: bez błędu, zapis możliwy, dwie ceny w faktury.json"),
       (await bladCeny()) === "" && (await zapisMozliwy()) && /"cena_energii_netto_zl_kwh": \[\s*"0\.60",\s*"0\.60"\s*\]/.test(await tekstEl("#podglad")), await bladCeny());
 
@@ -1699,7 +3341,6 @@ async function proba() {
     ]) {
       await klik(`input[name="taryfa"][value="${taryfa}"]`);
       for (const [i, c] of ceny.entries()) await wpisz(`#p-cena-${i}`, c, "input");
-      await czekaj(500);
       const k = await kolejnosc();
       sprawdz(w(`${taryfa}, ceny ${ceny.join(" / ")}: uwaga o kolejności z nazwami „${drozsza}” i „${tansza}”, kod w zgloszenie.json, zapis możliwy`),
         k.widac === ZAMIENIONE(drozsza, tansza) && k.klasa === "uwaga" && k.wZgloszeniu && (await bladCeny()) === "" && (await zapisMozliwy()), JSON.stringify(k));
@@ -1708,14 +3349,12 @@ async function proba() {
     sprawdz(w("uwaga o kolejności cen nie zatrzymuje „Dalej”"), (await krok()) === 4 && (await stanKreatora()).komunikat === false);
     await wstecz();
     for (const [i, c] of ["0,60", "0,70", "0,40"].entries()) await wpisz(`#p-cena-${i}`, c, "input");
-    await czekaj(500);
     sprawdz(w("G13, ceny w zwykłej kolejności: uwaga znika"), (await kolejnosc()).widac === false && !(await kolejnosc()).wZgloszeniu);
     await klik('input[name="taryfa"][value="inna"]');
     await klik('input[name="cena_tryb"][value="strefy"]');
     await klik("#dodaj-strefe");
     await wpisz("#p-cena-0", "0,40", "input");
     await wpisz("#p-cena-1", "0,70", "input");
-    await czekaj(500);
     sprawdz(w("taryfa „inna”, ceny rosnące: bez sprawdzenia kolejności"), (await kolejnosc()).widac === false && !(await kolejnosc()).wZgloszeniu, JSON.stringify(await kolejnosc()));
     // Taryfa „inna”: błąd ceny zatrzymuje „Dalej”, a fokus dostaje pole ceny, nie przełącznik
     // jednej ceny i cen w strefach, który stoi w tym samym polu przed polami cen.
@@ -1723,31 +3362,40 @@ async function proba() {
     await klik("#dodaj-strefe");
     await wpisz("#p-cena-1", "", "input");
     await wpisz("#p-cena-2", "0,80", "input");
-    await czekaj(500);
     await dalej();
     let st = await stanKreatora();
     sprawdz(w("taryfa „inna”, puste pole w środku stref i „Dalej”: krok 3 zostaje, błąd liczby stref, fokus na pustym polu „strefa 2”"),
       st.krok === 3 && st.komunikat === KOMUNIKAT_CENY && st.fokus === "p-cena-1" && (await bladCeny()) === "Wpisz wartość w każdej strefie albo wyczyść te pola.", JSON.stringify(st));
     await wpisz("#p-cena-1", "51", "input");
-    await czekaj(500);
     await dalej();
     st = await stanKreatora();
     sprawdz(w("taryfa „inna”, cena „51” w strefie 2 i „Dalej”: krok 3 zostaje, fokus na polu „strefa 2”"),
       st.krok === 3 && st.komunikat === KOMUNIKAT_CENY && st.fokus === "p-cena-1", JSON.stringify(st));
     await klik('input[name="cena_tryb"][value="jedna"]');
     await wpisz("#p-cena", "51", "input");
-    await czekaj(500);
     await dalej();
     st = await stanKreatora();
     sprawdz(w("taryfa „inna”, jedna cena „51” i „Dalej”: krok 3 zostaje, fokus na polu ceny, nie na przełączniku"),
       st.krok === 3 && st.komunikat === KOMUNIKAT_CENY && st.fokus === "p-cena", JSON.stringify(st));
     await wpisz("#p-cena", "", "input");
-    await czekaj(500);
     await klik('input[name="cena_tryb"][value="jedna"]');
+    // Grupa ze stałą liczbą stref (G12 i G13), jedna strefa pusta: „Dalej” zatrzymane, a fokus dostaje
+    // dokładnie puste pole ceny, w każdym miejscu listy.
+    for (const [grupa, ceny, pusta] of [
+      ["g12", ["0,60", "0,40"], 1], ["g12", ["0,60", "0,40"], 0],
+      ["g13", ["0,60", "0,70", "0,40"], 2], ["g13", ["0,60", "0,70", "0,40"], 1], ["g13", ["0,60", "0,70", "0,40"], 0],
+    ]) {
+      await klik(`input[name="taryfa"][value="${grupa}"]`);
+      for (const [i, c] of ceny.entries()) await wpisz(`#p-cena-${i}`, i === pusta ? "" : c, "input");
+      await dalej();
+      st = await stanKreatora();
+      sprawdz(w(`${grupa}, pusta strefa ${pusta + 1} z ${ceny.length} i „Dalej”: krok 3 zostaje, błąd liczby stref, fokus na pustym polu ceny`),
+        st.krok === 3 && st.komunikat === KOMUNIKAT_CENY && st.fokus === `p-cena-${pusta}` && (await bladCeny()) === "Wpisz wartość w każdej strefie albo wyczyść te pola.", JSON.stringify(st));
+    }
     await klik('input[name="taryfa"][value="g12"]');
+    await js("(() => { const e = document.querySelector('#p-cena-2'); if (e) { e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); } })()");
     await wpisz("#p-cena-0", "0,60", "input");
     await wpisz("#p-cena-1", "0,60", "input");
-    await czekaj(500);
     await klik('input[name="rodzaj_ceny"][value="dynamiczna"]');
     sprawdz(w("G12 przy cenie dynamicznej: jedno pole, bez wyboru i podpowiedzi, pomoc z tabelą Taurona"),
       JSON.stringify(await stanCen()) === JSON.stringify({ wybor: false, podpowiedz: false, etykiety: ["Średnia cena energii z faktury, netto, zł/kWh"] }) &&
@@ -1755,10 +3403,8 @@ async function proba() {
     await klik('input[name="rodzaj_ceny"][value="stala"]');
     await klik('input[name="taryfa"][value="g11"]');
     await wpisz("#p-cena", "1,80", "input");
-    await czekaj(500);
     sprawdz(w("G11, cena 1,80: bez uwagi o nietypowej cenie"), !(await widoczny("#faktura-cena-nietypowa")) && (await tekstEl("#podglad")).includes('"cena_energii_netto_zl_kwh": "1.80"'));
     await wpisz("#p-cena", "2,10", "input");
-    await czekaj(500);
     sprawdz(w("G11, cena 2,10: uwaga o nietypowej cenie, zapis możliwy"),
       (await widoczny("#faktura-cena-nietypowa")) && (await zapisMozliwy()) && (await tekstEl("#podglad")).includes('"cena_energii_netto_zl_kwh": "2.10"'));
     sprawdz(w(`${px} px: bez poziomego przewijania`), await bezPrzewijaniaWPoziomie(px));
@@ -1816,8 +3462,10 @@ async function proba() {
     sprawdz(w("styczeń 2026 z listy: dwie listy schowane, okres w faktury.json, bez uwagi o okresie spoza danych"),
       !s.dwie && (await okresWPliku("2026-01-01", "2026-01-31")) && !(await widoczny("#faktura-poza-zakresem")), JSON.stringify(s));
     const aria = await js(`(() => { const l = document.querySelector('#p-okres-lista');
-      return [document.getElementById(l.getAttribute('aria-labelledby'))?.textContent, document.getElementById(l.getAttribute('aria-describedby'))?.textContent?.slice(0, 20)]; })()`);
-    sprawdz(w("lista z pliku: etykieta z legendy pola, opis z podpowiedzi"), JSON.stringify(aria) === JSON.stringify(["Miesiąc, za który jest faktura", "Na liście są pełne m"]), JSON.stringify(aria));
+      return [l.getAttribute('aria-label'), l.hasAttribute('aria-labelledby'), document.getElementById(l.getAttribute('aria-describedby'))?.textContent?.slice(0, 20),
+        document.querySelector('[data-pole="okres_miesiac"] legend').textContent.replace(/^2/, '')]; })()`);
+    sprawdz(w("lista z pliku: nazwa „wybierz miesiąc” z pustej pozycji, legenda pola jako jedyna etykieta grupy (bez powtórzenia w liście), opis z podpowiedzi"),
+      JSON.stringify(aria) === JSON.stringify(["wybierz miesiąc", false, "Na liście są pełne m", "Miesiąc, za który jest faktura"]), JSON.stringify(aria));
     await js("document.querySelector('#p-okres-lista').focus()");
     const tabZListy = await tab();
     sprawdz(w("Tab przy miesiącu z listy: z listy do pola wyboru „inny okres”"), tabZListy === "p-okres-inny", tabZListy);
@@ -1884,6 +3532,75 @@ async function proba() {
     s = await stanMiesiaca();
     sprawdz(w("lista z pliku znika przy pustej pozycji: dwie listy puste, bez schowanego wcześniej wyboru"), !s.lista && s.dwie && s.wartosciDwoch === "/", JSON.stringify(s));
 
+    // Pozostałe przejścia stanu listy przy zmianie listy plików.
+    // (a) Lista pojawia się po niepełnym wyborze w dwóch listach (sam miesiąc): wybór zostaje jako „inny miesiąc”,
+    // a niepełny wybór dalej zatrzymuje „Dalej”.
+    await otworz();
+    await ustawPliki([plikiDni[0]]);
+    await naKrok(2);
+    await wpisz('[data-miesiac="okres_miesiac"] [data-czesc="miesiac"]', "05");
+    await czekaj(300);
+    await naKrok(1);
+    await ustawPliki([plikStyczen]);
+    await naKrok(2);
+    s = await stanMiesiaca();
+    sprawdz(w("lista pojawia się po niepełnym wyborze (sam miesiąc): „inny miesiąc”, dwie listy z samym miesiącem"), s.lista && s.wartosc === "inny" && s.dwie && s.wartosciDwoch === "05/", JSON.stringify(s));
+    await dalej();
+    sprawdz(w("niepełny wybór po pojawieniu się listy: „Dalej” zatrzymane, instalacja_miesiac_niepelny przy polu"),
+      (await krok()) === 2 && (await tekstEl('[data-pole="okres_miesiac"] > .blad')) === "Wybierz miesiąc i rok albo zostaw oba pola puste.", await tekstEl('[data-pole="okres_miesiac"] > .blad'));
+    // (b) Lista pojawia się przy pustych dwóch listach: pusta pozycja, dwie listy schowane.
+    await otworz();
+    await ustawPliki([plikiDni[0]]);
+    await naKrok(2);
+    await naKrok(1);
+    await ustawPliki([plikStyczen]);
+    await naKrok(2);
+    s = await stanMiesiaca();
+    sprawdz(w("lista pojawia się przy pustych dwóch listach: pusta pozycja, dwie listy schowane, bez okresu w faktury.json"),
+      s.lista && s.wartosc === "" && !s.dwie && !(await fakturyWPodgladzie()).includes('"okres_od"'), JSON.stringify(s));
+    // (c) Pusta pozycja zostaje pustą pozycją po dodaniu kolejnego pliku.
+    await naKrok(1);
+    await ustawPliki([plikRok]);
+    await naKrok(2);
+    s = await stanMiesiaca();
+    sprawdz(w("pusta pozycja po dodaniu kolejnego pliku: dalej pusta, dwie listy schowane"), s.lista && s.wartosc === "" && !s.dwie && s.pozycje.length > 3, JSON.stringify(s));
+    // (d) „Inny miesiąc” wybrany, a lista z pliku znika: dwie listy zostają z wybranym miesiącem i rokiem.
+    await otworz();
+    await ustawPliki([plikiDni[0], plikStyczen]);
+    await naKrok(2);
+    await wybierzMiesiac("05", "2025");
+    await czekaj(300);
+    await naKrok(1);
+    await usunPlik(1);
+    await naKrok(2);
+    s = await stanMiesiaca();
+    sprawdz(w("„inny miesiąc” i znikająca lista: dwie listy z majem 2025, okres w faktury.json bez zmian"),
+      !s.lista && s.dwie && s.wartosciDwoch === "05/2025" && (await okresWPliku("2025-05-01", "2025-05-31")), JSON.stringify(s));
+
+    // Lata w listach miesiąca i roku powstają od dzisiejszej daty przy każdym wejściu do kroku z listą, a nie raz
+    // przy otwarciu strony: po przełomie roku (data przesunięta o rok) pojawia się nowy rok, wybrany rok zostaje.
+    const rokDzis = Number(await js("new Date().getFullYear()"));
+    const latListy = (wybor) => js(`[...document.querySelectorAll(${JSON.stringify(wybor)} + ' [data-czesc="rok"] option')].map((o) => o.value)`);
+    const lataFakturyOczekiwane = ["", ...Array.from({ length: rokDzis + 1 - 2022 + 1 }, (_, i) => String(rokDzis + 1 - i))];
+    await otworz();
+    await ustawPliki([plikiDni[0]]);
+    await naKrok(2);
+    await wybierzMiesiac("05", "2024");
+    await czekaj(300);
+    await js(`(() => { const D = Date; window.__probaDate = D;
+      window.Date = class extends D { getFullYear() { return super.getFullYear() + 1; } }; })()`);
+    await naKrok(1);
+    await naKrok(2);
+    const lataFaktury = await latListy('[data-miesiac="okres_miesiac"]');
+    sprawdz(w("po przełomie roku lata w listach miesiąca faktury liczone od nowej daty przy wejściu do kroku 2, wybrany rok zostaje"),
+      JSON.stringify(lataFaktury) === JSON.stringify(lataFakturyOczekiwane) &&
+      (await wartosciMiesiaca()) === "05/2024" && (await okresWPliku("2024-05-01", "2024-05-31")), JSON.stringify(lataFaktury));
+    await naKrok(4);
+    const lataMagazynu = await latListy('[data-miesiac="magazyn_od"]');
+    sprawdz(w("po przełomie roku lata w listach miesiąca magazynu i zmian liczone od nowej daty przy wejściu do kroku 4"),
+      lataMagazynu[1] === String(rokDzis + 1) && lataMagazynu.at(-1) === String(ROK_MIN) && (await latListy('[data-zmiana] .miesiac-rok'))[1] === String(rokDzis + 1), JSON.stringify(lataMagazynu.slice(0, 3)));
+    await js("window.Date = window.__probaDate");
+
     // Plik z danymi do końca bieżącego miesiąca: ten miesiąc jest na liście, a jego wybór to błąd
     // pola; „Dalej” zatrzymuje się z fokusem na liście z pliku.
     await otworz();
@@ -1901,6 +3618,14 @@ async function proba() {
   await proba014("komputer", 1280);
   await proba015("komputer", 1280);
   await probaMiesiacaFaktury("komputer", 1280);
+  if (CZESC !== "kreator") {
+    await probaOgolna("komputer", 1280);
+    await probaWiadomosci("komputer", 1280);
+    await probaNowychPol("komputer", 1280);
+    await probaSerii("komputer", 1280);
+    await probaWyscigu();
+    await probaBombyZip();
+  }
 
   // 7. Telefon: 390 px i ekran dotykowy z emulacji DevTools (pointer: coarse).
   await strona("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
@@ -1911,6 +3636,12 @@ async function proba() {
   await proba014("telefon", 390);
   await proba015("telefon", 390);
   await probaMiesiacaFaktury("telefon", 390);
+  if (CZESC !== "kreator") {
+    await probaOgolna("telefon", 390);
+    await probaWiadomosci("telefon", 390);
+    await probaNowychPol("telefon", 390);
+    await probaSerii("telefon", 390);
+  }
   await strona("Emulation.setTouchEmulationEnabled", { enabled: false });
   await szerokosc(1280);
   biezacaSzerokosc = 1280;
@@ -1932,40 +3663,9 @@ async function proba() {
   const najwiekszyOdczyt = await js("window.__najwiekszyOdczyt");
   sprawdz("zmiana pola przy czterech plikach rocznych nie czyta plików od nowa (największy odczyt tekstu poniżej 64 KiB)", najwiekszyOdczyt > 0 && najwiekszyOdczyt < 65536, `${najwiekszyOdczyt} B`);
 
-  // 9. Sieć, konsola, polityka treści, przechowywanie w przeglądarce.
-  // Zdarzenia sieci pochodzą z karty ze stroną, więc sprawdzenie dotyczy zapytań strony. Ruch samej
-  // przeglądarki jest poza nim; ten wyłączają flagi przy starcie.
-  const zapytania = zdarzenia.filter((z) => z.method === "Network.requestWillBeSent").map((z) => ({ url: z.params.request.url, metoda: z.params.request.method }));
-  // Jedyny dopuszczony adres data: to wbudowana ikona kalendarza pola daty w Chrome (obrazek SVG),
-  // nie zapytanie strony. blob: to ZIP zapisywany przez stronę.
-  const obce = zapytania.filter(({ url }) => !url.startsWith(ADRES) && !url.startsWith(ADRES_INNY) && !url.startsWith("blob:") && !url.startsWith("data:image/svg+xml"));
-  sprawdz("karta: żadnych zapytań poza 127.0.0.1 (także pod nazwą proba.invalid)", obce.length === 0, obce.map((z) => z.url).join(", "));
-  const wlasne = zapytania.filter(({ url }) => url.startsWith(ADRES) || url.startsWith(ADRES_INNY)).map(({ url, metoda }) => ({ sciezka: new URL(url).pathname, metoda }));
-  const zle = wlasne.filter(({ sciezka, metoda }) => !(metoda === "GET" && /^\/(?:[A-Za-z0-9_\-/]+\.(?:js|css|svg|woff2|ico))?$/.test(sciezka)) && !(metoda === "POST" && sciezka === "/zgloszenie/"));
-  sprawdz("karta: zapytania tylko o pliki strony i POST pod /zgloszenie/", zle.length === 0, JSON.stringify([...new Set(zle.map((z) => `${z.metoda} ${z.sciezka}`))]));
-  sprawdz("karta: żądania pod /zgloszenie/ tylko metodą POST i tylko z kliknięcia wysyłki", zgloszenia().every((z) => z.method === "POST") && zgloszenia().length > 0, String(zgloszenia().length));
-  const bledy = zdarzenia
-    .filter((z) => z.method === "Runtime.exceptionThrown" ||
-      (z.method === "Runtime.consoleAPICalled" && ["error", "warning"].includes(z.params.type)) ||
-      (z.method === "Log.entryAdded" && ["error", "warning"].includes(z.params.entry.level)))
-    // Czcionki lokalnie nie istnieją (są na stronie), favicon.ico też: 404 rozpoznajemy po adresie.
-    // Odpowiedzi atrapy z kodem błędu (400, 413, 429, 503) i przerwane żądanie bez odpowiedzi
-    // przeglądarka wpisuje do konsoli z adresem /zgloszenie/; to zamierzone przypadki próby.
-    .filter((z) => !/favicon\.ico|\/czcionki\/|\/zgloszenie\/$/.test(z.params.entry?.url ?? ""))
-    // Przejście próby na inną stronę bez działania użytkownika: przeglądarka nie pokazuje pytania
-    // z beforeunload i odnotowuje to w konsoli (to potwierdza, że strona pytanie ustawiła).
-    .filter((z) => !(z.params.entry?.text ?? "").startsWith("Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture"))
-    // Zamierzona nieudana budowa ZIP-a w próbie 4b: strona zapisuje błąd w konsoli.
-    .filter((z) => !(z.method === "Runtime.consoleAPICalled" && JSON.stringify(z.params.args ?? []).includes("próba: zepsuta budowa ZIP-a")))
-    // Pod nazwą proba.invalid po HTTP (jak serwer próbny w sieci domowej) przeglądarka pomija
-    // nagłówek Cross-Origin-Opener-Policy, bo działa on tylko na stronie z HTTPS albo localhost.
-    .filter((z) => !((z.params.entry?.url ?? "").startsWith(ADRES_INNY) && (z.params.entry?.text ?? "").startsWith("The Cross-Origin-Opener-Policy header has been ignored")))
-    .map((z) => `${z.params.entry?.text ?? z.params.exceptionDetails?.exception?.description ?? JSON.stringify(z.params.args?.map((a) => a.value ?? a.description))} ${z.params.entry?.url ?? ""}`);
-  sprawdz("konsola bez błędów i naruszeń polityki treści", bledy.length === 0, bledy.join(" | "));
-  sprawdz("przechowywanie w przeglądarce puste", (await js("localStorage.length + sessionStorage.length + document.cookie.length")) === 0);
+  await koncowe();
 
-  process.stdout.write(`${wyniki.join("\n")}\n\nCzas przeliczenia po zmianie pola, 4 pliki roczne: ${czas.toFixed(0)} ms (mediana z 7)\n`);
-  return wyniki.some((w) => w.startsWith("BŁĄD")) ? 1 : 0;
+  return podsumowanie(`\nCzas przeliczenia po zmianie pola, 4 pliki roczne: ${czas.toFixed(0)} ms (mediana z 7)`);
 }
 
 let kodWyjscia = 3;

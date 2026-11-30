@@ -51,6 +51,9 @@ test("daty: dzień bez zera wiodącego, miesiąc z dwoma cyframi, „r.”", () 
   assert.equal(dataPolska({ rok: 2024, miesiac: 7, dzien: 1 }), "1.07.2024 r.");
   assert.equal(znacznikPolski("2026-10-25 03:00"), "25.10.2026 r., 03:00");
   assert.equal(znacznikPolski("2026-01-05 24:00"), "5.01.2026 r., 24:00");
+  // Układ liczony z dni (eBOK PGE) podaje w blokadzie sprzeczności sam dzień.
+  assert.equal(znacznikPolski("2026-10-25"), "25.10.2026 r.");
+  assert.throws(() => znacznikPolski("2026-10-25 3:00"), /oczekiwany znacznik/);
 });
 
 test("miesiąc z rokiem w dopełniaczu", () => {

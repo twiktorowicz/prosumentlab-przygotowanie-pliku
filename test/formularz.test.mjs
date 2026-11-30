@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { czytajFormularz as czytajFormularzZOpcjami, OBOWIAZKOWE_R, STREFY_KOLEJNOSC, bladBudowyFormularza, okresMiesiaca, sprzedawcaZListy } from "../app/lib/formularz.js";
+import { czytajFormularz as czytajFormularzZOpcjami, OBOWIAZKOWE_R, POLA_KROKU_2, brakujaceKroku2, STREFY_KOLEJNOSC, bladBudowyFormularza, okresMiesiaca, okresyProdukcji, sprzedawcaZListy } from "../app/lib/formularz.js";
 
 // Strona i wiersz poleceń podają operatora z trybu (Tauron) i dzień z zegara urządzenia.
 const OPCJE = { operator: "tauron_dystrybucja", dzisiaj: "2026-11-20" };
@@ -98,8 +98,29 @@ test("cena w strefach: liczba wartości równa liczbie stref taryfy", () => {
   assert.deepEqual(g12.bledy, []);
   const inna = czytajFormularz({ faktura: { ...FAKTURA, taryfa: "inna", taryfa_nazwa: "Taryfa X", cena_energii_netto_zl_kwh: ["0,1", "0,2", "0,3", "0,4", "0,5"].map((c) => `${c}0`) } });
   assert.deepEqual(inna.bledy, [{ pole: "cena_energii_netto_zl_kwh", kod: "faktura_strefy_liczba" }], "taryfa inna: najwyżej 4 strefy");
+  // Ceny w strefach bez wybranej grupy (grupa wróciła do pustego wyboru po zmianie operatora): błąd przy liście
+  // grup, nie przy cenach; ceny nie są ani błędne, ani brakujące.
   const bezTaryfy = czytajFormularz({ faktura: { ...FAKTURA, taryfa: "", cena_energii_netto_zl_kwh: ["0,60", "0,40"] } });
-  assert.deepEqual(bezTaryfy.bledy, [{ pole: "cena_energii_netto_zl_kwh", kod: "faktura_strefy_liczba" }]);
+  assert.deepEqual(bezTaryfy.bledy, [{ pole: "taryfa", kod: "faktura_taryfa_po_zmianie" }]);
+  assert.equal("cena_energii_netto_zl_kwh" in bezTaryfy.raport, false);
+  assert.equal(bezTaryfy.brakujace.includes("cena_energii_netto_zl_kwh") || bezTaryfy.brakujace.includes("taryfa"), false, "pola z błędem nie są brakujące");
+  // Puste pola stref bez grupy to nie dane: bez błędu, ceny i grupa brakujące.
+  const puste2 = czytajFormularz({ faktura: { ...FAKTURA, taryfa: "", cena_energii_netto_zl_kwh: ["", " "] } });
+  assert.deepEqual(puste2.bledy, []);
+  assert.ok(puste2.brakujace.includes("taryfa") && puste2.brakujace.includes("cena_energii_netto_zl_kwh"));
+});
+
+test("grupa z kilkoma strefami: puste pola ponad liczbę stref nie są błędem, wypełnione tak (G13 zmienione na G12)", () => {
+  const g12 = (ceny) => czytajFormularz({ faktura: { ...FAKTURA, taryfa: "g12", cena_energii_netto_zl_kwh: ceny } });
+  const puste = g12(["0,60", "0,40", "", " "]);
+  assert.deepEqual(puste.bledy, []);
+  assert.deepEqual(puste.raport.cena_energii_netto_zl_kwh, ["0.60", "0.40"]);
+  const wypelnione = g12(["0,60", "0,40", "0,30"]);
+  assert.deepEqual(wypelnione.bledy, [{ pole: "cena_energii_netto_zl_kwh", kod: "faktura_strefy_liczba" }]);
+  assert.equal("cena_energii_netto_zl_kwh" in wypelnione.raport, false);
+  // Puste pole w środku i za mało pól dalej są błędem.
+  assert.deepEqual(g12(["0,60", "", "0,30"]).bledy, [{ pole: "cena_energii_netto_zl_kwh", kod: "faktura_strefy_liczba" }]);
+  assert.deepEqual(g12(["0,60", ""]).bledy, [{ pole: "cena_energii_netto_zl_kwh", kod: "faktura_strefy_liczba" }]);
 });
 
 test("G12, G12w i G13 z jedną ceną jako tekstem: przyjęte bez błędu (starsze pliki formularza)", () => {
@@ -278,7 +299,7 @@ test("instalacja: moc przed rozbudową tylko przy rozbudowie instalacji, format 
   assert.deepEqual(inna.bledy, []);
   assert.deepEqual(inna.instalacja.zmiany, [{ rodzaj: "pompa_ciepla", miesiac: "2025-05" }]);
   // Zły format: błąd pola, wartość nie trafia do danych.
-  for (const zla of ["0", "-1", "abc", "1000", "3,123"]) {
+  for (const zla of ["0", "-1", "abc", "3,123"]) {
     const w = zmiany([{ rodzaj: "rozbudowa_pv", miesiac: "2025-05", moc_przed_kwp: zla }]);
     assert.deepEqual(w.bledy, [{ pole: "moc_przed_kwp", kod: "instalacja_liczba_format" }], zla);
     assert.deepEqual(w.instalacja.zmiany, [{ rodzaj: "rozbudowa_pv", miesiac: "2025-05" }], zla);
@@ -487,7 +508,33 @@ test("kolejność cen: przy cenach w strefach bez wybranego rodzaju ceny sprawdz
 });
 
 test("kolejność cen: indeksy najdroższej i najtańszej strefy do tekstu na stronie", () => {
-  assert.deepEqual(STREFY_KOLEJNOSC, { g12: { najdrozsza: 0, najtansza: 1 }, g12w: { najdrozsza: 0, najtansza: 1 }, g13: { najdrozsza: 1, najtansza: 2 } });
+  assert.deepEqual(STREFY_KOLEJNOSC, {
+    g12: { najdrozsza: 0, najtansza: 1 }, g12w: { najdrozsza: 0, najtansza: 1 }, g13: { najdrozsza: 1, najtansza: 2 },
+    g12n: { najdrozsza: 0, najtansza: 1 }, g12r: { najdrozsza: 0, najtansza: 1 }, g12as: { najdrozsza: 0, najtansza: 1 },
+  });
+});
+
+// N66: nowe grupy dwustrefowe (G12n w PGE, G12r w Enerdze, G12as w Stoenie) mają dokładnie dwie ceny,
+// tak jak G12 i G12w; ostrzeżenie o kolejności cen działa tak samo.
+test("N66: G12n, G12r i G12as: dwie ceny w danych, inna liczba pól to błąd liczby stref", () => {
+  for (const taryfa of ["g12n", "g12r", "g12as"]) {
+    const dwie = czytajFormularz({ faktura: { ...FAKTURA, taryfa, cena_energii_netto_zl_kwh: ["0,60", "0,40"] } });
+    assert.deepEqual(dwie.bledy, [], taryfa);
+    assert.equal(dwie.raport.taryfa, taryfa);
+    assert.deepEqual(dwie.raport.cena_energii_netto_zl_kwh, ["0.60", "0.40"], `${taryfa}: dokładnie dwie ceny`);
+    for (const ceny of [["0,60"], ["0,60", "0,50", "0,40"], ["0,60", ""]]) {
+      const zle = czytajFormularz({ faktura: { ...FAKTURA, taryfa, cena_energii_netto_zl_kwh: ceny } });
+      assert.deepEqual(zle.bledy, [{ pole: "cena_energii_netto_zl_kwh", kod: "faktura_strefy_liczba" }], `${taryfa}: ${ceny.length} pola`);
+      assert.equal("cena_energii_netto_zl_kwh" in zle.raport, false, `${taryfa}: błędne ceny nie trafiają do danych`);
+    }
+    assert.deepEqual(uwagiCen(taryfa, ["0,40", "0,70"]), [KOLEJNOSC], `${taryfa}: zamienione`);
+    assert.deepEqual(uwagiCen(taryfa, ["0,70", "0,40"]), [], `${taryfa}: typowa kolejność`);
+    assert.deepEqual(uwagiCen(taryfa, ["0,50", "0,5"]), [], `${taryfa}: równe`);
+    // Jedna cena jako tekst (stary plik formularza albo Pstryk z ceną stałą): przyjęta bez błędu.
+    const jedna = czytajFormularz({ faktura: { ...FAKTURA, taryfa, cena_energii_netto_zl_kwh: "0,60" } });
+    assert.deepEqual(jedna.bledy, [], `${taryfa}: jedna cena`);
+    assert.equal(jedna.raport.cena_energii_netto_zl_kwh, "0.60");
+  }
 });
 
 test("plik formularza: klucze operatora i pierwszego oddania już nie istnieją", () => {
@@ -585,4 +632,279 @@ test("sprzedawca z listy wpisany jako „inny”: nazwa jako osobne słowo albo 
   assert.equal(w.raport.sprzedawca_nazwa, "Tauron Sprzedaż");
   assert.deepEqual(w.bledy, []);
   assert.deepEqual(w.uwagi, []);
+});
+
+// --- Nowe pola wersji 0.3.0: roczna produkcja, oferta na magazyn, rodzaj umowy -------------------------
+
+const instalacja = (pola) => czytajFormularz({ instalacja: pola });
+const bledy = (pola) => instalacja(pola).bledy;
+
+test("N104: produkcja bez okresu zatrzymuje (okres_brak), okres bez produkcji nie jest zapisywany", () => {
+  const bez_okresu = instalacja({ produkcja_roczna_kwh: "6100" });
+  assert.deepEqual(bez_okresu.bledy, [{ pole: "produkcja_okres", kod: "instalacja_produkcja_okres_brak" }]);
+  assert.equal("produkcja_roczna_kwh" in bez_okresu.instalacja, false, "produkcja bez okresu nie trafia do danych");
+  const bez_produkcji = instalacja({ produkcja_okres: "2025" });
+  assert.deepEqual(bez_produkcji.bledy, []);
+  assert.deepEqual(bez_produkcji.instalacja, {});
+  assert.deepEqual(instalacja({ produkcja_roczna_kwh: "  ", produkcja_okres: "" }).bledy, [], "same spacje to puste pole");
+});
+
+test("N104: produkcja: odstęp w liczbie usunięty, zero, część dziesiętna i inny znak to instalacja_produkcja_format, 8 cyfr to instalacja_liczba_za_duza", () => {
+  const w = instalacja({ produkcja_roczna_kwh: "6 100", produkcja_okres: "2025" });
+  assert.deepEqual(w.bledy, []);
+  assert.deepEqual(w.instalacja, { produkcja_roczna_kwh: 6100, produkcja_okres: "2025" });
+  assert.equal(typeof w.instalacja.produkcja_roczna_kwh, "number", "w pliku liczba całkowita");
+  const osiem = ["1234", "5678"].join("");
+  for (const zle of ["0", "00", "12 34", "6100,5", "6100.5", "6100 kWh", "-5", "abc", "6 10", "1e3"]) {
+    assert.deepEqual(bledy({ produkcja_roczna_kwh: zle, produkcja_okres: "2025" }), [{ pole: "produkcja_roczna_kwh", kod: "instalacja_produkcja_format" }], zle);
+  }
+  // Osiem cyfr (z odstępami albo bez) ma własny tekst: liczba za duża.
+  for (const duza of [osiem, "12 345 678"]) {
+    assert.deepEqual(bledy({ produkcja_roczna_kwh: duza, produkcja_okres: "2025" }), [{ pole: "produkcja_roczna_kwh", kod: "instalacja_liczba_za_duza" }], duza);
+  }
+  // Granice: 1 i 9 999 999.
+  assert.equal(instalacja({ produkcja_roczna_kwh: "1", produkcja_okres: "2025" }).instalacja.produkcja_roczna_kwh, 1);
+  assert.equal(instalacja({ produkcja_roczna_kwh: "9999999", produkcja_okres: "2025" }).instalacja.produkcja_roczna_kwh, 9999999);
+  assert.equal(instalacja({ produkcja_roczna_kwh: "9 999 999", produkcja_okres: "2025" }).instalacja.produkcja_roczna_kwh, 9999999);
+});
+
+test("produkcja: okres to ostatnie 12 miesięcy albo jeden z trzech ostatnich zakończonych lat, inne wartości to błąd wyboru", () => {
+  assert.deepEqual(okresyProdukcji("2026-11-20"), ["ostatnie_12_miesiecy", "2025", "2024", "2023"]);
+  assert.deepEqual(okresyProdukcji("2027-01-01"), ["ostatnie_12_miesiecy", "2026", "2025", "2024"]);
+  for (const okres of okresyProdukcji("2026-11-20")) {
+    const w = instalacja({ produkcja_roczna_kwh: "5200", produkcja_okres: okres });
+    assert.deepEqual([w.bledy, w.instalacja.produkcja_okres], [[], okres], okres);
+  }
+  for (const zly of ["2026", "2022", "rok", "ostatnie_12_miesiecy ", "25"]) {
+    assert.deepEqual(bledy({ produkcja_roczna_kwh: "5200", produkcja_okres: zly }), [{ pole: "produkcja_okres", kod: "blad_wyboru" }], zly);
+  }
+  // Bez dnia z zegara (wiersz poleceń bez daty) lat nie porównujemy z dzisiejszą datą.
+  assert.deepEqual(czytajFormularzZOpcjami({ instalacja: { produkcja_roczna_kwh: "5200", produkcja_okres: "2022" } }).bledy, []);
+  assert.equal(okresyProdukcji(undefined), null);
+});
+
+test("N104: oferta na magazyn: sama cena albo sama pojemność to instalacja_oferta_niepelna, obie pola zapisane", () => {
+  assert.deepEqual(bledy({ oferta_magazyn_cena_brutto_zl: "24000" }), [{ pole: "oferta_magazyn_pojemnosc_kwh", kod: "instalacja_oferta_niepelna" }]);
+  assert.deepEqual(bledy({ oferta_magazyn_pojemnosc_kwh: "10" }), [{ pole: "oferta_magazyn_cena_brutto_zl", kod: "instalacja_oferta_niepelna" }]);
+  const w = instalacja({ oferta_magazyn_pojemnosc_kwh: "10", oferta_magazyn_cena_brutto_zl: "24 000" });
+  assert.deepEqual(w.bledy, []);
+  assert.deepEqual(w.instalacja, { oferta_magazyn_pojemnosc_kwh: "10.00", oferta_magazyn_cena_brutto_zl: 24000 });
+  // Niepełna oferta nie zostawia w danych połowy oferty.
+  assert.deepEqual(instalacja({ oferta_magazyn_cena_brutto_zl: "24000" }).instalacja, {});
+  // Sama pojemność w złym formacie: tylko błąd formatu, bez drugiego błędu o niepełnej ofercie.
+  assert.deepEqual(bledy({ oferta_magazyn_pojemnosc_kwh: "abc" }), [{ pole: "oferta_magazyn_pojemnosc_kwh", kod: "instalacja_liczba_format" }]);
+});
+
+test("N104: cena oferty: „24 000 zł”, zero i część dziesiętna to instalacja_oferta_cena_format, 8 cyfr to instalacja_liczba_za_duza", () => {
+  const osiem = ["1234", "5678"].join("");
+  for (const zla of ["24 000 zł", "24000 zł", "0", "24000,50", "24 00", "-1"]) {
+    assert.deepEqual(bledy({ oferta_magazyn_pojemnosc_kwh: "10", oferta_magazyn_cena_brutto_zl: zla }), [{ pole: "oferta_magazyn_cena_brutto_zl", kod: "instalacja_oferta_cena_format" }], zla);
+  }
+  assert.deepEqual(bledy({ oferta_magazyn_pojemnosc_kwh: "10", oferta_magazyn_cena_brutto_zl: osiem }), [{ pole: "oferta_magazyn_cena_brutto_zl", kod: "instalacja_liczba_za_duza" }]);
+  assert.equal(instalacja({ oferta_magazyn_pojemnosc_kwh: "10", oferta_magazyn_cena_brutto_zl: "9999999" }).instalacja.oferta_magazyn_cena_brutto_zl, 9999999);
+  // Cena w złym formacie bez pojemności: tylko błąd formatu ceny.
+  assert.deepEqual(bledy({ oferta_magazyn_cena_brutto_zl: "24 000 zł" }), [{ pole: "oferta_magazyn_cena_brutto_zl", kod: "instalacja_oferta_cena_format" }]);
+});
+
+test("N104: oferta widoczna, gdy magazyn jest inny niż „tak”; po zmianie na „tak” niezapisana i bez błędów", () => {
+  const oferta = { oferta_magazyn_pojemnosc_kwh: "10", oferta_magazyn_cena_brutto_zl: "24 000" };
+  for (const magazyn of [undefined, "", "nie", "nie_wiem"]) {
+    const w = instalacja({ ...(magazyn !== undefined && { magazyn }), ...oferta });
+    assert.equal(w.instalacja.oferta_magazyn_cena_brutto_zl, 24000, String(magazyn));
+  }
+  const tak = instalacja({ magazyn: "tak", ...oferta });
+  assert.deepEqual(tak.bledy, []);
+  assert.deepEqual(tak.instalacja, { magazyn: "tak" });
+  // Ukryta wartość nie blokuje zapisu, także błędna albo niepełna.
+  assert.deepEqual(instalacja({ magazyn: "tak", oferta_magazyn_cena_brutto_zl: "24 000 zł" }).bledy, []);
+  assert.deepEqual(instalacja({ magazyn: "tak", oferta_magazyn_pojemnosc_kwh: "10" }).bledy, []);
+});
+
+test("instalacja wersji 3: klucze w kolejności z opisu formatu, wszystkie nowe pola obok dotychczasowych", () => {
+  const w = instalacja({
+    moc_pv_kwp: "6,5", produkcja_roczna_kwh: "6 100", produkcja_okres: "2025", magazyn: "nie",
+    oferta_magazyn_pojemnosc_kwh: "10", oferta_magazyn_cena_brutto_zl: "24 000",
+    zmiany: [{ rodzaj: "pompa_ciepla", miesiac: "2025-04" }],
+  });
+  assert.deepEqual(w.bledy, []);
+  assert.deepEqual(Object.keys(w.instalacja), ["moc_pv_kwp", "produkcja_roczna_kwh", "produkcja_okres", "magazyn", "oferta_magazyn_pojemnosc_kwh", "oferta_magazyn_cena_brutto_zl", "zmiany"]);
+  const z_magazynem = instalacja({
+    magazyn: "tak", magazyn_pojemnosc_kwh: "10", magazyn_od: "2024-03", produkcja_roczna_kwh: "6100", produkcja_okres: "ostatnie_12_miesiecy", moc_pv_kwp: "6,5",
+  });
+  assert.deepEqual(Object.keys(z_magazynem.instalacja), ["moc_pv_kwp", "produkcja_roczna_kwh", "produkcja_okres", "magazyn", "magazyn_pojemnosc_kwh", "magazyn_od"]);
+});
+
+test("wpisane: produkcja, cena i pojemność z oferty to pola wpisane ręcznie, okres produkcji z listy nie", () => {
+  const w = instalacja({ produkcja_roczna_kwh: "6 100", produkcja_okres: "2025", oferta_magazyn_pojemnosc_kwh: "10", oferta_magazyn_cena_brutto_zl: "24 000" });
+  assert.deepEqual(w.wpisane, [
+    { pole: "produkcja_roczna_kwh", wartosc: "6100" },
+    { pole: "oferta_magazyn_pojemnosc_kwh", wartosc: "10.00" },
+    { pole: "oferta_magazyn_cena_brutto_zl", wartosc: "24000" },
+  ]);
+  assert.deepEqual(instalacja({ produkcja_roczna_kwh: "6100" }).wpisane, [], "produkcja bez okresu nie trafia do danych");
+});
+
+test("N105 (faktury): rodzaj_umowy tylko przy cenie stałej, po rodzaj_ceny; bez odpowiedzi i przy cenie dynamicznej klucza nie ma", () => {
+  const stala = czytajFormularz({ faktura: { ...FAKTURA, rodzaj_umowy: "taryfa_ure" } });
+  assert.deepEqual(stala.bledy, []);
+  const klucze = Object.keys(stala.raport);
+  assert.equal(stala.raport.rodzaj_umowy, "taryfa_ure");
+  assert.equal(klucze[klucze.indexOf("rodzaj_ceny") + 1], "rodzaj_umowy", "klucz stoi po rodzaj_ceny");
+  for (const odpowiedz of ["taryfa_ure", "oferta", "nie_wiem"]) {
+    assert.equal(czytajFormularz({ faktura: { ...FAKTURA, rodzaj_umowy: odpowiedz } }).raport.rodzaj_umowy, odpowiedz);
+  }
+  assert.equal("rodzaj_umowy" in czytajFormularz({ faktura: FAKTURA }).raport, false, "bez odpowiedzi");
+  assert.equal("rodzaj_umowy" in czytajFormularz({ faktura: { ...FAKTURA, rodzaj_umowy: "" } }).raport, false);
+  const dynamiczna = czytajFormularz({ faktura: { ...FAKTURA, rodzaj_ceny: "dynamiczna", cena_energii_netto_zl_kwh: "0,51234", rodzaj_umowy: "taryfa_ure" } });
+  assert.equal("rodzaj_umowy" in dynamiczna.raport, false, "cena dynamiczna nie jest taryfą zatwierdzoną przez Prezesa URE");
+  assert.deepEqual(dynamiczna.bledy, [], "ukryta odpowiedź nie blokuje zapisu");
+  const bez_ceny = czytajFormularz({ faktura: { ...FAKTURA, rodzaj_ceny: undefined, rodzaj_umowy: "oferta" } });
+  assert.equal("rodzaj_umowy" in bez_ceny.raport, false);
+});
+
+test("N105 (faktury): rodzaj_umowy spoza listy to błąd wyboru, pytanie nie należy do danych obowiązkowych", () => {
+  assert.deepEqual(czytajFormularz({ faktura: { ...FAKTURA, rodzaj_umowy: "inna" } }).bledy, [{ pole: "rodzaj_umowy", kod: "blad_wyboru" }]);
+  assert.deepEqual(czytajFormularz({ faktura: FAKTURA }).brakujace, []);
+  assert.equal(OBOWIAZKOWE_R.includes("rodzaj_umowy"), false);
+  // Przy systemie opustów faktura ma tylko system i operatora.
+  assert.equal("rodzaj_umowy" in czytajFormularz({ faktura: { system_rozliczenia: "opusty", rodzaj_ceny: "stala", rodzaj_umowy: "oferta" } }).raport, false);
+});
+
+test("plik formularza: nowe klucze (rodzaj_umowy, produkcja, oferta) są znane, literówka w nich nie", () => {
+  assert.equal(bladBudowyFormularza({ faktura: { rodzaj_umowy: "oferta" }, instalacja: { produkcja_roczna_kwh: "6100", produkcja_okres: "2025", oferta_magazyn_pojemnosc_kwh: "10", oferta_magazyn_cena_brutto_zl: "24000" } }), null);
+  assert.equal(bladBudowyFormularza({ instalacja: { produkcja_roczna_kwh: 6100 } }), "instalacja.produkcja_roczna_kwh");
+  assert.equal(bladBudowyFormularza({ instalacja: { oferta_magazyn_cena: "1" } }), "instalacja.oferta_magazyn_cena");
+});
+
+test("zera na początku liczą się do długości: 6100 z siedmioma zerami z przodu (11 cyfr) to liczba za duża w produkcji i w cenie oferty", () => {
+  const zera = ["0000000", "6100"].join("");
+  assert.equal(zera.length, 11);
+  assert.deepEqual(bledy({ produkcja_roczna_kwh: zera, produkcja_okres: "2025" }), [{ pole: "produkcja_roczna_kwh", kod: "instalacja_liczba_za_duza" }]);
+  assert.deepEqual(bledy({ oferta_magazyn_pojemnosc_kwh: "10", oferta_magazyn_cena_brutto_zl: zera }), [{ pole: "oferta_magazyn_cena_brutto_zl", kod: "instalacja_liczba_za_duza" }]);
+  // Siedem cyfr z zerami wiodącymi jest jeszcze poprawne.
+  assert.equal(instalacja({ produkcja_roczna_kwh: "0006100", produkcja_okres: "2025" }).instalacja.produkcja_roczna_kwh, 6100);
+});
+
+// --- Krok 4: za długa liczba ma własny tekst; cena z oferty niepasująca do pojemności to uwaga -----------
+
+test("N118: za dużo cyfr przed przecinkiem w polach liczbowych kroku 4 to instalacja_liczba_za_duza", () => {
+  const osiem = ["1234", "5678"].join("");
+  const duza = (pole) => [{ pole, kod: "instalacja_liczba_za_duza" }];
+  // Pojemność z oferty: najwyżej 4 cyfry przed przecinkiem.
+  for (const p of ["1000000", "10000", "10 000", "0010000"]) {
+    assert.deepEqual(bledy({ oferta_magazyn_pojemnosc_kwh: p, oferta_magazyn_cena_brutto_zl: "24000" }), duza("oferta_magazyn_pojemnosc_kwh"), p);
+  }
+  assert.deepEqual(bledy({ oferta_magazyn_pojemnosc_kwh: "9999,99", oferta_magazyn_cena_brutto_zl: "24000" }), []);
+  // Za dużo miejsc po przecinku to nadal błąd formatu.
+  assert.deepEqual(bledy({ oferta_magazyn_pojemnosc_kwh: "10,555", oferta_magazyn_cena_brutto_zl: "24000" }), [{ pole: "oferta_magazyn_pojemnosc_kwh", kod: "instalacja_liczba_format" }]);
+  // Za duża liczba i zły zapis naraz (jednostka, część dziesiętna ponad limit): dotychczasowy tekst formatu.
+  assert.deepEqual(bledy({ oferta_magazyn_pojemnosc_kwh: "10000 kWh", oferta_magazyn_cena_brutto_zl: "24000" }), [{ pole: "oferta_magazyn_pojemnosc_kwh", kod: "instalacja_liczba_format" }]);
+  assert.deepEqual(bledy({ oferta_magazyn_pojemnosc_kwh: "10000,555", oferta_magazyn_cena_brutto_zl: "24000" }), [{ pole: "oferta_magazyn_pojemnosc_kwh", kod: "instalacja_liczba_format" }]);
+  // Obecny magazyn: te same granice.
+  assert.deepEqual(bledy({ magazyn: "tak", magazyn_pojemnosc_kwh: "12345" }), duza("magazyn_pojemnosc_kwh"));
+  assert.deepEqual(bledy({ magazyn: "tak", magazyn_pojemnosc_kwh: "9999,99" }), []);
+  assert.deepEqual(bledy({ magazyn: "tak", magazyn_pojemnosc_kwh: "10,555" }), [{ pole: "magazyn_pojemnosc_kwh", kod: "instalacja_liczba_format" }]);
+  // Moc instalacji i moc przed rozbudową: najwyżej 3 cyfry.
+  assert.deepEqual(bledy({ moc_pv_kwp: "1000" }), duza("moc_pv_kwp"));
+  assert.deepEqual(bledy({ moc_pv_kwp: "999,99" }), []);
+  assert.deepEqual(bledy({ moc_pv_kwp: "6,555" }), [{ pole: "moc_pv_kwp", kod: "instalacja_liczba_format" }]);
+  assert.deepEqual(bledy({ moc_pv_kwp: "0" }), [{ pole: "moc_pv_kwp", kod: "instalacja_liczba_format" }]);
+  const przed = (moc) => czytajFormularz({ instalacja: { zmiany: [{ rodzaj: "rozbudowa_pv", miesiac: "2025-05", moc_przed_kwp: moc }] } });
+  assert.deepEqual(przed("1000").bledy, duza("moc_przed_kwp"));
+  assert.deepEqual(przed("6,555").bledy, [{ pole: "moc_przed_kwp", kod: "instalacja_liczba_format" }]);
+  assert.deepEqual(przed("1000").instalacja.zmiany, [{ rodzaj: "rozbudowa_pv", miesiac: "2025-05" }], "wartość nie trafia do danych");
+  // Roczna produkcja i cena z oferty: najwyżej 7 cyfr, odstępy usunięte, zera wiodące się liczą.
+  for (const p of ["12 345 678", osiem]) {
+    assert.deepEqual(bledy({ produkcja_roczna_kwh: p, produkcja_okres: "2025" }), duza("produkcja_roczna_kwh"), p);
+    assert.deepEqual(bledy({ oferta_magazyn_pojemnosc_kwh: "10", oferta_magazyn_cena_brutto_zl: p }), duza("oferta_magazyn_cena_brutto_zl"), p);
+  }
+  assert.deepEqual(bledy({ oferta_magazyn_pojemnosc_kwh: "10", oferta_magazyn_cena_brutto_zl: "0012345" }), []);
+  // Cena: „zł”, zero i część dziesiętna zostają przy dotychczasowych tekstach, także przy ośmiu cyfrach.
+  for (const zla of ["24 000 zł", "0", `${osiem} zł`, `${osiem},5`]) {
+    assert.deepEqual(bledy({ oferta_magazyn_pojemnosc_kwh: "10", oferta_magazyn_cena_brutto_zl: zla }), [{ pole: "oferta_magazyn_cena_brutto_zl", kod: "instalacja_oferta_cena_format" }], zla);
+  }
+  for (const zla of [`${osiem} kWh`, "0", "6100,5"]) {
+    assert.deepEqual(bledy({ produkcja_roczna_kwh: zla, produkcja_okres: "2025" }), [{ pole: "produkcja_roczna_kwh", kod: "instalacja_produkcja_format" }], zla);
+  }
+  // Za duża liczba nie trafia do danych ani do pól wpisanych.
+  const w = instalacja({ produkcja_roczna_kwh: osiem, produkcja_okres: "2025" });
+  assert.deepEqual([w.instalacja, w.wpisane], [{}, []]);
+});
+
+test("N119: cena z oferty poza 500–10 000 zł za 1 kWh pojemności to ostrzeżenie, bez blokady i bez uwagi w zgłoszeniu", () => {
+  const oferta = (pojemnosc, cena, reszta = {}) => czytajFormularz({ instalacja: { oferta_magazyn_pojemnosc_kwh: pojemnosc, oferta_magazyn_cena_brutto_zl: cena, ...reszta } });
+  const nietypowa = [{ pole: "oferta_magazyn_cena_brutto_zl", kod: "instalacja_oferta_nietypowa" }];
+  // Poniżej progu dolnego i powyżej górnego: ostrzeżenie. Progi równe przechodzą bez uwagi.
+  // Kolumny: pojemność wpisana, cena wpisana, czy jest ostrzeżenie, pojemność i cena w danych.
+  const przypadki = [
+    ["10", "1", true, "10.00", 1], ["10", "4999", true, "10.00", 4999], ["10", "5000", false, "10.00", 5000],
+    ["10", "24 000", false, "10.00", 24000], ["10", "100 000", false, "10.00", 100000], ["10", "100 001", true, "10.00", 100001],
+    ["10,5", "5250", false, "10.50", 5250], ["10,5", "5249", true, "10.50", 5249],
+    ["0,01", "4", true, "0.01", 4], ["0,01", "5", false, "0.01", 5], ["0,01", "100", false, "0.01", 100], ["0,01", "101", true, "0.01", 101],
+    ["9999,99", "9999999", false, "9999.99", 9999999], ["9999,99", "4999995", false, "9999.99", 4999995], ["9999,99", "4999994", true, "9999.99", 4999994],
+  ];
+  for (const [pojemnosc, cena, ostrzega, pojemnoscWDanych, cenaWDanych] of przypadki) {
+    const w = oferta(pojemnosc, cena);
+    assert.deepEqual(w.bledy, [], `${pojemnosc} / ${cena}`);
+    assert.deepEqual(w.ostrzezenia, ostrzega ? nietypowa : [], `${pojemnosc} / ${cena}`);
+    // Oferta zapisana bez zmian, bez kodu w uwagach zgłoszenia.
+    assert.deepEqual(w.instalacja, { oferta_magazyn_pojemnosc_kwh: pojemnoscWDanych, oferta_magazyn_cena_brutto_zl: cenaWDanych }, `${pojemnosc} / ${cena}`);
+    assert.deepEqual(w.uwagi, [], `${pojemnosc} / ${cena}`);
+  }
+  // Sama cena bez pojemności: tylko niepełna oferta, bez ostrzeżenia.
+  const sama = oferta("", "1");
+  assert.deepEqual(sama.bledy, [{ pole: "oferta_magazyn_pojemnosc_kwh", kod: "instalacja_oferta_niepelna" }]);
+  assert.deepEqual(sama.ostrzezenia, []);
+  // Błąd w jednej z wartości: bez ostrzeżenia (jest już błąd pola).
+  assert.deepEqual(oferta("10", "1 zł").ostrzezenia, []);
+  assert.deepEqual(oferta("10000", "1").ostrzezenia, []);
+  // Odpowiedź „magazyn: tak” chowa pola oferty: ani oferty, ani ostrzeżenia.
+  const tak = oferta("10", "1", { magazyn: "tak" });
+  assert.deepEqual([tak.bledy, tak.ostrzezenia, tak.instalacja], [[], [], { magazyn: "tak" }]);
+  // Bez ostrzeżeń i bez instalacji lista jest pusta.
+  assert.deepEqual(czytajFormularz({}).ostrzezenia, []);
+});
+
+// Ostrzeżenie o brakujących polach stoi także pod ostatnim polem kroku 2, z polami obowiązkowymi tylko
+// z tego kroku. Lista pól pochodzi z tej samej reguły obowiązkowości co w kroku 3 (OBOWIAZKOWE_R),
+// podzielonej na kroki w module, a nie w kodzie strony.
+test("podział pól obowiązkowych na kroki 2 i 3: każde pole z reguły w dokładnie jednym kroku, krok 2 w kolejności ekranu", () => {
+  assert.deepEqual(POLA_KROKU_2, ["system_rozliczenia", "sprzedawca", "sprzedawca_nazwa", "okres_od", "okres_do"]);
+  const wszystkie = [...OBOWIAZKOWE_R, "sprzedawca_nazwa", "taryfa_nazwa"].sort();
+  // Krok 3 to reszta pól z reguły: każde pole z reguły jest w dokładnie jednym kroku, a krok 2 nie ma pól spoza reguły.
+  assert.equal(new Set(POLA_KROKU_2).size, POLA_KROKU_2.length, "bez powtórzeń w kroku 2");
+  assert.ok(POLA_KROKU_2.every((p) => wszystkie.includes(p)), "bez pól spoza reguły");
+  assert.deepEqual(wszystkie.filter((p) => !POLA_KROKU_2.includes(p)), ["cena_energii_netto_zl_kwh", "rodzaj_ceny", "taryfa", "taryfa_nazwa"], "pola kroku 3");
+});
+
+test("brakujaceKroku2: tylko pola kroku 2, w kolejności z formularza; krok 3 dostaje pełną listę z formularza", () => {
+  const puste = czytajFormularz({});
+  assert.deepEqual(brakujaceKroku2(puste.brakujace), ["system_rozliczenia", "sprzedawca", "okres_od", "okres_do"]);
+  assert.deepEqual(puste.brakujace, OBOWIAZKOWE_R, "pełna lista bez zmian");
+  // Bez sprzedawcy, reszta kroku 2 jest.
+  const { sprzedawca, ...bezSprzedawcy } = FAKTURA;
+  const w1 = czytajFormularz({ faktura: bezSprzedawcy });
+  assert.deepEqual(brakujaceKroku2(w1.brakujace), ["sprzedawca"]);
+  // Sprzedawca „inny” bez nazwy: nazwa sprzedawcy.
+  const w2 = czytajFormularz({ faktura: { ...FAKTURA, sprzedawca: "inny" } });
+  assert.deepEqual(brakujaceKroku2(w2.brakujace), ["sprzedawca_nazwa"]);
+  // Bez sposobu wyceny energii oddanej.
+  const { system_rozliczenia, ...bezSystemu } = FAKTURA;
+  assert.deepEqual(brakujaceKroku2(czytajFormularz({ faktura: bezSystemu }).brakujace), ["system_rozliczenia"]);
+  // Komplet pól kroku 2, braki tylko w kroku 3: krok 2 bez ostrzeżenia, krok 3 z pełną listą.
+  const w3 = czytajFormularz({ faktura: { sprzedawca: "tauron_sprzedaz", system_rozliczenia: "net_billing_rce", okres_od: "2025-04-01", okres_do: "2025-04-30" } });
+  assert.deepEqual(w3.brakujace, ["rodzaj_ceny", "taryfa", "cena_energii_netto_zl_kwh"]);
+  assert.deepEqual(brakujaceKroku2(w3.brakujace), []);
+  // Taryfa „inna” bez nazwy to pole kroku 3.
+  const w4 = czytajFormularz({ faktura: { ...FAKTURA, taryfa: "inna" } });
+  assert.deepEqual(w4.brakujace, ["taryfa_nazwa"]);
+  assert.deepEqual(brakujaceKroku2(w4.brakujace), []);
+  // Komplet pól.
+  assert.deepEqual(brakujaceKroku2(czytajFormularz({ faktura: FAKTURA }).brakujace), []);
+});
+
+test("opusty bez sprzedawcy: żadnych brakujących pól, więc krok 2 bez ostrzeżenia", () => {
+  const w = czytajFormularz({ faktura: { system_rozliczenia: "opusty" } });
+  assert.deepEqual(w.brakujace, []);
+  assert.deepEqual(brakujaceKroku2(w.brakujace), []);
 });

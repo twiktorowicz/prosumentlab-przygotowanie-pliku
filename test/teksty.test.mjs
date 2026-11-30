@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 import { TEKSTY } from "../app/teksty.js";
 import { WSTAWKI } from "../app/lib/odmiana.js";
 import { ADRES } from "../app/lib/zgloszenie.js";
+import { JEDNOSTKI, KLUCZE_KODOW, KLUCZE_POSTACI, KLUCZE_POWODOW, KLUCZE_UKLADOW, KLUCZE_UWAG, OPERATORZY, ROLE } from "../app/lib/ogolny.js";
+import { tekst, wypelnij } from "../app/lib/odmiana.js";
 
 const APP = fileURLToPath(new URL("../app/", import.meta.url));
 const ZRODLO = readFileSync(join(APP, "teksty.js"), "utf8");
@@ -65,11 +67,16 @@ test("N22: wstawki tylko z dozwolonej listy", () => {
 });
 
 test("N22: każdy kod, który moduły mogą pokazać klientowi, ma tekst", () => {
-  const BEZ_TEKSTU = new Set(["blad_wyboru", "nakladanie_strefa", "nakladanie_kompletnosc"]);
+  // Uwaga zakresu o braku jednego kierunku nie ma własnego tekstu: strona pokazuje wtedy tekst
+  // zakresu ogolny_zakres_kierunek zamiast ogolny_zakres.
+  // blad_arkusz, blad_kodowanie i blad_inny_operator to kody techniczne pierwszego odczytu pliku z eLicznika
+  // (wiersz poleceń wypisuje sam kod, a strona przechodzi od nich do odczytu w trybie ogólnym), więc
+  // strona nie pokazuje ich tekstów.
+  const BEZ_TEKSTU = new Set(["nakladanie_strefa", "nakladanie_kompletnosc", "zakres_brak_kierunku", "blad_arkusz", "blad_kodowanie", "blad_inny_operator"]);
   const kody = new Set();
   for (const plik of readdirSync(join(APP, "lib"))) {
     const zrodlo = readFileSync(join(APP, "lib", plik), "utf8");
-    for (const m of zrodlo.matchAll(/"((?:blad|faktura|instalacja|uwaga)_[a-z0-9_]+|tekst_wolny_blad)"/g)) kody.add(m[1]);
+    for (const m of zrodlo.matchAll(/"((?:blad|faktura|instalacja|uwaga|komentarz|wysylka|wyslane|zgloszenie_za|ogolny)_[a-z0-9_]+|tekst_wolny_blad)"/g)) kody.add(m[1]);
     for (const m of zrodlo.matchAll(/"((?:UWAGA|ZAKRES|FAKTURA|INSTALACJA)_[A-Z0-9_]+)"/g)) kody.add(m[1].toLowerCase());
   }
   assert.ok(kody.size > 30, "znaleziono kody w modułach");
@@ -82,7 +89,7 @@ test("N22: opcje list wyboru mają tekst dla każdej wartości z formularza", as
   const zrodlo = readFileSync(join(APP, "lib", "formularz.js"), "utf8");
   const listy = {
     opcje_sprzedawca: "sprzedawca", opcje_taryfa: "taryfa", opcje_system: "system_rozliczenia",
-    opcje_rodzaj_ceny: "rodzaj_ceny", opcje_magazyn: "magazyn", opcje_zmiany: "rodzaj_zmiany",
+    opcje_rodzaj_ceny: "rodzaj_ceny", opcje_magazyn: "magazyn", opcje_zmiany: "rodzaj_zmiany", opcje_rodzaj_umowy: "rodzaj_umowy",
   };
   for (const [klucz, lista] of Object.entries(listy)) {
     const m = new RegExp(`\\b${lista}: \\[([^\\]]*)\\]`).exec(zrodlo);
@@ -148,7 +155,6 @@ test("pola stref i drobne poprawki w wersji 0.1.5: teksty zatwierdzone przez wł
   const ZATWIERDZONE = {
     cena_strefy_jedna: "Jeśli faktura podaje jedną cenę dla wszystkich stref, wpisz ją w każde pole.",
     pomoc_cena_stala: "Cena netto za 1 kWh z części faktury o sprzedaży energii (punkt 6 na rysunku).",
-    wstep_operator: "Na razie narzędzie przyjmuje pliki z eLicznika Taurona. Nad plikami od innych operatorów pracujemy.",
     naglowek_marka: "ProsumentLab",
     pomoc_cena_dynamiczna: "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Wpisz ją netto. Na fakturze Taurona znajdziesz ją w tabeli „Szczegóły kalkulacji ceny energii ważonej zużyciem”, w kolumnie „Cena netto”. Jeśli jej nie znajdziesz, zostaw pole puste.",
   };
@@ -165,22 +171,19 @@ test("pola stref i drobne poprawki w wersji 0.1.5: teksty zatwierdzone przez wł
 });
 
 // Teksty wersji 0.2.0 (kreator, wysyłka przez stronę), zatwierdzone przez właściciela; słowo
-// w słowo. Lista opcji zmian w postaci mapy, jak w pliku tekstów.
+// w słowo. Pięć z nich zmienia brzmienie w wersji 0.3.0 (TEKSTY_KREATOR_0_3_0). Lista opcji zmian w postaci mapy, jak w pliku tekstów.
 const TEKSTY_0_2_0 = {
   kreator_krok: "Krok {n} z {m}",
   kreator_dalej: "Dalej",
   kreator_wstecz: "Wstecz",
   kreator_popraw: "Popraw zaznaczone pole, aby przejść dalej: {pola}.",
-  kreator_pliki_brak: "Dodaj plik z eLicznika, żeby przejść dalej.",
   kreator_gotowe: "Gotowe",
   faktura_rysunek_pokaz: "Pokaż rysunek faktury z numerami pól",
-  krok_pliki: "Plik z eLicznika",
   krok_faktura: "Faktura",
   krok_cena: "Cena energii",
   krok_dodatkowe: "Dodatkowe dane",
   krok_sprawdzenie: "Sprawdzenie i zgoda",
   krok_wysylka: "Wysyłka",
-  wstep_opis: "Narzędzie przygotowuje z Twojego pliku nowy plik, bez numeru punktu poboru (PPE) i numeru płatnika. Robi to w Twojej przeglądarce. Do nas trafi tylko ten nowy plik, i dopiero wtedy, gdy w ostatnim kroku wybierzesz „Wyślij zgłoszenie”. Plik pobrany z eLicznika zostaje u Ciebie.",
   panel_pokaz: "Co zostaje u Ciebie, a co trafia do nas?",
   panel_trafia_tytul: "Trafia do nas, gdy wyślesz zgłoszenie",
   panel_trafia_lista: ["godziny i ilości energii z licznika", "liczby i nazwy przepisane z faktury", "odpowiedzi o instalacji", "numer zgłoszenia", "adres e-mail, który wpiszesz w ostatnim kroku"],
@@ -193,12 +196,10 @@ const TEKSTY_0_2_0 = {
   instalacja_moc_przed_pomoc: "Wpisz, jeśli ją znasz. Musi być mniejsza niż obecna moc instalacji.",
   instalacja_moc_przed_za_duza: "Moc przed rozbudową musi być mniejsza niż obecna moc instalacji.",
   podglad_tytul: "Pliki zgłoszenia",
-  podglad_wstep: "Tak wyglądają pliki przygotowane przez narzędzie. Tylko one trafią do nas, a plik pobrany z eLicznika zostaje u Ciebie. Wybierz nazwę pliku, żeby zobaczyć, co jest w środku.",
   podglad_rozmiar: "Rozmiar zgłoszenia: {rozmiar}.",
   wysylka_adres: "Twój adres e-mail",
   wysylka_adres_pomoc: "Na ten adres wyślemy potwierdzenie i raport. Sprawdź go dokładnie: bez poprawnego adresu nie odpiszemy.",
   wysylka_adres_blad: "Wpisz adres e-mail w postaci nazwa@domena.pl.",
-  wysylka_co: "Do ProsumentLab trafią pliki przygotowane przez narzędzie (zgłoszenie {numer}), bez numeru PPE i numeru płatnika, oraz Twój adres e-mail. Plik pobrany z eLicznika i faktura zostają u Ciebie.",
   wysylka_przycisk: "Wyślij zgłoszenie",
   wysylka_trwa: "Wysyłanie…",
   wysylka_zapasowa_pokaz: "Wolę zapisać plik i wysłać go sam",
@@ -208,7 +209,6 @@ const TEKSTY_0_2_0 = {
   sprawdzenie_dalej: "Wybranie „Dalej” jeszcze niczego nie wysyła. W następnym kroku podasz adres e-mail i wyślesz zgłoszenie.",
   faktura_ceny_kolejnosc: "Te ceny wyglądają na zamienione. Sprawdź, czy każda jest we właściwym polu. Zwykle najwyższa cena jest w polu „{najdrozsza}”, a najniższa w polu „{najtansza}”.",
   wysylka_blad_sieci: "Nie udało się wysłać zgłoszenia. Sprawdź połączenie z internetem i spróbuj jeszcze raz albo zapisz plik i wyślij go sam.",
-  wysylka_blad_limit: "Z tego urządzenia albo na ten adres wysłano już dziś kilka zgłoszeń. Spróbuj później albo zapisz plik i wyślij go sam.",
   wysylka_blad_serwera: "Nie udało się przyjąć zgłoszenia. Spróbuj za kilka minut albo zapisz plik i wyślij go sam.",
   wysylka_niedostepna: "Wysyłka przez stronę działa tylko pod adresem prosumentlab.pl. Zapisz plik i wyślij go sam.",
   zapasowa_tytul: "Zapisz plik i wyślij go sam",
@@ -222,12 +222,11 @@ const TEKSTY_0_2_0 = {
   wyslane_brak_odnosnik: "popraw go i wyślij zgłoszenie jeszcze raz",
   wyslane_pytanie: "Masz pytanie? Napisz na raporty@prosumentlab.pl i podaj numer zgłoszenia.",
   wyslane_strona: "Przejdź na stronę ProsumentLab",
-  wersja: "To jest wersja {wersja}. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła tylko zgłoszenie i dopiero po wybraniu „Wyślij zgłoszenie”. Nie wysyła niczego do usług AI.",
   zapis_gdzie: "Plik zapisze się na tym urządzeniu: na komputerze zwykle w folderze Pobrane, na iPhonie w aplikacji Pliki (w Safari w folderze „Pobrane rzeczy”, w Chrome w folderze „Chrome”).",
 };
 
 test("kreator i wysyłka przez stronę w wersji 0.2.0: teksty zatwierdzone przez właściciela, słowo w słowo", () => {
-  assert.equal(Object.keys(TEKSTY_0_2_0).length, 57, "wszystkie klucze tabeli");
+  assert.equal(Object.keys(TEKSTY_0_2_0).length, 50, "wszystkie klucze tabeli (siedem zmieniło brzmienie w wersji 0.3.0)");
   for (const [klucz, tekst] of Object.entries(TEKSTY_0_2_0)) assert.deepEqual(TEKSTY[klucz], tekst, klucz);
   // Nazwa pola mocy przed rozbudową do komunikatów kreator_popraw i zapis_popraw.
   assert.equal(TEKSTY.pola_nazwy.moc_przed_kwp, "moc przed rozbudową");
@@ -256,16 +255,47 @@ test("po zapisie: strona robi odnośnik z adresu, który jest w tekście dokład
 });
 
 test("instrukcja pobrania pliku: strona robi odnośnik z frazy, która jest w tekście dokładnie raz", () => {
-  assert.equal(TEKSTY.plik_instrukcja.split("jak go pobrać z eLicznika").length, 2);
+  assert.equal(TEKSTY.plik_instrukcja.split("jak go pobrać od swojego operatora").length, 2);
 });
 
 test("N22: każdy klucz użyty na stronie istnieje", () => {
   const uzyte = new Set();
-  for (const m of readFileSync(join(APP, "index.html"), "utf8").matchAll(/data-tekst="([^"]+)"/g)) uzyte.add(m[1]);
+  for (const m of readFileSync(join(APP, "index.html"), "utf8").matchAll(/data-tekst(?:-ogolny|-bez-rysunku)?="([^"]+)"/g)) uzyte.add(m[1]);
   for (const m of readFileSync(join(APP, "main.js"), "utf8").matchAll(/\b(?:tekst|t)\(\s*"([a-z0-9_]+)"/g)) uzyte.add(m[1]);
   assert.ok(uzyte.size > 0, "znaleziono klucze na stronie");
   const brak = [...uzyte].filter((k) => !(k in TEKSTY));
   assert.deepEqual(brak, []);
+});
+
+test("N22: klucze tekstów w atrybutach strony i w tabelach main.js istnieją (data-tekst-ogolny, listy kluczy, dosłowne klucze w kodzie)", () => {
+  const html = readFileSync(join(APP, "index.html"), "utf8");
+  const main = readFileSync(join(APP, "main.js"), "utf8");
+  // Teksty zastępujące brzmienie w trybie ogólnym.
+  // Drugi atrybut, data-tekst-bez-rysunku, podmienia brzmienie, gdy rysunek faktury jest schowany.
+  const ogolne = [...html.matchAll(/data-tekst-(?:ogolny|bez-rysunku)="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(ogolne.length >= 3, "są teksty zależne od trybu");
+  assert.deepEqual(ogolne.filter((k) => !(k in TEKSTY)), []);
+  // Każdy tekst z data-tekst-ogolny ma w tym samym elemencie tekst podstawowy (data-tekst).
+  for (const m of html.matchAll(/<[^>]*data-tekst-(?:ogolny|bez-rysunku)="[^"]+"[^>]*>/g)) assert.match(m[0], /data-tekst="[^"]+"/, m[0]);
+  // Dosłowne napisy w main.js, które wyglądają na klucze tekstów (tabele kluczy, wartości w obiektach,
+  // argumenty zmiennych): każdy musi istnieć, także gdy nie stoi bezpośrednio w t("…").
+  const PRZEDROSTKI = /^(?:ogolny|komentarz|wyslane|wysylka|arkusz|opcje|plik|blad|zakres|kreator|faktura|instalacja|zapis|zapasowa|uwaga|podglad|opis|pomoc|po|mailto|panel|krok|strefy|strefa|zip|taryfa|cena|korekta|tekst|sprawdzenie|droga|numer|wersja|zgoda|wstep|noscript|miesiace|co_to|pliki|pola|tryb|zgloszenie)_[a-z0-9_]+$/;
+  const doKodu = [...main.matchAll(/"([a-z][a-z0-9_]+)"/g)].map((m) => m[1]).filter((k) => PRZEDROSTKI.test(k));
+  // Nazwy, które nie są kluczami tekstów: stan pozycji listy plików i nazwy pól formularza.
+  const NIE_TEKSTY = new Set(["blad_odczytu", "cena_tryb", "taryfa_nazwa", "cena_energii_netto_zl_kwh"]);
+  const brak = [...new Set(doKodu)].filter((k) => !NIE_TEKSTY.has(k) && !(k in TEKSTY));
+  assert.deepEqual(brak, []);
+  assert.ok(doKodu.includes("ogolny_potwierdzenie_brak") && doKodu.includes("komentarz_tylko_przycisk"), "skan znajduje klucze trybu ogólnego");
+});
+
+test("N22: main.js nie ma własnych tekstów dla klienta: tylko dwie frazy-znaczniki podziału tekstu z teksty.js", () => {
+  const zrodlo = readFileSync(join(APP, "main.js"), "utf8").replace(/^[ \t]*\/\/.*\n/gm, "").replace(/[ \t]+\/\/ .*$/gm, "");
+  // Napisy w cudzysłowie albo backtickach z polską literą albo z co najmniej trzema słowami.
+  const napisy = [...zrodlo.matchAll(/"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)].map((m) => m[1] ?? m[2])
+    .filter((t) => /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/.test(t) || (/[A-Za-z]+ [A-Za-z]+ [A-Za-z]+/.test(t) && !t.startsWith("#")));
+  assert.deepEqual(napisy, ["Więcej: ", "jak go pobrać od swojego operatora"]);
+  // Obie frazy są w tekstach: strona szuka w nich miejsca podziału.
+  assert.ok(TEKSTY.zgoda.includes("Więcej: ") && TEKSTY.plik_instrukcja.includes("jak go pobrać od swojego operatora"));
 });
 
 test("N22: klucze plakietek stanu pliku to pełne klucze w main.js i wszystkie istnieją", () => {
@@ -329,4 +359,332 @@ test("każdy znak tekstów mieści się w podzbiorach czcionki, bez twardych spa
       assert.notEqual(kod, 0xa0, `${klucz}: twarda spacja`);
     }
   }
+});
+
+// Teksty trybu ogólnego, których klucze zwracają moduły (odczyt pliku, kolumny, układy, zakres),
+// zatwierdzone przez właściciela; słowo w słowo. Opcje list wyboru w postaci map.
+const TEKSTY_TRYB_OGOLNY = {
+  "tryb_mieszany": "Do jednego zgłoszenia dodaj tylko pliki tego samego rodzaju, pobrane w ten sam sposób. Ten plik przygotuj osobno, w nowym zgłoszeniu.",
+  "blad_arkusz_inny": "Narzędzie nie czyta arkuszy w tym formacie ani arkuszy z hasłem. Zapisz plik w arkuszu kalkulacyjnym jako XLSX bez hasła albo pobierz dane jeszcze raz w formacie CSV.",
+  "arkusz_nie_odczytano": "Narzędzie nie odczytało tego pliku. Otwórz go w arkuszu kalkulacyjnym, zapisz jeszcze raz jako XLSX albo CSV i dodaj tutaj.",
+  "blad_arkusz_przegladarka": "Ta przeglądarka nie pozwala narzędziu odczytać pliku XLSX. Zapisz plik jako CSV albo otwórz narzędzie w nowszej przeglądarce.",
+  "arkusz_elicznik": "To raport z eLicznika zapisany jako arkusz. Pobierz go z eLicznika jeszcze raz w formacie CSV i dodaj tutaj bez otwierania w arkuszu kalkulacyjnym.",
+  "arkusz_wybrany": "W tym pliku jest kilka arkuszy. Narzędzie wzięło dane z arkusza „{nazwa}”, bo ma najdłuższą tabelę.",
+  "arkusz_liczby": "Liczby mogą mieć tu inną liczbę miejsc po przecinku niż w arkuszu. Narzędzie zapisuje je z dokładnością do sześciu miejsc po przecinku.",
+  "ogolny_nie_odczytano": "Narzędzie nie znalazło w tym pliku tabeli z danymi. Sprawdź, czy to plik z danymi godzinowymi z licznika.",
+  "ogolny_znaki": "W tym pliku są znaki, których narzędzie nie przyjmuje. Pobierz plik jeszcze raz i dodaj go tutaj bez otwierania w arkuszu kalkulacyjnym.",
+  "blad_za_duzy_ogolny": "Ten plik jest za duży albo ma za dużo wierszy lub kolumn, żeby narzędzie mogło go odczytać. Pobierz dane za krótszy okres.",
+  "blad_kodowanie_ogolny": "Narzędzie nie odczytało znaków w tym pliku. Pobierz go jeszcze raz i dodaj bez otwierania w arkuszu kalkulacyjnym.",
+  "plik_za_duzy": "Ten plik jest za duży, żeby dołączyć go do zgłoszenia. Pobierz dane w kilku plikach za krótsze okresy i dodaj je po kolei.",
+  "ogolny_wstep": "Tego układu pliku narzędzie jeszcze nie zna. Niżej widzisz jego kolumny i pierwsze wiersze. Kolumny, które wyglądają na numery albo opisy, narzędzie zaznaczyło do usunięcia. Nazwiska ani adresu może nie rozpoznać, dlatego sprawdź, czy w pozostałych kolumnach są tylko daty, godziny i ilości energii.",
+  "ogolny_uklad_pge": "To plik z eBOK PGE. Narzędzie usunie z niego kolumnę z kodem punktu poboru, a daty, kierunki i wartości godzinowe zostawi bez zmian. Obejrzymy te dane i napiszemy, czy wystarczą do raportu.",
+  "ogolny_uklad_elicznik_dane": "To plik z przycisku „Pobierz dane” w eLiczniku. Narzędzie nie znalazło w nim numeru punktu poboru ani numeru płatnika, więc zostawia go bez zmian.",
+  "ogolny_uklad_enea": "To wygląda na plik z danymi godzinowymi od Enei Operator. Narzędzie bierze z niego tylko tabelę z datami i ilościami energii. Wierszy nad tabelą, w których bywa numer punktu poboru, nie dołącza do zgłoszenia.",
+  "ogolny_elicznik_raport": "Jeden plik za cały rok dostaniesz w eLiczniku w zakładce Raporty, w pozycji „Raport godzinowy”.",
+  "opcje_operator": {"tauron_dystrybucja":"Tauron Dystrybucja","pge_dystrybucja":"PGE Dystrybucja","enea_operator":"Enea Operator","energa_operator":"Energa-Operator","stoen_operator":"Stoen Operator","inny":"inny albo nie wiem"},
+  "ogolny_operator_brak": "Wybierz operatora, żeby przejść dalej.",
+  "ogolny_rodzaj_czas": "data albo godzina",
+  "ogolny_rodzaj_liczba": "liczby",
+  "ogolny_rodzaj_etykieta": "krótkie nazwy",
+  "ogolny_rodzaj_tekst": "inny tekst",
+  "ogolny_rodzaj_stala": "ta sama wartość w każdym wierszu",
+  "ogolny_rodzaj_pusta": "pusta kolumna",
+  "ogolny_powod_wzorzec": "W tej kolumnie jest coś, co wygląda na numer punktu poboru, inny długi numer albo adres e-mail. Tej kolumny nie można dołączyć do zgłoszenia.",
+  "ogolny_powod_punkt": "To kolumna z kodem punktu poboru. Tej kolumny nie można dołączyć do zgłoszenia.",
+  "ogolny_powod_stala": "Ta kolumna ma w każdym wierszu tę samą wartość. Zwykle to numer punktu poboru, numer klienta albo nazwa taryfy.",
+  "ogolny_powod_naglowek": "Nazwa tej kolumny wskazuje na numer albo dane osobowe.",
+  "ogolny_powod_tekst": "W tej kolumnie jest tekst, który nie wygląda na datę, liczbę ani krótką nazwę.",
+  "ogolny_powod_nazwy": "W tej kolumnie są wyrazy pisane wielką literą, które mogą być nazwiskiem albo adresem.",
+  "ogolny_naglowek_zastapiony": "W nazwie tej kolumny był numer, dlatego w zgłoszeniu kolumna nazywa się „{nazwa}”.",
+  "ogolny_zakres": "Zakresu tego pliku narzędzie nie sprawdza. Sprawdzimy go sami.",
+  "ogolny_zakres_miesiace": {"jeden":"Pliki obejmują {n} pełny miesiąc z rzędu, od {od} do {do}.","kilka":"Pliki obejmują {n} pełne miesiące z rzędu, od {od} do {do}.","wiele":"Pliki obejmują {n} pełnych miesięcy z rzędu, od {od} do {do}."},
+  "ogolny_zakres_kierunek": "W tych plikach jest tylko energia pobrana albo tylko energia oddana. Do raportu potrzebujemy obu. Jeśli masz drugi plik, dodaj go tutaj.",
+  "ogolny_pominiete": "Narzędzie pominęło wiersze, które nie należą do tabeli z danymi: {przed} przed nią i {po} po niej.",
+  "ogolny_za_malo_kolumn": "Zostaw w pliku co najmniej dwie kolumny, żeby przejść dalej.",
+  "ogolny_brak_danych": "Wśród pozostawionych kolumn narzędzie nie widzi daty albo ilości energii. Sprawdź, czy nie zostały usunięte.",
+  "ogolny_wiele_punktow": "Ten plik zawiera dane więcej niż jednego punktu poboru. Pobierz od operatora osobny plik dla jednego punktu i dodaj go tutaj.",
+  "opcje_rola": {"data":"data","godzina":"godzina","data_godzina":"data i godzina","pobor":"energia pobrana z sieci","oddanie":"energia oddana do sieci","wartosc":"ilość energii, a rodzaj jest w innej kolumnie","kierunek":"rodzaj energii: pobrana albo oddana","godziny_doby":"kolejne godziny doby","strefa":"strefa taryfy","jednostka":"jednostka","inna":"coś innego","nie_wiem":"nie wiem"},
+  "ogolny_postac_dlugi": "Według narzędzia każdy wiersz tego pliku to jeden odczyt jednego rodzaju energii.",
+  "ogolny_postac_kolumnowy": "Według narzędzia każdy wiersz tego pliku to jeden odczyt, a energia pobrana i oddana są w osobnych kolumnach.",
+  "ogolny_postac_doba": "Według narzędzia każdy wiersz tego pliku to jedna doba, a kolejne godziny są w osobnych kolumnach.",
+  "opcje_jednostka": {"kWh":"kWh","Wh":"Wh","MWh":"MWh","nie_wiem":"nie wiem"},
+};
+
+test("tryb ogólny: teksty zwracane przez moduły są zatwierdzone przez właściciela, słowo w słowo", () => {
+  assert.equal(Object.keys(TEKSTY_TRYB_OGOLNY).length, 44, "wszystkie klucze tabeli");
+  for (const [klucz, tekst] of Object.entries(TEKSTY_TRYB_OGOLNY)) assert.deepEqual(TEKSTY[klucz], tekst, klucz);
+});
+
+test("tryb ogólny: każdy klucz, który zwracają moduły, ma tekst", () => {
+  const klucze = [
+    ...Object.values(KLUCZE_KODOW), ...Object.values(KLUCZE_UWAG), ...Object.values(KLUCZE_POWODOW),
+    ...Object.values(KLUCZE_POSTACI), ...Object.values(KLUCZE_UKLADOW),
+    ...["czas", "liczba", "etykieta", "tekst", "stala", "pusta"].map((r) => `ogolny_rodzaj_${r}`),
+    "tryb_mieszany", "plik_za_duzy", "ogolny_zakres", "ogolny_zakres_miesiace", "ogolny_zakres_kierunek", "zakres_brak",
+    "ogolny_za_malo_kolumn", "ogolny_operator_brak", "ogolny_wiele_punktow", "ogolny_brak_danych", "ogolny_brak_danych_usuniete", "ogolny_pominiete",
+    "ogolny_elicznik_raport", "arkusz_wybrany", "arkusz_liczby", "blad_za_duzo_plikow", "blad_duplikat",
+  ];
+  assert.deepEqual(klucze.filter((k) => !(k in TEKSTY)), []);
+});
+
+test("tryb ogólny: opcje ról, jednostek i operatorów mają tekst dla każdej wartości z modułów, w tej samej kolejności", () => {
+  assert.deepEqual(Object.keys(TEKSTY.opcje_rola), ROLE);
+  assert.deepEqual(Object.keys(TEKSTY.opcje_jednostka), JEDNOSTKI);
+  assert.deepEqual(Object.keys(TEKSTY.opcje_operator), OPERATORZY);
+});
+
+test("tryb ogólny: wstawki w tekstach występują raz, a tekst o układzie PGE nie mówi o układzie niepotwierdzonym", () => {
+  for (const [klucz, wstawki] of Object.entries({ ogolny_zakres_miesiace: ["n", "od", "do"], ogolny_pominiete: ["przed", "po"], ogolny_naglowek_zastapiony: ["nazwa"], arkusz_wybrany: ["nazwa"] })) {
+    const teksty = typeof TEKSTY[klucz] === "string" ? [TEKSTY[klucz]] : Object.values(TEKSTY[klucz]);
+    for (const t of teksty) for (const w of wstawki) assert.equal(t.split(`{${w}}`).length, 2, `${klucz}: {${w}}`);
+  }
+  assert.equal(wypelnij(TEKSTY.ogolny_pominiete, { przed: 3, po: 1 }), "Narzędzie pominęło wiersze, które nie należą do tabeli z danymi: 3 przed nią i 1 po niej.");
+  assert.doesNotMatch(TEKSTY.ogolny_uklad_pge, /nie sprawdziliśmy|niepotwierdzon|prawdziwym pliku/);
+  assert.doesNotMatch(TEKSTY.ogolny_wstep, /zaznaczyło kolumny z nazwiskami/);
+  assert.ok(!("blad_arkusz_ogolny" in TEKSTY), "tekst blad_arkusz_ogolny nie istnieje: zastępuje go blad_arkusz_inny");
+});
+
+// Teksty dopisane w wersji 0.3.0 razem z kodem komentarza, nowych pól formularza, limitu plików,
+// potwierdzenia w trybie ogólnym i odpowiedzi serwera; zatwierdzone przez właściciela, słowo w słowo.
+const TEKSTY_A4B = {
+  "blad_za_duzo_plikow": "Do jednego zgłoszenia możesz dodać najwyżej 12 plików.",
+  "komentarz_za_dlugi": "Uwagi mogą mieć najwyżej 1000 znaków.",
+  "komentarz_tylko_pusty": "Napisz kilka słów, żeby wysłać wiadomość.",
+  "komentarz_blad": "Nie udało się wysłać wiadomości. Spróbuj za kilka minut albo napisz na raporty@prosumentlab.pl.",
+  "wyslane_komentarz": "Potwierdzenie wysłaliśmy na adres {adres}. Odpiszemy na ten sam adres.",
+  "wyslane_komentarz_bez_potwierdzenia": "Wiadomość do nas dotarła, ale nie udało się wysłać potwierdzenia na adres {adres}. Jeśli adres jest błędny, popraw go i wyślij wiadomość jeszcze raz.",
+  "wysylka_blad_trwaly": "Nie udało się przyjąć zgłoszenia i ponowna próba tego nie zmieni. Zapisz plik i wyślij go sam.",
+  "zgloszenie_za_duzy_opis": "Te pliki mają za dużo kolumn, żeby wysłać je w jednym zgłoszeniu. Usuń część plików i wyślij je osobno.",
+  "ogolny_potwierdzenie_brak": "Zaznacz potwierdzenie pod podglądem, żeby przejść dalej.",
+  "ogolny_kod_pocztowy": "W kolumnie „{kolumna}” jest coś, co wygląda na kod pocztowy. Jeśli to część adresu, usuń tę kolumnę.",
+  "instalacja_produkcja_okres_brak": "Wybierz okres, za który podajesz produkcję, albo zostaw pole produkcji puste.",
+  "instalacja_produkcja_format": "Wpisz liczbę całkowitą w kWh, na przykład 5200.",
+  "instalacja_oferta_niepelna": "Wpisz pojemność i cenę z oferty albo zostaw oba pola puste.",
+  "instalacja_oferta_cena_format": "Wpisz cenę w pełnych złotych, na przykład 24000.",
+};
+
+test("wersja 0.3.0 (komentarz, nowe pola, limit plików, odpowiedzi): teksty zatwierdzone przez właściciela, słowo w słowo", () => {
+  assert.equal(Object.keys(TEKSTY_A4B).length, 14);
+  for (const [klucz, tekst] of Object.entries(TEKSTY_A4B)) assert.equal(TEKSTY[klucz], tekst, klucz);
+  assert.deepEqual(TEKSTY.pola_nazwy.produkcja_roczna_kwh, "roczna produkcja");
+  assert.deepEqual(TEKSTY.pola_nazwy.produkcja_okres, "okres produkcji");
+  assert.deepEqual(TEKSTY.pola_nazwy.oferta_magazyn_pojemnosc_kwh, "pojemność magazynu z oferty");
+  assert.deepEqual(TEKSTY.pola_nazwy.oferta_magazyn_cena_brutto_zl, "cena magazynu z oferty");
+  // Nowe wpisy pola_nazwy nie zastąpiły dotychczasowych.
+  assert.equal(TEKSTY.pola_nazwy.taryfa_nazwa, "nazwa grupy taryfowej");
+});
+
+// Teksty kreatora w trybie ogólnym, ekranu wiadomości bez pliku i ich zmienione brzmienia w wersji 0.3.0,
+// zatwierdzone przez właściciela; słowo w słowo. Odmiany liczby (ogolny_grupa_liczba) i mapy opcji
+// sprawdzają osobne testy.
+const TEKSTY_KREATOR_0_3_0 = {
+  "krok_pliki": "Plik z licznika",
+  "kreator_pliki_brak": "Dodaj plik z danymi z licznika, żeby przejść dalej.",
+  "wstep_operator": "Narzędzie rozpoznaje pliki z eLicznika Taurona, z eBOK PGE i pliki z danymi godzinowymi od Enei Operator. Plik od innego operatora też możesz dodać: narzędzie pokaże jego kolumny i wskaże te, które trzeba usunąć przed wysłaniem.",
+  "wstep_opis": "Narzędzie przygotowuje z Twojego pliku nowy plik, bez numeru punktu poboru (PPE) i numeru płatnika. Robi to w Twojej przeglądarce. Do nas trafi tylko ten nowy plik, i dopiero wtedy, gdy w ostatnim kroku wybierzesz „Wyślij zgłoszenie”. Plik pobrany od operatora zostaje u Ciebie.",
+  "podglad_wstep": "Tak wyglądają pliki przygotowane przez narzędzie. Tylko one trafią do nas, a plik pobrany od operatora zostaje u Ciebie. Wybierz nazwę pliku, żeby zobaczyć, co jest w środku.",
+  "wysylka_co": "Do ProsumentLab trafią pliki przygotowane przez narzędzie (zgłoszenie {numer}), bez numeru PPE i numeru płatnika, oraz Twój adres e-mail. Plik pobrany od operatora i faktura zostają u Ciebie.",
+  "plik_instrukcja": "Nie masz jeszcze pliku? Zobacz, jak go pobrać od swojego operatora.",
+  "po_zapisie": "Plik {plik} jest zapisany na Twoim urządzeniu. Teraz wyślij go na adres raporty@prosumentlab.pl. Nie załączaj pliku pobranego prosto od operatora ani faktury.",
+  "ogolny_operator": "Kto jest Twoim operatorem sieci?",
+  "ogolny_operator_pomoc": "Nazwę operatora znajdziesz na fakturze, w części o dystrybucji.",
+  "ogolny_kolumna_wybor": "do zgłoszenia",
+  "ogolny_grupa_pokaz": "Pokaż każdą kolumnę osobno",
+  "ogolny_zakres_brak": "Pliki nie obejmują żadnego pełnego miesiąca. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. Te pliki możesz wysłać i tak. Obejrzymy je i napiszemy, czy przygotujemy z nich raport.",
+  "ogolny_podglad_tytul": "Początek pliku, który trafi do zgłoszenia",
+  "ogolny_co_dalej": "Plików w tym układzie jeszcze nie umiemy przeliczyć. Najpierw je obejrzymy, a potem napiszemy, czy przygotujemy z nich raport i kiedy.",
+  "ogolny_potwierdzenie": "Potwierdzam, że w podglądzie nie ma moich danych osobowych, na przykład nazwiska, adresu ani numeru licznika.",
+  "ogolny_role_wstep": "Przy każdej kolumnie narzędzie napisało, co w niej rozpoznało. Popraw, jeśli coś się nie zgadza. Ten opis trafi do nas razem z plikiem, a samych danych narzędzie nie zmienia.",
+  "ogolny_rola_etykieta": "Co jest w tej kolumnie?",
+  "ogolny_jednostka": "W jakiej jednostce są ilości energii?",
+  "faktura_wstep_ogolny": "Przepisz dane z najnowszej faktury rozliczeniowej, najlepiej za jeden miesiąc z okresu, który obejmuje plik z licznika. Faktura prognozowa się nie nadaje.",
+  "pomoc_system_ogolny": "W net-billingu sprzedawca wycenia energię oddaną według rynkowej ceny energii: godzinowej (RCE) albo miesięcznej (RCEm). Kto zaczął rozliczać się w net-billingu przed 1 lipca 2024 r., ma zwykle RCEm, ale mógł przejść na RCE. W systemie opustów energię oddaną rozlicza się w kWh i na fakturze nie ma depozytu prosumenckiego.",
+  "pomoc_cena_dynamiczna_ogolny": "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Wpisz ją netto. Jeśli jej nie znajdziesz, zostaw pole puste.",
+  "wysylka_co_ogolny": "Do ProsumentLab trafią pliki przygotowane przez narzędzie (zgłoszenie {numer}), bez kolumn usuniętych w pierwszym kroku, oraz Twój adres e-mail. Plik pobrany od operatora i faktura zostają u Ciebie.",
+  "wyslane_potwierdzenie_ogolny": "Potwierdzenie wysłaliśmy na adres {adres}. W ciągu 10 dni roboczych napiszemy na ten adres, czy z Twoich plików przygotujemy raport i kiedy.",
+  "komentarz_etykieta": "Twoje uwagi (nieobowiązkowe)",
+  "komentarz_pomoc": "Napisz, co było niejasne albo czego zabrakło. Uwagi trafią do nas razem ze zgłoszeniem.",
+  "komentarz_tylko_pokaz": "Nie udało się dodać pliku? Napisz do nas",
+  "komentarz_tylko_tytul": "Wiadomość do ProsumentLab",
+  "komentarz_tylko_wstep": "Napisz, od jakiego operatora masz plik i co się stało. Odpiszemy na adres, który podasz.",
+  "komentarz_tylko_pole": "Twoja wiadomość",
+  "komentarz_odcisk": "Dołącz opis układu pliku, czyli nazwy kolumn i rodzaj danych w każdej z nich, bez żadnych wartości z pliku.",
+  "komentarz_odcisk_pokaz": "Pokaż, co zostanie dołączone",
+  "komentarz_tylko_co": "Do ProsumentLab trafi Twoja wiadomość, adres e-mail i, jeśli zaznaczysz, opis układu pliku. Sam plik zostaje u Ciebie.",
+  "komentarz_tylko_przycisk": "Wyślij wiadomość",
+  "komentarz_wroc": "Wróć do dodawania pliku",
+  "komentarz_niedostepny": "Wiadomość z narzędzia można wysłać tylko pod adresem prosumentlab.pl. Napisz na raporty@prosumentlab.pl.",
+  "wyslane_komentarz_tytul": "Wiadomość wysłana",
+  // Teksty dla trybu ogólnego i ekranu wiadomości oraz zmienione brzmienia stopki i limitu.
+  "ogolny_operator_nazwa": "Operator: {nazwa}",
+  "opis_komentarz": "Twoje uwagi",
+  "opis_pomiary_ogolny": "dane z pliku {nazwa}, bez kolumn usuniętych w kroku 1",
+  "wyslane_bez_potwierdzenia_ogolny": "Zgłoszenie do nas dotarło, ale nie udało się wysłać potwierdzenia na adres {adres}. W ciągu 10 dni roboczych napiszemy na ten adres, czy z Twoich plików przygotujemy raport. Jeśli adres jest błędny, popraw go i wyślij zgłoszenie jeszcze raz.",
+  "wyslane_numer_pomoc_komentarz": "Podaj go, gdy będziesz do nas pisać w tej sprawie.",
+  "wysylka_blad_limit_komentarz": "Z tego urządzenia albo na ten adres wysłano w ciągu ostatnich 24 godzin kilka wiadomości. Spróbuj później.",
+  "wysylka_blad_limit": "Z tego urządzenia albo na ten adres wysłano w ciągu ostatnich 24 godzin kilka zgłoszeń. Spróbuj później albo zapisz plik i wyślij go sam.",
+  "komentarz_tylko_za_dlugi": "Wiadomość może mieć najwyżej 1000 znaków.",
+  "komentarz_licznik": "{n} / 1000",
+  "wersja": "To jest wersja {wersja}. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.",
+};
+
+test("wersja 0.3.0 (kreator w trybie ogólnym, wiadomość bez pliku, zmienione brzmienia): teksty zatwierdzone przez właściciela, słowo w słowo", () => {
+  assert.equal(Object.keys(TEKSTY_KREATOR_0_3_0).length, 47);
+  for (const [klucz, tekst] of Object.entries(TEKSTY_KREATOR_0_3_0)) assert.equal(TEKSTY[klucz], tekst, klucz);
+  // Liczba kolumn grupy w trzech formach (z makiety: „(24 kolumny)”); n od 4 w górę.
+  assert.deepEqual(TEKSTY.ogolny_grupa_liczba, { jeden: "({n} kolumna)", kilka: "({n} kolumny)", wiele: "({n} kolumn)" });
+  assert.equal(tekst(TEKSTY, "ogolny_grupa_liczba", { n: 24 }), "(24 kolumny)");
+  assert.equal(tekst(TEKSTY, "ogolny_grupa_liczba", { n: 5 }), "(5 kolumn)");
+  assert.equal(tekst(TEKSTY, "ogolny_grupa_liczba", { n: 22 }), "(22 kolumny)");
+  // Teksty, które zniknęły (ogolny_wykryto, blad_inny_operator w kreatorze) nie wracają przez przypadek.
+  assert.ok(!("ogolny_wykryto" in TEKSTY));
+});
+
+test("wersja 0.3.0: wstawki w nowych tekstach kreatora występują dokładnie raz", () => {
+  assert.equal(TEKSTY.wysylka_co_ogolny.split("{numer}").length, 2);
+  assert.equal(TEKSTY.wyslane_potwierdzenie_ogolny.split("{adres}").length, 2);
+  assert.equal(TEKSTY.wyslane_komentarz.split("{adres}").length, 2);
+  assert.equal(TEKSTY.wyslane_komentarz_bez_potwierdzenia.split("{adres}").length, 2);
+  assert.equal(TEKSTY.po_zapisie.split("{plik}").length, 2);
+});
+
+test("tryb ogólny: słowo „eLicznik” w zmienionych brzmieniach tylko tam, gdzie mówi o Taurona (jedno brzmienie prawdziwe w każdym trybie)", () => {
+  for (const k of ["wstep_opis", "podglad_wstep", "wysylka_co", "po_zapisie", "krok_pliki", "kreator_pliki_brak", "plik_instrukcja"]) {
+    assert.doesNotMatch(TEKSTY[k], /eLicznik/, k);
+  }
+});
+
+test("wersja 0.3.0: licznik uwag bez słów z kodu, 429 bez słowa „dziś”, wstawki w nowych tekstach raz", () => {
+  assert.equal(tekst(TEKSTY, "komentarz_licznik", { n: 123 }), "123 / 1000");
+  assert.doesNotMatch(TEKSTY.wysylka_blad_limit, /dziś/);
+  assert.doesNotMatch(TEKSTY.wysylka_blad_limit_komentarz, /dziś/);
+  for (const [k, w] of Object.entries({ ogolny_operator_nazwa: "{nazwa}", opis_pomiary_ogolny: "{nazwa}", wyslane_bez_potwierdzenia_ogolny: "{adres}", komentarz_licznik: "{n}", wersja: "{wersja}" })) {
+    assert.equal(TEKSTY[k].split(w).length, 2, k);
+  }
+  // Stopka mówi o obu przyciskach wysyłki, a „zgłoszenie” i „wiadomość” wskazują na przyciski ze strony.
+  assert.ok(TEKSTY.wersja.includes(`„${TEKSTY.wysylka_przycisk}”`) && TEKSTY.wersja.includes(`„${TEKSTY.komentarz_tylko_przycisk}”`));
+});
+
+// Runda 2 odbioru wersji 0.3.0: tekst przy wyborze pliku dla wszystkich operatorów, własny tekst za dużej
+// liczby w kroku 4 i uwaga o cenie z oferty. Zatwierdzone przez właściciela, słowo w słowo.
+const TEKSTY_RUNDA_2 = {
+  "pliki_wybor": "Wybierz plik z danymi godzinowymi pobrany ze strony operatora, w formacie CSV albo XLSX. Jeśli dane za dłuższy okres są w kilku plikach, dodaj wszystkie. eLicznik Taurona daje najwyżej 12 miesięcy w jednym pliku.",
+  "instalacja_liczba_za_duza": "Ta liczba jest za duża. Sprawdź, czy nie ma w niej dodatkowej cyfry.",
+  "instalacja_oferta_nietypowa": "Cena nie pasuje do pojemności magazynu. Sprawdź, czy obie liczby są takie jak w ofercie.",
+};
+
+test("runda 2 odbioru 0.3.0: trzy teksty słowo w słowo, a pliki_wybor_inny nie istnieje ani w tekstach, ani na stronie", () => {
+  for (const [klucz, tekst] of Object.entries(TEKSTY_RUNDA_2)) assert.equal(TEKSTY[klucz], tekst, klucz);
+  assert.ok(!("pliki_wybor_inny" in TEKSTY));
+  const html = readFileSync(join(APP, "index.html"), "utf8");
+  assert.doesNotMatch(html, /pliki_wybor_inny/);
+  assert.equal(html.split('data-tekst="pliki_wybor"').length, 2, "tekst wyboru pliku stoi na stronie raz");
+  // Uwaga o cenie stoi w polu ceny z oferty, w stylu uwagi (jak uwagi kroku 3), a nie błędu.
+  assert.match(html, /data-pole="oferta_magazyn_cena_brutto_zl"[\s\S]*?<p class="uwaga" id="oferta-nietypowa" data-tekst="instalacja_oferta_nietypowa" hidden><\/p>/);
+});
+
+// Teksty nowych pól formularza (roczna produkcja, oferta na magazyn, rodzaj umowy) oraz grup taryfowych
+// i nazw stref według operatora; zatwierdzone przez właściciela, słowo w słowo. Mapy opcji i listy nazw
+// stref są w postaci, w jakiej leżą w pliku tekstów.
+const TEKSTY_POLA_0_3_0 = {
+  "instalacja_produkcja": "Roczna produkcja instalacji w kWh",
+  "instalacja_produkcja_pomoc": "Znajdziesz ją w aplikacji falownika. Wpisz, jeśli ją znasz. Bez niej oszacujemy produkcję z mocy instalacji.",
+  "instalacja_produkcja_okres": "Za jaki okres jest ta produkcja?",
+  "opcje_produkcja_okres": { ostatnie_12_miesiecy: "ostatnie 12 miesięcy", rok: "rok {rok}" },
+  "instalacja_oferta": "Masz ofertę na magazyn energii? Wpisz pojemność i cenę z oferty. Dzięki temu będziemy wiedzieć, jaki magazyn rozważasz.",
+  "instalacja_oferta_pojemnosc": "Pojemność magazynu z oferty w kWh",
+  "instalacja_oferta_cena": "Cena z montażem w zł brutto",
+  "faktura_rodzaj_umowy": "Czy cenę energii masz z taryfy sprzedawcy zatwierdzonej przez Prezesa Urzędu Regulacji Energetyki?",
+  "opcje_rodzaj_umowy": { taryfa_ure: "tak, z taryfy", oferta: "nie, z oferty albo cennika sprzedawcy", nie_wiem: "nie wiem" },
+  "pomoc_rodzaj_umowy": "Od grudnia 2026 r. sprzedawca dolicza opłatę abonamentową, jeśli płacisz według taryfy zatwierdzonej przez Prezesa Urzędu Regulacji Energetyki. Jeśli na fakturze albo w umowie jest nazwa oferty lub cennika, wybierz drugą odpowiedź.",
+  "strefy_nazwy_pomoc": "Nazwy stref pochodzą z taryfy na 2026 r. Jeśli na Twojej fakturze strefy nazywają się inaczej, wpisz najpierw cenę w droższej strefie, a potem w tańszej.",
+  "taryfa_inna_pomoc": "Jeśli Twojej grupy taryfowej nie ma na liście, wybierz „inna” i wpisz jej nazwę z faktury.",
+  "taryfa_przedplata_pomoc": "Jeśli masz licznik przedpłatowy i grupę G11p albo G12p, wybierz G11 albo G12.",
+  "strefy_ogolne_2": ["strefa droższa (dzienna albo szczytowa)", "strefa tańsza (nocna albo pozaszczytowa)"],
+  // Komunikat po zmianie operatora.
+  "faktura_taryfa_po_zmianie": "Po zmianie operatora wybierz grupę taryfową jeszcze raz. Wpisane ceny zostały w polach poniżej.",
+};
+
+test("wersja 0.3.0 (nowe pola, grupy taryfowe według operatora): teksty zatwierdzone przez właściciela, słowo w słowo", () => {
+  assert.equal(Object.keys(TEKSTY_POLA_0_3_0).length, 15);
+  for (const [klucz, tekst] of Object.entries(TEKSTY_POLA_0_3_0)) assert.deepEqual(TEKSTY[klucz], tekst, klucz);
+  // Nowe opcje grup w kolejności z listy wartości modułu formularza, „inna” na końcu.
+  assert.deepEqual(TEKSTY.opcje_taryfa, { g11: "G11", g12: "G12", g12w: "G12w", g13: "G13", g12n: "G12n", g12r: "G12r", g12as: "G12as", inna: "inna" });
+  // Dotychczasowe nazwy stref bez zmian: zmienia się tylko to, która para stoi przy której grupie.
+  assert.deepEqual(TEKSTY.strefy_g12, ["strefa dzienna", "strefa nocna"]);
+  assert.deepEqual(TEKSTY.strefy_g12w, ["strefa szczytowa", "strefa pozaszczytowa"]);
+});
+
+test("wersja 0.3.0: „rok {rok}” składa się z wstawką roku, a „inna” w tekście o grupie jest w cudzysłowie", () => {
+  assert.equal(wypelnij(TEKSTY.opcje_produkcja_okres.rok, { rok: "2025" }), "rok 2025");
+  assert.equal(TEKSTY.opcje_produkcja_okres.rok.split("{rok}").length, 2);
+  assert.ok(TEKSTY.taryfa_inna_pomoc.includes(`„${TEKSTY.opcje_taryfa.inna}”`));
+});
+
+// Tekst o seriach usuniętych z pliku z eLicznika, zatwierdzony przez właściciela; słowo w słowo.
+// Zastępuje uwagę o energii biernej (klucz uwaga_bierna już nie istnieje).
+const PLIK_SERIE_USUNIETE =
+  "W pliku były też inne rodzaje energii: {serie}. Narzędzie nie dołącza ich do zgłoszenia, bo do raportu potrzebujemy tylko energii pobranej i oddanej po zbilansowaniu.";
+
+test("wersja 0.3.0: plik_serie_usuniete słowo w słowo, z wstawką {serie} raz, a uwaga_bierna nie istnieje", () => {
+  assert.equal(TEKSTY.plik_serie_usuniete, PLIK_SERIE_USUNIETE);
+  assert.equal(TEKSTY.plik_serie_usuniete.split("{serie}").length, 2);
+  assert.ok(WSTAWKI.has("serie"));
+  assert.equal("uwaga_bierna" in TEKSTY, false);
+  // Lista serii jest wstawiona tak, że po niej stoi kropka zdania (raz).
+  assert.equal(
+    wypelnij(TEKSTY.plik_serie_usuniete, { serie: "energia czynna oddana, energia czynna pobrana" }).split(". ")[0],
+    "W pliku były też inne rodzaje energii: energia czynna oddana, energia czynna pobrana",
+  );
+});
+
+// Teksty, których strona nie pokazuje: błędy pierwszego odczytu pliku z eLicznika, po których strona
+// czyta plik w trybie ogólnym (kody zostają jako sygnał i jako wyjście wiersza poleceń), oraz uwaga
+// o energii biernej, którą zastąpiło usuwanie serii (plik_serie_usuniete).
+test("teksty bez użycia na stronie nie istnieją: uwaga_bierna, blad_arkusz, blad_kodowanie, blad_inny_operator", () => {
+  for (const k of ["uwaga_bierna", "blad_arkusz", "blad_kodowanie", "blad_inny_operator"]) assert.equal(k in TEKSTY, false, k);
+  // Teksty, które strona pokazuje po tych samych sygnałach, zostają.
+  for (const k of ["blad_kodowanie_ogolny", "blad_arkusz_inny", "blad_za_duzy", "blad_nieznany", "blad_naglowek"]) assert.ok(k in TEKSTY, k);
+});
+
+// Teksty zatwierdzone przez właściciela po przeglądzie wydania 0.3.0; słowo w słowo. Trzy pierwsze to
+// brzmienia trybu ogólnego bez odwołania do rysunku faktury (rysunek jest tam schowany), czwarte to błąd
+// pliku, którego przeglądarka nie dała odczytać, piąte to błąd wyboru pozycji z listy.
+const TEKSTY_PO_PRZEGLADZIE = {
+  "pomoc_taryfa_ogolny": "Grupa taryfowa to oznaczenie w rodzaju G11 albo G12. Jest na fakturze przy danych punktu poboru.",
+  "pomoc_okres_ogolny": "Daty, za które sprzedawca rozlicza energię na tej fakturze. Faktura obejmuje okres, który już się skończył.",
+  "pomoc_cena_stala_ogolny": "Cena netto za 1 kWh z części faktury o sprzedaży energii.",
+  "blad_nieznany_ogolny": "Narzędzie nie odczytało tego pliku. Pobierz go jeszcze raz ze strony operatora i dodaj ponownie.",
+  "blad_wyboru": "Wybierz pozycję z listy.",
+};
+
+test("po przeglądzie 0.3.0: pięć nowych tekstów słowo w słowo", () => {
+  for (const [klucz, tekst] of Object.entries(TEKSTY_PO_PRZEGLADZIE)) assert.equal(TEKSTY[klucz], tekst, klucz);
+});
+
+test("rysunek schowany: kroki 2 i 3 bez słów o rysunku i eLiczniku (każde brzmienie z „rysunku” ma wariant _ogolny)", () => {
+  const html = readFileSync(join(APP, "index.html"), "utf8");
+  // Słowo „rysunku” (odwołanie do numerów na rysunku faktury) mają tylko brzmienia trybu Taurona, a każde z nich
+  // ma w index.html wariant data-tekst-ogolny albo data-tekst-bez-rysunku w tym samym elemencie.
+  const zRysunkiem = Object.entries(TEKSTY).filter(([, w]) => typeof w === "string" && /rysunku/.test(w)).map(([k]) => k).sort();
+  assert.deepEqual(zRysunkiem, ["faktura_wstep", "pomoc_cena_stala", "pomoc_okres", "pomoc_system", "pomoc_taryfa"]);
+  const wariant = new Map([...html.matchAll(/<[^>]*data-tekst="([^"]+)"[^>]*data-tekst-(?:ogolny|bez-rysunku)="([^"]+)"[^>]*>/g)].map((m) => [m[1], m[2]]));
+  for (const k of zRysunkiem) assert.equal(wariant.get(k), `${k}_ogolny`, k);
+  // Trzy podpowiedzi zależą od widoczności rysunku (data-tekst-bez-rysunku), pozostałe dwa od trybu (data-tekst-ogolny).
+  for (const k of ["pomoc_okres", "pomoc_taryfa", "pomoc_cena_stala"]) assert.match(html, new RegExp(`data-tekst="${k}" data-tekst-bez-rysunku="${k}_ogolny"`), k);
+  for (const k of ["faktura_wstep", "pomoc_system", "pomoc_cena_dynamiczna"]) assert.match(html, new RegExp(`data-tekst="${k}" data-tekst-ogolny="${k}_ogolny"`), k);
+  // Widoczny tekst kroków 2 i 3 w trybie ogólnym: brzmienie _ogolny tam, gdzie jest, poza zwiniętym rysunkiem.
+  const kroki = [...html.matchAll(/<section class="krok" id="krok-(?:faktura|cena)"[\s\S]*?<\/section>/g)].map((m) => m[0].replace(/<details class="rysunek-pokaz"[\s\S]*?<\/details>/g, ""));
+  assert.equal(kroki.length, 2);
+  let sprawdzone = 0;
+  for (const krok of kroki) {
+    for (const m of krok.matchAll(/data-tekst="([^"]+)"(?:[^>]*data-tekst-(?:ogolny|bez-rysunku)="([^"]+)")?/g)) {
+      const w = TEKSTY[m[2] ?? m[1]];
+      for (const linia of Array.isArray(w) ? w : [w]) {
+        assert.doesNotMatch(linia, /rysunku|eLicznik/, m[2] ?? m[1]);
+        sprawdzone++;
+      }
+    }
+  }
+  assert.ok(sprawdzone > 30, "przejrzano teksty obu kroków");
 });

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { dekoduj, podzielNaLinie, LIMIT_BAJTOW } from "../app/lib/dekodowanie.js";
 import { czytajTauron, LIMIT_WIERSZY, NAGLOWEK_BEZ_NUMEROW } from "../app/lib/tauron.js";
 import { sprawdzBezpiecznik } from "../app/lib/bezpiecznik.js";
-import { generuj, PPE_FIKCYJNE, PLATNICY_FIKCYJNI } from "../narzedzia/generator.mjs";
+import { generuj, PPE_FIKCYJNE, PLATNICY_FIKCYJNI, SERIE_DODATKOWE, SERIE_BIERNE } from "../narzedzia/generator.mjs";
 
 const WZORZEC_N1 = readFileSync(fileURLToPath(new URL("wzorce/n1_wyjscie.csv", import.meta.url)));
 const N1 = { od: "2025-06-06", do: "2025-06-07", taryfa: "G13", ziarno: 1 };
@@ -79,12 +79,13 @@ function plikZBajtami(bajtS) {
   return new Uint8Array(linie.flatMap((l) => [...l, 0x0d, 0x0a]));
 }
 
-test("kodowanie eLicznika ISO-8859-2: „ś” jako bajt B6 przyjęte z uwagą o energii biernej", () => {
+test("kodowanie eLicznika ISO-8859-2: „ś” jako bajt B6 daje znaną serię, którą narzędzie usuwa z wyniku", () => {
   const w = czytaj(plikZBajtami(0xb6));
   assert.equal(w.ok, true, JSON.stringify(w));
   assert.equal(w.kodowanie, "iso-8859-2");
-  assert.deepEqual(w.uwagi, [{ kod: "UWAGA_BIERNA" }]);
-  assert.ok(w.wynik.includes("energia bierna pojemnościowa pobrana;2025-06-06 01:00;"));
+  assert.deepEqual(w.uwagi, []);
+  assert.deepEqual(w.usunieteSerie, ["energia bierna pojemnościowa pobrana"]);
+  assert.ok(!w.wynik.includes("bierna"));
   assert.ok(w.wynik.includes(";Szczyt popołudniowy;"));
 });
 
@@ -295,11 +296,10 @@ test("błędy wartości, znacznika i serii", () => {
   assert.equal(przypadek("znacznik", "2100-01-01 05:00").kod, "blad_data", "rok po 2099");
   assert.equal(przypadek("znacznik", "1970-01-01 05:00").kod, "blad_data");
   assert.equal(przypadek("seria", "energia czynna inna").kod, "blad_seria");
-  assert.equal(przypadek("seria", "energia bierna indukcyjna pobrana").ok, true, "seria bierna z eLicznika nie jest błędem");
-  assert.equal(przypadek("seria", "energia bierna pojemnościowa pobrana").ok, true, "seria bierna z eLicznika nie jest błędem");
+  for (const nazwa of SERIE_DODATKOWE) assert.equal(przypadek("seria", nazwa).ok, true, `${nazwa}: seria z eLicznika nie jest błędem`);
 });
 
-test("nazwa serii: dokładnie jedna z czterech nazw z eLicznika, każda inna to blad_seria z numerem wiersza", () => {
+test("nazwa serii: dokładnie jedna z sześciu nazw z eLicznika, każda inna to blad_seria z numerem wiersza", () => {
   const z = "2025-02-03 05:00";
   const bajty = (nazwa) => generuj({ ...DZIEN, podmien: [{ znacznik: z, seria: "pobor", pole: "seria", tekst: nazwa }] }).surowy;
   for (const nazwa of [
@@ -307,7 +307,9 @@ test("nazwa serii: dokładnie jedna z czterech nazw z eLicznika, każda inna to 
     "energia bierna indukcyjna pobrana Jan Kowalski",
     "energia bierna indukcyjna pobrana 000 000 000",
     "energia bierna",
-    "energia czynna pobrana",
+    "energia czynna pobrana Jan Kowalski",
+    "energia czynna oddana netto 000 000 000",
+    "Energia czynna pobrana",
     "Energia czynna pobrana netto",
     "energia czynna pobrana netto ",
   ]) {
@@ -364,13 +366,103 @@ test("brak jednej z serii czynnych: blad_brak_serii", () => {
   assert.deepEqual(czytajTauron(bezPoboru), { ok: false, kod: "blad_brak_serii" });
 });
 
-test("serie energii biernej zostają w wyniku bez zmian, z uwagą", () => {
-  const w = czytaj(generuj({ ...DZIEN, bierna: true }).surowy);
+// Wszystkie 16 kombinacji serii dodatkowych (od 0 do 4 spośród czterech nazw z eLicznika).
+const KOMBINACJE = Array.from({ length: 16 }, (_, maska) => SERIE_DODATKOWE.filter((_, i) => maska & (1 << i)));
+
+test("N36: każda kombinacja serii dodatkowych przy obu seriach „netto”: przyjęte, wynik jak dla samych serii „netto”, usunięte serie z listą", () => {
+  const baza = czytaj(generuj(DZIEN).surowy);
+  assert.equal(baza.ok, true);
+  assert.deepEqual(baza.usunieteSerie, []);
+  assert.equal(KOMBINACJE.length, 16);
+  for (const dodatkowe of KOMBINACJE) {
+    const w = czytaj(generuj({ ...DZIEN, dodatkowe }).surowy);
+    const opis = JSON.stringify(dodatkowe);
+    assert.equal(w.ok, true, opis);
+    assert.equal(w.wynik, baza.wynik, `wynik bajt w bajt jak dla samych serii „netto”: ${opis}`);
+    assert.equal(w.wierszeDanych, baza.wierszeDanych, opis);
+    // Numery linii pliku wejściowego różnią się (bloki serii dodatkowych stoją przed seriami „netto”).
+    const bezLinii = (wiersze) => wiersze.map(({ linia, ...reszta }) => reszta);
+    assert.deepEqual(bezLinii(w.wiersze), bezLinii(baza.wiersze), `wiersze do kontroli i zakresu tylko z serii „netto”: ${opis}`);
+    assert.deepEqual(w.uwagi, baza.uwagi, opis);
+    assert.deepEqual([w.pierwszyZnacznik, w.ostatniZnacznik, w.pierwszyPorzadek, w.ostatniPorzadek], [baza.pierwszyZnacznik, baza.ostatniZnacznik, baza.pierwszyPorzadek, baza.ostatniPorzadek], opis);
+    assert.deepEqual(w.usunieteSerie, dodatkowe, `usunięte serie w kolejności alfabetycznej: ${opis}`);
+    assert.deepEqual(w.usunieteWartosci, baza.usunieteWartosci, opis);
+    assert.equal(w.wynik.includes("bierna"), false, opis);
+  }
+});
+
+test("N36: wynik nie zależy od kolejności bloków ani od wariantu pliku; wynik zawsze ma tylko dwie serie „netto”", () => {
+  const wszystkie = { ...DZIEN, dodatkowe: SERIE_DODATKOWE };
+  const z = czytaj(generuj(wszystkie).bezNumerow);
+  assert.equal(z.ok, true);
+  assert.equal(z.wariant, "bez_numerow");
+  assert.deepEqual(z.usunieteSerie, SERIE_DODATKOWE);
+  assert.deepEqual(z.usunieteKolumny, []);
+  const serie = new Set(z.wynik.split("\n").slice(1, -1).map((l) => l.split(";")[0]));
+  assert.deepEqual([...serie].sort(), ["energia czynna oddana netto", "energia czynna pobrana netto"]);
+  // Bloki w odwrotnej kolejności: ten sam wynik i ta sama lista (alfabetycznie, nie według pliku).
+  const linie = new TextDecoder().decode(generuj({ ...wszystkie, kodowanie: "utf-8", koniecLinii: "\n" }).surowy).split("\n");
+  const bloki = Map.groupBy(linie.slice(1, -1), (l) => l.split(";")[2]);
+  const odwrocone = [linie[0], ...[...bloki.values()].reverse().flat(), ""].join("\n");
+  const o = czytajTauron(odwrocone);
+  assert.equal(o.ok, true);
+  assert.deepEqual(o.usunieteSerie, SERIE_DODATKOWE);
+});
+
+test("N36: rok z sześcioma seriami (52 704 wiersze w roku przestępnym) mieści się w limicie wierszy", () => {
+  const rok = generuj({ od: "2024-01-01", do: "2024-12-31", ziarno: 5, dodatkowe: SERIE_DODATKOWE });
+  const baza = generuj({ od: "2024-01-01", do: "2024-12-31", ziarno: 5 });
+  const w = czytaj(rok.surowy);
+  assert.equal(w.ok, true, JSON.stringify(w));
+  assert.equal(w.wierszeDanych, 17568);
+  assert.equal(w.wynik, czytaj(baza.surowy).wynik);
+  assert.ok(new TextDecoder("iso-8859-2").decode(rok.surowy).split("\r\n").length - 2 === 52704, "plik wejściowy ma 52 704 wiersze danych");
+});
+
+test("N37: brak jednej albo obu serii „netto” przy seriach dodatkowych: blad_brak_serii", () => {
+  const linie = new TextDecoder().decode(generuj({ ...DZIEN, dodatkowe: SERIE_DODATKOWE, kodowanie: "utf-8", koniecLinii: "\n" }).surowy).split("\n");
+  const bez = (nazwy) => linie.filter((l) => !nazwy.some((n) => l.includes(`;${n};`))).join("\n");
+  const POBOR = "energia czynna pobrana netto";
+  const ODDANIE = "energia czynna oddana netto";
+  for (const [nazwy, opis] of [[[POBOR], "bez pobranej netto"], [[ODDANIE], "bez oddanej netto"], [[POBOR, ODDANIE], "bez obu"]]) {
+    assert.deepEqual(czytajTauron(bez(nazwy)), { ok: false, kod: "blad_brak_serii" }, opis);
+  }
+  // Plik tylko z seriami bez zbilansowania też nie przechodzi.
+  assert.deepEqual(czytajTauron(bez([POBOR, ODDANIE, ...SERIE_BIERNE])), { ok: false, kod: "blad_brak_serii" });
+});
+
+test("N38: obie serie „netto” i seria o nieznanej nazwie przy seriach dodatkowych: blad_seria z numerem wiersza", () => {
+  const z = "2025-02-03 05:00";
+  const nazwa = "energia czynna inna";
+  const bajty = generuj({ ...DZIEN, dodatkowe: SERIE_DODATKOWE, podmien: [{ znacznik: z, seria: "pobor", pole: "seria", tekst: nazwa }] }).surowy;
+  const linia = liniaZ(bajty, z, nazwa);
+  assert.ok(linia > 1);
+  assert.deepEqual(czytaj(bajty), { ok: false, kod: "blad_seria", wiersz: linia });
+  // Nieznana nazwa w bloku serii dodatkowej: także odrzucenie.
+  const wDodatkowej = generuj({ ...DZIEN, dodatkowe: SERIE_DODATKOWE, podmien: [{ znacznik: z, seria: "pobrana_brutto", pole: "seria", tekst: nazwa }] }).surowy;
+  assert.deepEqual(czytaj(wDodatkowej), { ok: false, kod: "blad_seria", wiersz: liniaZ(wDodatkowej, z, nazwa) });
+});
+
+test("wiersz serii dodatkowej z błędną wartością albo datą też odrzuca plik, ale jego treść nie trafia do wyniku", () => {
+  const z = "2025-02-03 05:00";
+  const zla = (pole, tekst) => czytaj(generuj({ ...DZIEN, dodatkowe: SERIE_DODATKOWE, podmien: [{ znacznik: z, seria: "pobrana_brutto", pole, tekst }] }).surowy);
+  assert.equal(zla("wartosc", "abc").kod, "blad_wartosc");
+  assert.equal(zla("znacznik", "2025-02-30 05:00").kod, "blad_data");
+  // Etykieta strefy w serii usuwanej nie trafia nigdzie, więc nie jest sprawdzana jak etykieta wyniku.
+  const dziwna = zla("strefa", "Strefa 1 i 2 oraz 3");
+  assert.equal(dziwna.ok, true);
+  assert.equal(dziwna.wynik.includes("Strefa 1 i 2"), false);
+});
+
+test("numer w wierszu serii dodatkowej: wiersz nie trafia do wyniku, a numer z kolumn numerów dalej jest usuwany i sprawdzany", () => {
+  const z = "2025-02-03 05:00";
+  const w = czytaj(generuj({ ...DZIEN, dodatkowe: SERIE_DODATKOWE, podmien: [{ znacznik: z, seria: "oddana_brutto", pole: "strefa", tekst: PPE_FIKCYJNE[0] }] }).surowy);
   assert.equal(w.ok, true);
-  assert.equal(w.wierszeDanych, 96);
-  assert.ok(w.wynik.includes("energia bierna indukcyjna pobrana;2025-02-03 01:00;"));
-  assert.ok(w.wynik.includes("energia bierna pojemnościowa pobrana;2025-02-03 01:00;"));
-  assert.deepEqual(w.uwagi, [{ kod: "UWAGA_BIERNA" }]);
+  assert.equal(w.wynik.includes(PPE_FIKCYJNE[0]), false);
+  assert.deepEqual(w.usunieteWartosci, czytaj(generuj(DZIEN).surowy).usunieteWartosci);
+  // Różne punkty poboru w wierszach serii usuwanej to nadal kilka punktów poboru.
+  const dwa = czytaj(generuj({ ...DZIEN, dodatkowe: SERIE_DODATKOWE, drugiPpe: true }).surowy);
+  assert.deepEqual(dwa, { ok: false, kod: "blad_wiele_ppe", blokada: true });
 });
 
 test("kompletność poniżej 100: uwaga z liczbą godzin", () => {
@@ -382,11 +474,17 @@ test("kompletność poniżej 100: uwaga z liczbą godzin", () => {
   assert.ok(w.wynik.includes(";87,50\n"));
 });
 
-test("limit 50 000 wierszy danych", () => {
-  assert.equal(LIMIT_WIERSZY, 50000);
+test("limit 60 000 wierszy danych, liczonych razem z seriami usuwanymi", () => {
+  assert.equal(LIMIT_WIERSZY, 60000);
+  assert.ok(LIMIT_WIERSZY > 52704, "rok przestępny z sześcioma seriami się mieści");
   const wiersz = "energia czynna pobrana netto;2025-01-01 01:00;Reszta dnia;0,100;100,00\n";
-  const tekst = "Rodzaj energii;Data i godzina;Strefa;Wartosc[kWh/kvar];Kompletnosc[%]\n" + wiersz.repeat(50001);
-  assert.deepEqual(czytajTauron(tekst), { ok: false, kod: "blad_za_duzy" });
+  const naglowek = "Rodzaj energii;Data i godzina;Strefa;Wartosc[kWh/kvar];Kompletnosc[%]\n";
+  assert.deepEqual(czytajTauron(naglowek + wiersz.repeat(60001)), { ok: false, kod: "blad_za_duzy" });
+  // Wiersze serii usuwanych też się liczą: plik z samych takich wierszy i dwiema seriami „netto”.
+  const dodatkowy = "energia bierna indukcyjna pobrana;2025-01-01 01:00;Reszta dnia;0,100;100,00\n";
+  const netto = wiersz + wiersz.replace("pobrana", "oddana");
+  assert.deepEqual(czytajTauron(naglowek + netto + dodatkowy.repeat(60000)), { ok: false, kod: "blad_za_duzy" });
+  assert.equal(czytajTauron(naglowek + netto + dodatkowy.repeat(59998)).ok, true);
 });
 
 test("wystąpienia godziny 03:00 w dobie 25-godzinnej według sąsiedniego wiersza tej samej serii", () => {
@@ -450,21 +548,25 @@ test("pusta kolumna płatnika albo PPE: plik przyjęty bez numerów do porównan
   assert.equal(czytaj(cyfryPpe).kod, "blad_bezpiecznik");
 });
 
-test("dwie serie energii biernej mają osobne wystąpienia godziny 03:00", () => {
-  const w = czytaj(generuj({ od: "2025-10-26", do: "2025-10-26", ziarno: 3, bierna: true }).surowy);
+test("doba zmiany czasu na zimowy z seriami dodatkowymi: wystąpienia godziny 03:00 tylko w seriach „netto”, jak bez serii dodatkowych", () => {
+  const opcje = { od: "2025-10-26", do: "2025-10-26", ziarno: 3 };
+  const w = czytaj(generuj({ ...opcje, dodatkowe: SERIE_DODATKOWE }).surowy);
   assert.equal(w.ok, true);
-  const serie = [...new Set(w.wiersze.map((x) => x.seria))];
-  assert.equal(serie.length, 4, `cztery serie: ${serie.join(", ")}`);
+  const serie = [...new Set(w.wiersze.map((x) => x.seria))].sort();
+  assert.deepEqual(serie, ["oddanie", "pobor"]);
   for (const s of serie) {
     const wyst = w.wiersze.filter((x) => x.seria === s && x.znacznik === "2025-10-26 03:00").map((x) => x.wystapienie);
     assert.deepEqual(wyst, [1, 2], s);
   }
+  const bezLinii = (wiersze) => wiersze.map(({ linia, ...reszta }) => reszta);
+  assert.deepEqual(bezLinii(w.wiersze), bezLinii(czytaj(generuj(opcje).surowy).wiersze));
 });
 
-test("pierwsza i ostatnia godzina pliku tylko z serii energii czynnej", () => {
-  const linie = new TextDecoder("iso-8859-2").decode(generuj({ ...DZIEN, bierna: true }).surowy).split("\r\n");
+test("pierwsza i ostatnia godzina pliku tylko z serii „netto”, także gdy serie dodatkowe mają skrajne godziny", () => {
+  const linie = new TextDecoder("iso-8859-2").decode(generuj({ ...DZIEN, dodatkowe: SERIE_DODATKOWE }).surowy).split("\r\n");
   const bezSkrajnychCzynnych = linie.filter((l) => !/;energia czynna [a-z]+ netto;(2025-02-03 01:00|2025-02-04 00:00);/.test(l));
   assert.equal(bezSkrajnychCzynnych.length, linie.length - 4);
+  assert.ok(bezSkrajnychCzynnych.some((l) => l.includes("energia czynna pobrana;2025-02-03 01:00;")), "serie dodatkowe zostały");
   const w = czytajTauron(bezSkrajnychCzynnych.join("\r\n"));
   assert.equal(w.ok, true);
   assert.equal(w.pierwszyZnacznik, "2025-02-03 02:00");

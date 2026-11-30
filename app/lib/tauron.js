@@ -23,15 +23,22 @@ export const NAGLOWEK_SUROWY =
   "Nr platnika;Nr punktu poboru energii;Rodzaj energii;Data i godzina;Strefa;Wartosc[kWh/kvar];Kompletnosc[%]";
 export const NAGLOWEK_BEZ_NUMEROW = "Rodzaj energii;Data i godzina;Strefa;Wartosc[kWh/kvar];Kompletnosc[%]";
 export const USUNIETE_KOLUMNY = ["Nr platnika", "Nr punktu poboru energii"];
-export const LIMIT_WIERSZY = 50000;
+// Najwięcej wierszy danych w pliku wejściowym, także tych serii, które narzędzie usuwa: rok
+// przestępny z sześcioma seriami ma 52 704 wiersze.
+export const LIMIT_WIERSZY = 60000;
 
-// Dokładnie te cztery nazwy serii; każda inna to błąd. Słownik to Map, więc nazwy wbudowane
-// w każdy obiekt JS (constructor, toString, __proto__ i podobne) nie są znaną serią. Dwie serie
-// energii biernej przechodzą do wyniku bez zmian (z uwagą), bo eLicznik dołącza je, gdy klient
-// zaznaczy te pola; każda ma własny klucz.
+// Dokładnie te sześć nazw serii, które eLicznik dopisuje do raportu godzinowego, gdy klient
+// zaznaczy odpowiednie pola; każda inna to błąd. Słownik to Map, więc nazwy wbudowane w każdy
+// obiekt JS (constructor, toString, __proto__ i podobne) nie są znaną serią. Do raportu
+// potrzebne są tylko dwie serie „netto” (energia po zbilansowaniu): tylko one trafiają do pliku
+// wyjściowego, do kontroli godzin, zakresu i porównania plików. Cztery pozostałe (energia
+// czynna bez zbilansowania i dwie serie energii biernej) narzędzie sprawdza wiersz po wierszu
+// jak resztę pliku, ale usuwa z wyniku i podaje ich nazwy w usunieteSerie.
 const SERIE = new Map([
   ["energia czynna oddana netto", "oddanie"],
   ["energia czynna pobrana netto", "pobor"],
+  ["energia czynna oddana", "oddana_bez_bilansu"],
+  ["energia czynna pobrana", "pobrana_bez_bilansu"],
   ["energia bierna indukcyjna pobrana", "bierna_indukcyjna"],
   ["energia bierna pojemnościowa pobrana", "bierna_pojemnosciowa"],
 ]);
@@ -81,7 +88,7 @@ const tenSamDzien = (a, b) => a.rok === b.rok && a.miesiac === b.miesiac && a.dz
 // serii: poprzedni 02:00 albo następny 03:00 oznacza pierwsze wystąpienie (czas letni), następny
 // 04:00 drugie (czas zimowy). Bez takiego sąsiada: pierwsze wystąpienie.
 // Jeden przebieg po serii: wiersze tej godziny zebrane według dnia, potem przypisane grupami.
-function przypiszWystapienia(seria) {
+export function przypiszWystapienia(seria) {
   const grupy = new Map();
   seria.forEach((w, i) => {
     if (w.godzina !== 2 || !dobaZmianyNaZimowy(w.doba)) return;
@@ -124,7 +131,8 @@ export function czytajTauron(tekst) {
   const wiersze = [];
   const platnicy = new Set();
   const punkty = new Set();
-  let bierna = false;
+  const usuniete = new Set();
+  let przeczytane = 0;
 
   for (i += 1; i < linie.length; i++) {
     const linia = linie[i];
@@ -132,12 +140,12 @@ export function czytajTauron(tekst) {
     const nr = i + 1;
     const pola = linia.split(";");
     if (pola.length !== kolumn) return blad("blad_wiersz", nr);
-    if (wiersze.length >= LIMIT_WIERSZY) return blad("blad_za_duzy");
+    if (przeczytane >= LIMIT_WIERSZY) return blad("blad_za_duzy");
+    przeczytane += 1;
     const [nazwaSerii, znacznik, strefa, wartosc, kompletnosc] = pola.slice(przesuniecie);
 
     const seria = SERIE.get(nazwaSerii);
     if (!seria) return blad("blad_seria", nr);
-    if (!CZYNNE.has(seria)) bierna = true;
     const z = rozbierzZnacznik(znacznik);
     if (!z.ok) return blad(z.kod === "nie_godzinowe" ? "blad_nie_godzinowe" : "blad_data", nr);
     const mw = WARTOSC.exec(wartosc);
@@ -147,6 +155,11 @@ export function czytajTauron(tekst) {
     if (wariant === "surowy") {
       platnicy.add(pola[0]);
       punkty.add(pola[1]);
+    }
+    // Seria, której narzędzie nie używa: wiersz poprawny, ale nie trafia do wyniku ani do kontroli.
+    if (!CZYNNE.has(seria)) {
+      usuniete.add(nazwaSerii);
+      continue;
     }
     const { doba, godzina } = godzinaZZnacznika(z);
     wiersze.push({
@@ -187,15 +200,15 @@ export function czytajTauron(tekst) {
     if (etykiety.size > MAKS_ETYKIET) return blad("blad_strefa", w.linia);
   }
 
-  for (const s of new Set(SERIE.values())) przypiszWystapienia(wiersze.filter((w) => w.seria === s));
+  for (const s of CZYNNE) przypiszWystapienia(wiersze.filter((w) => w.seria === s));
 
-  const czynne = wiersze.filter((w) => CZYNNE.has(w.seria));
+  // Wiersze zawierają już tylko serie „netto”.
+  const czynne = wiersze;
   const uwagi = [];
   const niepelne = new Set(czynne.filter((w) => w.niepelna).map((w) => w.porzadek));
   if (niepelne.size > 0) uwagi.push({ kod: "UWAGA_KOMPLETNOSC", n: niepelne.size });
-  if (bierna) uwagi.push({ kod: "UWAGA_BIERNA" });
 
-  // Pierwsza i ostatnia godzina pliku tylko z serii energii czynnej i tylko z godzin istniejących
+  // Pierwsza i ostatnia godzina pliku tylko z serii „netto” i tylko z godzin istniejących
   // (bez 03:00 doby zmiany czasu na letni), tak jak zakres. Plik bez żadnej istniejącej godziny:
   // ze wszystkich wierszy czynnych.
   const istniejace = czynne.filter((w) => istniejeGodzina(w.doba, w.godzina, w.wystapienie));
@@ -215,6 +228,8 @@ export function czytajTauron(tekst) {
     identyfikatory,
     usunieteWartosci,
     usunieteKolumny: wariant === "surowy" ? [...USUNIETE_KOLUMNY] : [],
+    // Nazwy usuniętych serii w kolejności alfabetycznej, jak stoją w pliku (każda raz).
+    usunieteSerie: [...usuniete].sort(),
     wierszeDanych: wiersze.length,
     pierwszyZnacznik: pierwszy.znacznik,
     ostatniZnacznik: ostatni.znacznik,

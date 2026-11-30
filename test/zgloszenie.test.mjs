@@ -7,14 +7,14 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { przygotujZgloszenie, przygotujPliki, zlozZgloszenie, utworzZipZgloszenia, polaBezpiecznika, odnosnikMailto, nazwaZip, WERSJA } from "../app/lib/zgloszenie.js";
+import { przygotujZgloszenie, przygotujPliki, zlozZgloszenie, utworzZipZgloszenia, polaBezpiecznika, odnosnikMailto, nazwaZip, WERSJA, MAKS_PLIKOW } from "../app/lib/zgloszenie.js";
 import { createHash } from "node:crypto";
 import { tekst } from "../app/lib/odmiana.js";
 import { TEKSTY } from "../app/teksty.js";
 import { czytajZip } from "./pomoc/czytnik-zip.mjs";
 import { przykladN20 } from "./pomoc/przyklad-n20.mjs";
 import { bezKompresji } from "./pomoc/bez-kompresji.mjs";
-import { generuj, PPE_FIKCYJNE, PLATNICY_FIKCYJNI } from "../narzedzia/generator.mjs";
+import { generuj, SERIE_DODATKOWE, PPE_FIKCYJNE, PLATNICY_FIKCYJNI } from "../narzedzia/generator.mjs";
 
 const SCIEZKA_N20 = fileURLToPath(new URL("wzorce/n20.zip", import.meta.url));
 const WZORZEC_N1 = readFileSync(fileURLToPath(new URL("wzorce/n1_wyjscie.csv", import.meta.url)));
@@ -123,12 +123,13 @@ test("pełna ścieżka: plik surowy, faktura, instalacja i zgoda dają ZIP z czt
   });
   assert.ok(pliki.every((p) => p.metoda === 8), "pliki skompresowane");
   assert.deepEqual(JSON.parse(tekstPliku(pliki[2])), {
-    format: "prosumentlab/instalacja", wersja_formatu: 2, moc_pv_kwp: "7.20", magazyn: "nie",
+    format: "prosumentlab/instalacja", wersja_formatu: 3, moc_pv_kwp: "7.20", magazyn: "nie",
   });
   const faktury = JSON.parse(tekstPliku(pliki[1]));
   assert.equal(faktury.raport.operator_dystrybucyjny, "tauron_dystrybucja", "operator z trybu Taurona");
   assert.deepEqual(faktury.raport.cena_energii_netto_zl_kwh, ["0.60000", "0.70000", "0.40000"]);
   assert.deepEqual(Object.keys(faktury), ["format", "wersja_formatu", "raport"]);
+  assert.equal(faktury.wersja_formatu, 2, "faktury.json w wersji 2 (rodzaj_umowy)");
 });
 
 test("w ZIP-ie nie ma numerów płatnika ani PPE, także w nazwach plików", async () => {
@@ -140,7 +141,7 @@ test("w ZIP-ie nie ma numerów płatnika ani PPE, także w nazwach plików", asy
   }
 });
 
-test("instalacja.json w wersji 2: moc przed rozbudową tylko we wpisie rozbudowy, bez niej wpis jak dotąd", async () => {
+test("instalacja.json w wersji 3: moc przed rozbudową tylko we wpisie rozbudowy, bez niej wpis jak dotąd", async () => {
   const z = (zmiany) => przygotujZgloszenie({
     pliki: [generuj(N1).surowy], formularz: { instalacja: { moc_pv_kwp: "7,2", zmiany } }, numer: NUMER, utworzono: DATA,
   });
@@ -150,11 +151,11 @@ test("instalacja.json w wersji 2: moc przed rozbudową tylko we wpisie rozbudowy
     return tekstPliku(wpis);
   };
   assert.equal(await instalacja([{ rodzaj: "pompa_ciepla", miesiac: "2025-06" }, { rodzaj: "rozbudowa_pv", miesiac: "2025-06", moc_przed_kwp: "3,1" }]),
-    '{\n  "format": "prosumentlab/instalacja",\n  "wersja_formatu": 2,\n  "moc_pv_kwp": "7.20",\n  "zmiany": [\n' +
+    '{\n  "format": "prosumentlab/instalacja",\n  "wersja_formatu": 3,\n  "moc_pv_kwp": "7.20",\n  "zmiany": [\n' +
     '    {\n      "rodzaj": "pompa_ciepla",\n      "miesiac": "2025-06"\n    },\n' +
     '    {\n      "rodzaj": "rozbudowa_pv",\n      "miesiac": "2025-06",\n      "moc_przed_kwp": "3.10"\n    }\n  ]\n}\n');
   assert.deepEqual(JSON.parse(await instalacja([{ rodzaj: "rozbudowa_pv", miesiac: "2025-06" }])), {
-    format: "prosumentlab/instalacja", wersja_formatu: 2, moc_pv_kwp: "7.20", zmiany: [{ rodzaj: "rozbudowa_pv", miesiac: "2025-06" }],
+    format: "prosumentlab/instalacja", wersja_formatu: 3, moc_pv_kwp: "7.20", zmiany: [{ rodzaj: "rozbudowa_pv", miesiac: "2025-06" }],
   });
 });
 
@@ -173,6 +174,99 @@ test("bez pól z faktury i bez odpowiedzi: tylko zgloszenie.json i pomiary", asy
   assert.equal("usuniete_kolumny" in z.pliki[0], false);
   assert.equal(z.pliki[0].wariant_wejscia, "bez_numerow");
   assert.deepEqual(z.uwagi, [{ kod: "ZAKRES_NIEPELNY", gdzie: "zakres" }, { kod: "FAKTURA_BRAK_OBOWIAZKOWYCH", gdzie: "raport" }]);
+});
+
+test("serie dodatkowe: usuwane z pomiarów, lista usuniete_serie w zgloszenie.json tylko gdy coś usunięto, bez uwagi o energii biernej", async () => {
+  const baza = await przygotujZgloszenie({ pliki: [generuj(N1).surowy], formularz: {}, numer: NUMER, utworzono: DATA });
+  const zBaza = jsonPliku(baza, "zgloszenie.json");
+  assert.equal("usuniete_serie" in zBaza.pliki[0], false);
+  assert.equal(baza.pliki[0].stan, "przyjety");
+  assert.deepEqual(baza.pliki[0].usunieteSerie, []);
+
+  for (const dodatkowe of [SERIE_DODATKOWE, ["energia czynna pobrana"], [SERIE_DODATKOWE[0], SERIE_DODATKOWE[2]]]) {
+    const w = await przygotujZgloszenie({ pliki: [generuj({ ...N1, dodatkowe }).surowy], formularz: {}, numer: NUMER, utworzono: DATA });
+    assert.equal(w.moznaZapisac, true);
+    const z = jsonPliku(w, "zgloszenie.json");
+    assert.deepEqual(z.pliki[0].usuniete_serie, dodatkowe, "nazwy w kolejności alfabetycznej");
+    assert.deepEqual(Object.keys(z.pliki[0]).slice(-2), ["usuniete_kolumny", "usuniete_serie"], "klucz po usuniete_kolumny, na końcu wpisu");
+    // Pomiary bajt w bajt jak bez serii dodatkowych; reszta zgłoszenia poza listą taka sama.
+    assert.deepEqual(w.zawartosc.find((p) => p.nazwa === "pomiary_1.csv").bajty, baza.zawartosc.find((p) => p.nazwa === "pomiary_1.csv").bajty);
+    assert.deepEqual(Buffer.from(w.zawartosc.find((p) => p.nazwa === "pomiary_1.csv").bajty), WZORZEC_N1);
+    // Poza listą i uwagą SERIE_USUNIETE zgłoszenie jest takie samo.
+    const { usuniete_serie, ...wpis } = z.pliki[0];
+    assert.deepEqual(z.uwagi.filter((u) => u.kod === "SERIE_USUNIETE"), [{ kod: "SERIE_USUNIETE", gdzie: "pliki[0]" }]);
+    assert.deepEqual({ ...z, pliki: [wpis], uwagi: z.uwagi.filter((u) => u.kod !== "SERIE_USUNIETE") }, zBaza);
+    // Podgląd dostaje listę i stan „z uwagą”; kodu uwagi o energii biernej nie ma nigdzie.
+    assert.deepEqual(w.pliki[0].usunieteSerie, dodatkowe);
+    assert.equal(w.pliki[0].stan, "uwaga");
+    assert.deepEqual(w.pliki[0].uwagi, []);
+    assert.equal(JSON.stringify(z).includes("BIERNA"), false);
+    assert.equal(w.zawartosc.filter((p) => p.nazwa.startsWith("pomiary_")).some((p) => new TextDecoder().decode(p.bajty).includes("energia bierna")), false);
+  }
+});
+
+test("uwaga SERIE_USUNIETE: tylko przy pliku, z którego usunięto serie, z indeksem pliku w zgloszenie.json", async () => {
+  const kody = (w) => jsonPliku(w, "zgloszenie.json").uwagi?.filter((u) => u.kod === "SERIE_USUNIETE");
+  // Bez dodatkowych serii uwagi nie ma, a plik nadal jest przyjęty bez uwagi.
+  const bez = await przygotujZgloszenie({ pliki: [generuj(N1).surowy], formularz: {}, numer: NUMER, utworzono: DATA });
+  assert.equal(bez.uwagi.some((u) => u.kod === "SERIE_USUNIETE"), false);
+  assert.deepEqual(kody(bez) ?? [], []);
+
+  // Seria bierna w jedynym pliku: uwaga przy pliku 0, każda lista serii daje jedną uwagę.
+  for (const dodatkowe of [SERIE_DODATKOWE, ["energia czynna pobrana"]]) {
+    const w = await przygotujZgloszenie({ pliki: [generuj({ ...N1, dodatkowe }).surowy], formularz: {}, numer: NUMER, utworzono: DATA });
+    assert.deepEqual(w.uwagi.filter((u) => u.gdzie.startsWith("pliki[")), [{ kod: "SERIE_USUNIETE", gdzie: "pliki[0]" }]);
+    assert.deepEqual(kody(w), [{ kod: "SERIE_USUNIETE", gdzie: "pliki[0]" }]);
+    assert.deepEqual(jsonPliku(w, "zgloszenie.json").uwagi[0], { kod: "SERIE_USUNIETE", gdzie: "pliki[0]" });
+  }
+
+  // Dwa pliki podane w odwrotnej kolejności: N to indeks w zgloszenie.json (kolejność pierwszej
+  // godziny), nie kolejność wyboru. Serie ma tylko późniejszy plik, więc to pliki[1].
+  const wczesny = generuj({ od: "2025-01-01", do: "2025-02-28", ziarno: 2 }).surowy;
+  const pozny = generuj({ od: "2025-03-01", do: "2025-03-31", ziarno: 2, dodatkowe: SERIE_DODATKOWE }).surowy;
+  const dwa = await przygotujZgloszenie({ pliki: [pozny, wczesny], formularz: {}, numer: NUMER, utworzono: DATA });
+  const z = jsonPliku(dwa, "zgloszenie.json");
+  assert.deepEqual(z.pliki.map((p) => "usuniete_serie" in p), [false, true]);
+  assert.deepEqual(kody(dwa), [{ kod: "SERIE_USUNIETE", gdzie: "pliki[1]" }]);
+
+  // Serie w obu plikach: po jednej uwadze, w kolejności plików, przed uwagami zakresu.
+  const oba = await przygotujZgloszenie({
+    pliki: [pozny, generuj({ od: "2025-01-01", do: "2025-02-28", ziarno: 2, dodatkowe: ["energia czynna oddana"] }).surowy],
+    formularz: {}, numer: NUMER, utworzono: DATA,
+  });
+  assert.deepEqual(jsonPliku(oba, "zgloszenie.json").uwagi.slice(0, 2), [
+    { kod: "SERIE_USUNIETE", gdzie: "pliki[0]" },
+    { kod: "SERIE_USUNIETE", gdzie: "pliki[1]" },
+  ]);
+
+  // Uwaga z odczytu pliku (kompletność) jest przed uwagą o seriach tego samego pliku, a obie przed zakresem.
+  const kompl = await przygotujZgloszenie({
+    pliki: [generuj({ ...N1, dodatkowe: SERIE_DODATKOWE, niepelne: [{ znacznik: "2025-06-06 05:00" }] }).surowy],
+    formularz: {}, numer: NUMER, utworzono: DATA,
+  });
+  assert.deepEqual(kompl.uwagi.map(({ kod, gdzie }) => ({ kod, gdzie })), [
+    { kod: "UWAGA_KOMPLETNOSC", gdzie: "pliki[0]" },
+    { kod: "SERIE_USUNIETE", gdzie: "pliki[0]" },
+    { kod: "ZAKRES_NIEPELNY", gdzie: "zakres" },
+    { kod: "FAKTURA_BRAK_OBOWIAZKOWYCH", gdzie: "raport" },
+  ]);
+});
+
+test("serie dodatkowe w pliku już przygotowanym (bez numerów) przechodzą to samo usuwanie", async () => {
+  const w = await przygotujZgloszenie({ pliki: [generuj({ ...N1, dodatkowe: SERIE_DODATKOWE }).bezNumerow], formularz: {}, numer: NUMER, utworzono: DATA });
+  const z = jsonPliku(w, "zgloszenie.json");
+  assert.equal(z.pliki[0].wariant_wejscia, "bez_numerow");
+  assert.deepEqual(z.pliki[0].usuniete_serie, SERIE_DODATKOWE);
+  assert.equal("usuniete_kolumny" in z.pliki[0], false);
+  assert.deepEqual(Buffer.from(w.zawartosc.find((p) => p.nazwa === "pomiary_1.csv").bajty), WZORZEC_N1);
+});
+
+test("ten sam plik z seriami dodatkowymi i bez nich to duplikat: oba dają ten sam wynik", async () => {
+  const w = await przygotujZgloszenie({
+    pliki: [generuj(N1).surowy, generuj({ ...N1, dodatkowe: SERIE_DODATKOWE }).surowy], formularz: {}, numer: NUMER, utworzono: DATA,
+  });
+  assert.deepEqual(w.pliki.map((p) => p.stan), ["przyjety", "odrzucony"]);
+  assert.equal(w.pliki[1].kod, "blad_duplikat");
 });
 
 test("pliki w ZIP-ie w kolejności pierwszej godziny, nie wyboru", async () => {
@@ -220,11 +314,15 @@ test("blokady: bezpiecznik, różne punkty poboru, błąd pola, brak plików", a
   assert.equal(nic.powod, "brak_plikow");
 });
 
-test("najwyżej 10 plików: jedenasty odrzucony", async () => {
-  const pliki = Array.from({ length: 11 }, (_, i) => generuj({ od: `2025-01-${String(i + 1).padStart(2, "0")}`, do: `2025-01-${String(i + 1).padStart(2, "0")}`, ziarno: 4 }).surowy);
+test("najwyżej 12 plików: trzynasty odrzucony, dwanaście w ZIP-ie", async () => {
+  const dzien = (i) => String(i + 1).padStart(2, "0");
+  const pliki = Array.from({ length: 13 }, (_, i) => generuj({ od: `2025-01-${dzien(i)}`, do: `2025-01-${dzien(i)}`, ziarno: 4 }).surowy);
   const w = await przygotujZgloszenie({ pliki, formularz: {}, numer: NUMER, utworzono: DATA });
-  assert.deepEqual(w.pliki[10], { indeks: 10, stan: "odrzucony", kod: "blad_za_duzo_plikow" });
-  assert.equal(w.zawartosc.filter((p) => p.nazwa.startsWith("pomiary_")).length, 10);
+  assert.deepEqual(w.pliki[12], { indeks: 12, stan: "odrzucony", kod: "blad_za_duzo_plikow" });
+  assert.equal(w.pliki[11].stan, "przyjety");
+  assert.equal(w.zawartosc.filter((p) => p.nazwa.startsWith("pomiary_")).length, 12);
+  assert.equal(w.zawartosc.at(-1).nazwa, "pomiary_12.csv");
+  assert.equal(MAKS_PLIKOW, 12);
 });
 
 test("uwagi: kompletność w pliku, faktura poza zakresem, zmiana poza zakresem", async () => {
@@ -310,7 +408,7 @@ const nieStarsza = (w, min) => {
   return true;
 };
 
-test("wersja narzędzia w zgloszenie.json: postać x.y.z, nie starsza niż 0.2.0", async () => {
+test("wersja narzędzia w zgloszenie.json: postać x.y.z, 0.3.0, nie starsza niż 0.2.0", async () => {
   assert.equal(nieStarsza("0.2.0", "0.2.0"), true);
   assert.equal(nieStarsza("0.10.0", "0.2.0"), true, "liczby, nie tekst");
   assert.equal(nieStarsza("1.0.0", "0.2.0"), true);
@@ -320,7 +418,7 @@ test("wersja narzędzia w zgloszenie.json: postać x.y.z, nie starsza niż 0.2.0
   const narzedzie = jsonPliku(w, "zgloszenie.json").narzedzie;
   assert.equal(narzedzie, WERSJA);
   assert.ok(nieStarsza(narzedzie, "0.2.0"), `wersja ${narzedzie}`);
-  assert.equal(WERSJA, "0.2.0");
+  assert.equal(WERSJA, "0.3.0");
 });
 
 test("okres z przyszłości względem dnia utworzenia: błąd pola, zapis zablokowany", async () => {
@@ -385,9 +483,14 @@ test("podgląd: pierwsze 5 wierszy danych dokładnie jak w pliku wyjściowym, su
 // w zgloszenie.json i CRC tego pliku w nagłówku lokalnym i we wpisie katalogu (10 bajtów);
 // sprawdzone cofnięciem wersji i CRC w nowym ZIP-ie, które dało poprzedni skrót. Ceny scenariusza
 // są w zwykłej kolejności stref, więc nowa uwaga o kolejności cen się nie pojawia.
-// Skrót jest zapisany w dwóch częściach, bo ma 15 cyfr pod rząd, a straże repozytorium
-// (test/repo.test.mjs i gitleaks) nie przepuszczają ciągu 12 i więcej cyfr.
-const SKROT_SCENARIUSZA = "bed486953999" + "228092d369577cddba9dfb758c42e180fb88aee5cacbbf05a60f";
+// Przeliczony po zmianie wersji narzędzia na 0.3.0: znów różnią się tylko dwie cyfry wersji w
+// zgloszenie.json i jego CRC w nagłówku lokalnym i we wpisie katalogu; sprawdzone cofnięciem wersji
+// w kodzie, które dało poprzedni skrót.
+// Skrót jest zapisany w dwóch częściach, bo poprzedni miał 15 cyfr pod rząd, a straże repozytorium
+// (test/repo.test.mjs i gitleaks) nie przepuszczają ciągu 12 i więcej cyfr; podział zostaje.
+// Skrót ZIP-a bez kompresji dla scenariusza pełnego. Zmienił się tylko przez numery wersji formatu:
+// faktury.json 2 (było 1) i instalacja.json 3 (było 2); z dawnymi numerami wychodzi dawny skrót.
+const SKROT_SCENARIUSZA = "9ea9318b9fd8" + "682f901cba0f7036f679944ec98f6281a935691ef939d2aa8757";
 function scenariuszPelny() {
   return {
     pliki: [
@@ -662,4 +765,135 @@ test("wyjątek przy odczycie jednego pliku: ten plik dostaje blad_nieznany, pozo
   assert.deepEqual(w.pliki[0], { indeks: 0, stan: "odrzucony", kod: "blad_nieznany" });
   assert.equal(w.pliki[1].stan, "przyjety");
   assert.equal(w.moznaZapisac, true);
+});
+
+// --- Komentarz klienta i nowe pola w trybie Taurona (N60, N105) ---------------------------------------
+
+const KOMENTARZ = "Plik z innego okresu\r\n\r\n\r\n\r\nDrugi akapit\twraz z tabulatorem  ";
+const bezKomentarza = () => przygotujZgloszenie({ pliki: [generuj(N1).surowy], formularz: { faktura: FAKTURA, instalacja: INSTALACJA, zgoda: true }, numer: NUMER, utworzono: DATA });
+const zKomentarzem = (komentarz) => przygotujZgloszenie({ pliki: [generuj(N1).surowy], formularz: { faktura: FAKTURA, instalacja: INSTALACJA, zgoda: true }, numer: NUMER, utworzono: DATA, komentarz });
+
+test("N60 (Tauron): komentarz.txt jest ostatni w ZIP-ie, znormalizowany, a reszta ZIP-a bajt w bajt jak bez komentarza", async () => {
+  const bez = await bezKomentarza();
+  const z = await zKomentarzem(KOMENTARZ);
+  assert.equal(z.moznaZapisac, true);
+  assert.deepEqual(z.zawartosc.map((p) => p.nazwa), ["zgloszenie.json", "faktury.json", "instalacja.json", "pomiary_1.csv", "komentarz.txt"]);
+  const pliki = czytajZip(z.zip);
+  const pliki_bez = czytajZip(bez.zip);
+  assert.equal(pliki.length, pliki_bez.length + 1);
+  assert.equal(pliki.at(-1).nazwa, "komentarz.txt");
+  assert.equal(tekstPliku(pliki.at(-1)), "Plik z innego okresu\n\nDrugi akapit wraz z tabulatorem\n");
+  assert.equal(pliki.at(-1).metoda, 8);
+  // Pozostałe pliki: te same bajty po rozpakowaniu i te same bajty w archiwum, w tej samej kolejności.
+  pliki_bez.forEach((p, i) => {
+    assert.equal(pliki[i].nazwa, p.nazwa);
+    assert.deepEqual(pliki[i].bajty, p.bajty, p.nazwa);
+    assert.deepEqual(pliki[i].spakowane, p.spakowane, `${p.nazwa}: bajty w archiwum`);
+    assert.equal(pliki[i].crc, p.crc);
+  });
+  // zgloszenie.json nie zdradza komentarza: ten sam plik z komentarzem i bez.
+  assert.equal(tekstPliku(pliki[0]), tekstPliku(pliki_bez[0]));
+  // Bez kompresji też: komentarz ostatni, reszta bez zmian.
+  const [a, b] = await bezKompresji(async () => [await bezKomentarza(), await zKomentarzem(KOMENTARZ)]);
+  const pa = czytajZip(a.zip);
+  const pb = czytajZip(b.zip);
+  assert.deepEqual(pb.slice(0, -1).map((p) => p.spakowane), pa.map((p) => p.spakowane));
+});
+
+test("N59/N60 (Tauron): komentarz pusty po normalizacji nie ma pliku; za długi blokuje zapis błędem pola; ZIP bez komentarza ten sam", async () => {
+  const bez = await bezKomentarza();
+  for (const pusty of ["", "  \n\t ", undefined]) {
+    const w = await zKomentarzem(pusty);
+    assert.deepEqual(w.zawartosc.map((p) => p.nazwa), bez.zawartosc.map((p) => p.nazwa));
+    assert.deepEqual(w.zip, bez.zip, JSON.stringify(pusty));
+  }
+  const tysiac = await zKomentarzem("a".repeat(1000));
+  assert.equal(tysiac.moznaZapisac, true);
+  assert.equal(tysiac.zawartosc.at(-1).nazwa, "komentarz.txt");
+  const za_dlugi = await zKomentarzem("a".repeat(1001));
+  assert.equal(za_dlugi.moznaZapisac, false);
+  assert.equal(za_dlugi.powod, "bledy_pol");
+  assert.deepEqual(za_dlugi.bledyPol, [{ pole: "komentarz", kod: "komentarz_za_dlugi" }]);
+  assert.equal(za_dlugi.zawartosc.some((p) => p.nazwa === "komentarz.txt"), false);
+  assert.equal(za_dlugi.zip, null);
+  assert.equal(tekst(TEKSTY, "komentarz_za_dlugi"), "Uwagi mogą mieć najwyżej 1000 znaków.");
+});
+
+test("komentarz nie jest sprawdzany bezpiecznikiem: numer w komentarzu nie blokuje zapisu i zostaje w komentarz.txt", async () => {
+  const tresc = `Numer licznika ${["1234", "5678", "9012", "3456"].join("")} i adres jan${"@"}przyklad.pl`;
+  const w = await zKomentarzem(tresc);
+  assert.equal(w.moznaZapisac, true);
+  assert.equal(tekstPliku(w.zawartosc.at(-1)), `${tresc}\n`);
+});
+
+test("N105: instalacja.json w wersji 3 z nowymi polami i bez nich; faktury.json w wersji 2 z rodzaj_umowy tylko przy cenie stałej", async () => {
+  const zgloszenie = (faktura, instalacja) => przygotujZgloszenie({ pliki: [generuj(N1).surowy], formularz: { faktura, instalacja }, numer: NUMER, utworzono: DATA });
+  const nowe = await zgloszenie({ ...FAKTURA, rodzaj_umowy: "taryfa_ure" }, {
+    moc_pv_kwp: "6,5", produkcja_roczna_kwh: "6 100", produkcja_okres: "2025", magazyn: "nie",
+    oferta_magazyn_pojemnosc_kwh: "10", oferta_magazyn_cena_brutto_zl: "24 000",
+  });
+  assert.equal(nowe.moznaZapisac, true, nowe.powod);
+  const instalacja = jsonPliku(nowe, "instalacja.json");
+  assert.deepEqual(Object.entries(instalacja), [
+    ["format", "prosumentlab/instalacja"], ["wersja_formatu", 3], ["moc_pv_kwp", "6.50"], ["produkcja_roczna_kwh", 6100], ["produkcja_okres", "2025"],
+    ["magazyn", "nie"], ["oferta_magazyn_pojemnosc_kwh", "10.00"], ["oferta_magazyn_cena_brutto_zl", 24000],
+  ]);
+  // Liczby w JSON są liczbami całkowitymi, bez ułamka.
+  assert.match(tekstPliku(nowe.zawartosc.find((p) => p.nazwa === "instalacja.json")), /"produkcja_roczna_kwh": 6100,\n/);
+  const faktury = jsonPliku(nowe, "faktury.json");
+  assert.equal(faktury.wersja_formatu, 2);
+  const klucze = Object.keys(faktury.raport);
+  assert.equal(faktury.raport.rodzaj_umowy, "taryfa_ure");
+  assert.equal(klucze[klucze.indexOf("rodzaj_ceny") + 1], "rodzaj_umowy");
+
+  const stare = await zgloszenie(FAKTURA, INSTALACJA);
+  assert.equal(jsonPliku(stare, "instalacja.json").wersja_formatu, 3, "wersja 3 także bez nowych pól");
+  assert.equal(jsonPliku(stare, "faktury.json").wersja_formatu, 2, "wersja 2 także bez odpowiedzi o rodzaju umowy");
+  assert.equal("rodzaj_umowy" in jsonPliku(stare, "faktury.json").raport, false);
+
+  const dynamiczna = await zgloszenie({ ...FAKTURA, rodzaj_ceny: "dynamiczna", cena_energii_netto_zl_kwh: "0,51234", rodzaj_umowy: "oferta" }, undefined);
+  assert.equal("rodzaj_umowy" in jsonPliku(dynamiczna, "faktury.json").raport, false);
+});
+
+test("N66/N67: faktury.json z nową grupą taryfową ma dokładnie dwie ceny, a Pstryk z ceną stałą jedną", async () => {
+  const zgloszenie = (faktura) => przygotujZgloszenie({ pliki: [generuj(N1).surowy], formularz: { faktura }, numer: NUMER, utworzono: DATA });
+  for (const taryfa of ["g12n", "g12r", "g12as"]) {
+    const w = await zgloszenie({ ...FAKTURA, taryfa, cena_energii_netto_zl_kwh: ["0,61000", "0,42000"] });
+    assert.equal(w.moznaZapisac, true, `${taryfa}: ${w.powod}`);
+    const raport = jsonPliku(w, "faktury.json").raport;
+    assert.equal(raport.taryfa, taryfa);
+    assert.deepEqual(raport.cena_energii_netto_zl_kwh, ["0.61000", "0.42000"], `${taryfa}: dwie ceny`);
+  }
+  // Pstryk z ceną stałą: strona wysyła jedną cenę bez względu na grupę taryfową.
+  const pstryk = await zgloszenie({ ...FAKTURA, sprzedawca: "pstryk", taryfa: "g12", rodzaj_ceny: "stala", cena_energii_netto_zl_kwh: "0,55000" });
+  assert.equal(pstryk.moznaZapisac, true, pstryk.powod);
+  assert.equal(jsonPliku(pstryk, "faktury.json").raport.cena_energii_netto_zl_kwh, "0.55000");
+});
+
+test("N104/N105: błąd nowego pola blokuje zapis i wskazuje pole; liczba w polu nie przechodzi jako numer", async () => {
+  const w = await przygotujZgloszenie({ pliki: [generuj(N1).surowy], formularz: { instalacja: { produkcja_roczna_kwh: "6100" } }, numer: NUMER, utworzono: DATA });
+  assert.equal(w.moznaZapisac, false);
+  assert.equal(w.powod, "bledy_pol");
+  assert.deepEqual(w.bledyPol, [{ pole: "produkcja_okres", kod: "instalacja_produkcja_okres_brak" }]);
+  assert.equal(TEKSTY.pola_nazwy.produkcja_okres, "okres produkcji");
+});
+
+// Uwaga o cenie z oferty (10 kWh przy 1 zł) jest tylko na ekranie: wynik ma ostrzezeniaPol, a pliki zgłoszenia
+// różnią się od zgłoszenia z typową ceną wyłącznie ceną w instalacja.json.
+test("N119: zlozZgloszenie: oferta 10 kWh za 1 zł i za 5000 zł: ostrzezeniaPol tylko przy 1 zł, zgloszenie.json taki sam, instalacja.json różni się ceną", () => {
+  const przygotowane = przygotujPliki([generuj(N1).surowy]);
+  const zloz = (cena) => zlozZgloszenie({
+    przygotowane, numer: NUMER, utworzono: DATA,
+    formularz: { faktura: FAKTURA, instalacja: { ...INSTALACJA, oferta_magazyn_pojemnosc_kwh: "10", oferta_magazyn_cena_brutto_zl: cena } },
+  });
+  const tania = zloz("1");
+  const typowa = zloz("5000");
+  assert.ok(Array.isArray(tania.ostrzezeniaPol) && Array.isArray(typowa.ostrzezeniaPol));
+  assert.deepEqual(tania.ostrzezeniaPol, [{ pole: "oferta_magazyn_cena_brutto_zl", kod: "instalacja_oferta_nietypowa" }]);
+  assert.deepEqual(typowa.ostrzezeniaPol, []);
+  assert.deepEqual([tania.moznaZapisac, tania.bledyPol, typowa.moznaZapisac, typowa.bledyPol], [true, [], true, []], "bez blokady");
+  assert.deepEqual(jsonPliku(tania, "zgloszenie.json"), jsonPliku(typowa, "zgloszenie.json"), "zgloszenie.json bez nowej uwagi");
+  assert.deepEqual(jsonPliku(tania, "instalacja.json"), { ...jsonPliku(typowa, "instalacja.json"), oferta_magazyn_cena_brutto_zl: 1 });
+  assert.equal(jsonPliku(typowa, "instalacja.json").oferta_magazyn_cena_brutto_zl, 5000);
+  assert.deepEqual(tania.zawartosc.map((p) => p.nazwa), typowa.zawartosc.map((p) => p.nazwa));
 });

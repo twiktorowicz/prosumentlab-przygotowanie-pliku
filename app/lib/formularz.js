@@ -9,6 +9,9 @@
 // - brakujace: puste pola obowiązkowe grupy R; to tylko informacja, bez blokady;
 // - uwagi: nietypowe wartości (cena energii, kolejność cen w strefach, długość okresu); tylko
 //   informacja, bez blokady;
+// - ostrzezenia: nietypowe odpowiedzi o instalacji, które strona pokazuje przy polu (`pole`, `kod`):
+//   cena z oferty na magazyn niepasująca do pojemności. Bez blokady i bez wpisu do plików zgłoszenia,
+//   więc osobno od `uwagi` (te trafiają do zgloszenie.json);
 // - wpisane: wartości z pól wpisanych ręcznie, które trafiają do danych, w tej samej postaci co
 //   w danych, z nazwą pola jak w `bledy` (wiersz opłaty z numerem wiersza na stronie). Tylko dla
 //   strony: na nich szuka pola, które wywołało blokadę bezpiecznika plików JSON. Wybory z list
@@ -16,12 +19,13 @@
 // Operatora sieci klient nie wybiera: podaje go wywołujący z trybu (plik z eLicznika Taurona
 // pochodzi zawsze od Tauron Dystrybucja). Przy systemie opustów faktura ma tylko system
 // rozliczenia i operatora; pozostałe pola są pomijane, także gdy mają błąd.
-// Okres faktury przychodzi jako miesiąc (`okres_miesiac`, RRRR-MM z dwóch list) albo jako dwie
-// daty (`okres_od`, `okres_do`); w faktury.json są zawsze dwie daty, przy miesiącu jego pierwszy
-// i ostatni dzień.
-// Kody błędów odpowiadają kluczom tekstów w app/teksty.js; `blad_wyboru` i
-// `faktura_data_format` dotyczą wartości, których strona sama nie wytwarza (np. z pliku
-// formularza w narzedzia/przygotuj.mjs).
+// Okres faktury przychodzi jako miesiąc (`okres_miesiac`, RRRR-MM z listy pełnych miesięcy z plików
+// albo z dwóch list, miesiąca i roku) albo jako dwie daty (`okres_od`, `okres_do`); w faktury.json
+// są zawsze dwie daty, przy miesiącu jego pierwszy i ostatni dzień.
+// Kody błędów odpowiadają kluczom tekstów w app/teksty.js. `faktura_data_format` dotyczy wartości,
+// których strona sama nie wytwarza (np. z pliku formularza w narzedzia/przygotuj.mjs). `blad_wyboru`
+// strona też wytwarza: okres produkcji spoza listy, gdy klient zostaje w kroku 4 przez przełom roku
+// (lista jest liczona przy wejściu do kroku); wtedy strona liczy listę od nowa i pokazuje tekst przy polu.
 
 import { czytajKwote, czytajCene, czytajDziesietna, czytajTekstWolny, liczbaZCyfr } from "./kwoty.js";
 import { poprawnaDoba, rokWZakresie, numerDnia, dniMiesiaca, dobaZTekstu, dwie } from "./kalendarz.js";
@@ -29,16 +33,19 @@ import { obiekt } from "./json.js";
 
 const LISTY = {
   sprzedawca: ["tauron_sprzedaz", "pge_obrot", "enea", "energa_obrot", "eon", "pstryk", "inny"],
-  taryfa: ["g11", "g12", "g12w", "g13", "inna"],
+  taryfa: ["g11", "g12", "g12w", "g13", "g12n", "g12r", "g12as", "inna"],
   rodzaj_faktury: ["rozliczeniowa", "korekta"],
   system_rozliczenia: ["net_billing_rce", "net_billing_rcem", "nie_wiem", "opusty"],
   rodzaj_ceny: ["stala", "dynamiczna"],
+  // Czy cena stała jest z taryfy zatwierdzonej przez Prezesa URE, czy z oferty albo cennika.
+  rodzaj_umowy: ["taryfa_ure", "oferta", "nie_wiem"],
   magazyn: ["tak", "nie", "nie_wiem"],
   rodzaj_zmiany: ["pompa_ciepla", "samochod_elektryczny", "rozbudowa_pv"],
 };
 
-// Liczba stref taryfy; taryfa „inna” ma od 1 do 4 stref.
-export const STREFY = { g11: 1, g12: 2, g12w: 2, g13: 3 };
+// Liczba stref taryfy; taryfa „inna” ma od 1 do 4 stref. G12n (PGE), G12r (Energa) i G12as (Stoen)
+// mają po dwie strefy, jak G12 i G12w.
+export const STREFY = { g11: 1, g12: 2, g12w: 2, g13: 3, g12n: 2, g12r: 2, g12as: 2 };
 const MAKS_STREF_INNA = 4;
 
 // W kolejności pytań na ekranie (tak je wymienia komunikat o brakujących polach). Opłaty stałe są
@@ -47,10 +54,21 @@ export const OBOWIAZKOWE_R = [
   "system_rozliczenia", "sprzedawca", "okres_od", "okres_do", "rodzaj_ceny", "taryfa", "cena_energii_netto_zl_kwh",
 ];
 
+// Podział pól obowiązkowych na kroki kreatora: sposób wyceny energii oddanej, sprzedawca z nazwą i
+// okres faktury klient wypełnia w kroku 2, resztę (grupa taryfowa z nazwą, rodzaj i cena energii)
+// w kroku 3. Ostrzeżenie o brakujących polach stoi pod ostatnim polem obu kroków; krok 2 pokazuje
+// tylko swoje pola, krok 3 pełną listę. Lista wynika z OBOWIAZKOWE_R, a nie z kodu strony.
+export const POLA_KROKU_2 = ["system_rozliczenia", "sprzedawca", "sprzedawca_nazwa", "okres_od", "okres_do"];
+
+/** Z listy brakujących pól (`brakujace` z czytajFormularz) zostają pola kroku 2, w tej samej kolejności. */
+export function brakujaceKroku2(brakujace) {
+  return brakujace.filter((p) => POLA_KROKU_2.includes(p));
+}
+
 // Kolejność kluczy grupy R w faktury.json (format bez zmian, niezależnie od kolejności pól).
 const KOLEJNOSC_R = [
   "sprzedawca", "sprzedawca_nazwa", "operator_dystrybucyjny", "taryfa", "taryfa_nazwa", "okres_od", "okres_do",
-  "rodzaj_faktury", "system_rozliczenia", "rodzaj_ceny", "cena_energii_netto_zl_kwh", "oplata_mocowa_zl_mies",
+  "rodzaj_faktury", "system_rozliczenia", "rodzaj_ceny", "rodzaj_umowy", "cena_energii_netto_zl_kwh", "oplata_mocowa_zl_mies",
   "oplata_abonamentowa_zl_mies", "oplata_stala_sieciowa_zl_mies", "oplata_przejsciowa_zl_mies", "oplaty_stale_inne",
 ];
 
@@ -72,7 +90,7 @@ const nietypowaCena = (cena) => {
 };
 
 // Kolejność cen w strefach przy cenie stałej, z taryf grup G: w G12 strefa dzienna, a w G12w
-// szczytowa jest droższa niż druga strefa; w G13 najdroższy jest szczyt popołudniowy, potem
+// szczytowa jest droższa niż druga strefa (tak samo w G12n, G12r i G12as); w G13 najdroższy jest szczyt popołudniowy, potem
 // przedpołudniowy, a najtańsze pozostałe godziny doby. Ceny w odwrotnej kolejności to zwykle
 // pomyłka przy przepisywaniu, ale oferta może mieć inny układ, więc to tylko uwaga
 // (FAKTURA_CENY_KOLEJNOSC), bez błędu. Równe ceny są dozwolone (jedna cena we wszystkich strefach).
@@ -82,13 +100,16 @@ export const STREFY_KOLEJNOSC = {
   g12: { najdrozsza: 0, najtansza: 1 },
   g12w: { najdrozsza: 0, najtansza: 1 },
   g13: { najdrozsza: 1, najtansza: 2 },
+  g12n: { najdrozsza: 0, najtansza: 1 },
+  g12r: { najdrozsza: 0, najtansza: 1 },
+  g12as: { najdrozsza: 0, najtansza: 1 },
 };
 
 // Ceny stref (z czytajCene) w odwrotnej kolejności. Porównanie milionowych części złotego, na
 // liczbach całkowitych z cyfr.
 function cenyZamienione(taryfa, ceny) {
   const c = ceny.map(cenaWMilionowych);
-  if (taryfa === "g12" || taryfa === "g12w") return c[0] < c[1];
+  if (STREFY[taryfa] === 2) return c[0] < c[1];
   if (taryfa === "g13") {
     const [przedpoludniowy, popoludniowy, pozostale] = c;
     return popoludniowy < przedpoludniowy || pozostale > przedpoludniowy || pozostale > popoludniowy;
@@ -138,7 +159,8 @@ export function sprzedawcaZListy(tekst) {
 // Miesiąc faktury: okres od pierwszego do ostatniego dnia miesiąca (okresMiesiaca). Faktury za
 // miesiąc bieżący jeszcze nie ma, więc miesiąc bieżący i późniejsze są błędem; RRRR-MM porównane
 // jako tekst dają kolejność z kalendarza.
-// Strona podaje wybór z dwóch list; „RRRR-” albo „-MM” znaczy, że wybrano tylko jedną część.
+// Strona podaje miesiąc z listy z plików (pełny RRRR-MM) albo wybór z dwóch list; „RRRR-” albo
+// „-MM” znaczy, że w dwóch listach wybrano tylko jedną część.
 function czytajMiesiacFaktury(tekst, r, bledy, dzisiaj) {
   const niepelny = typeof tekst === "string" && /^(\d{4}-|-\d{2})$/.test(tekst.trim());
   const m = typeof tekst === "string" ? czytajMiesiac(tekst) : { ok: false };
@@ -205,6 +227,10 @@ function czytajFakture(f, bledy, brakujace, uwagi, wpisane, { operator, dzisiaj 
   }
   wybor("rodzaj_faktury");
   wybor("rodzaj_ceny");
+  // Rodzaj umowy dotyczy tylko ceny stałej: cena dynamiczna nie jest taryfą zatwierdzoną przez
+  // Prezesa URE. Odpowiedź przy innej cenie jest pomijana bez błędu (ukryte pole nie blokuje
+  // zapisu). Pytanie nie należy do danych obowiązkowych z faktury.
+  if (r.rodzaj_ceny === "stala") wybor("rodzaj_umowy");
 
   let cena = f.cena_energii_netto_zl_kwh;
   // Taryfa „inna”: klient może dodać pole strefy i zostawić je puste; puste pola na końcu listy
@@ -214,9 +240,22 @@ function czytajFakture(f, bledy, brakujace, uwagi, wpisane, { operator, dzisiaj 
     while (koniec > 0 && pusty(cena[koniec - 1])) koniec -= 1;
     cena = cena.slice(0, koniec);
   }
+  // Grupa ze stałą liczbą stref: puste pola ponad tę liczbę (strona zostawia pola po zmianie grupy na taką,
+  // która ma mniej stref, dopóki klient nie wyczyści wpisanej ceny) nie są błędem. Wypełnione są.
+  if (Array.isArray(cena) && (STREFY[r.taryfa] ?? 0) > 1) {
+    let koniec = cena.length;
+    while (koniec > STREFY[r.taryfa] && pusty(cena[koniec - 1])) koniec -= 1;
+    cena = cena.slice(0, koniec);
+  }
+  // Ceny w strefach bez wybranej grupy: grupa wróciła do pustego wyboru po zmianie operatora (strona zostawia
+  // wpisane ceny w polach). Błąd stoi przy grupie, a ceny nie są ani błędne, ani brakujące.
+  let poZmianieGrupy = false;
   if (Array.isArray(cena) && r.rodzaj_ceny === "dynamiczna") {
     // Przy cenie dynamicznej faktura podaje jedną średnią cenę, bez stref.
     if (!cena.every(pusty)) bledy.push({ pole: "cena_energii_netto_zl_kwh", kod: "faktura_cena_format" });
+  } else if (Array.isArray(cena) && r.taryfa === undefined && !cena.every(pusty)) {
+    poZmianieGrupy = true;
+    bledy.push({ pole: "taryfa", kod: "faktura_taryfa_po_zmianie" });
   } else if (Array.isArray(cena)) {
     if (!cena.every(pusty)) {
       const liczba = STREFY[r.taryfa] ?? (r.taryfa === "inna" ? cena.length : 0);
@@ -278,6 +317,7 @@ function czytajFakture(f, bledy, brakujace, uwagi, wpisane, { operator, dzisiaj 
   const zBledem = new Set(bledy.map((b) => b.pole.replace(/\[.*$/, "")));
   // Błąd przy miesiącu to błąd obu dat okresu, więc żadna nie jest brakująca.
   if (zBledem.has("okres_miesiac")) zBledem.add("okres_od").add("okres_do");
+  if (poZmianieGrupy) zBledem.add("cena_energii_netto_zl_kwh");
   for (const nazwa of wymagane) if (!(nazwa in r) && !zBledem.has(nazwa)) brakujace.push(nazwa);
 
   // Niezaznaczona korekta daje domyślne „rozliczeniowa”; samo to nie jest jeszcze odpowiedzią
@@ -294,8 +334,56 @@ function czytajFakture(f, bledy, brakujace, uwagi, wpisane, { operator, dzisiaj 
 // Moc instalacji w kWp (obecna i przed rozbudową): najwyżej 3 cyfry przed przecinkiem i 2 po nim,
 // większa od zera.
 const FORMAT_MOCY = { calkowitych: 3, miejsc: 2, dodatnia: true };
+// Pojemność magazynu (obecnego i z oferty) w kWh.
+const FORMAT_POJEMNOSCI = { calkowitych: 4, miejsc: 2, dodatnia: true };
+// Liczba całkowita od 1 do 9 999 999 (roczna produkcja w kWh, cena oferty w zł). Najwyżej 7 cyfr,
+// więc w polu nie zmieści się numer. Odstęp tylko między grupami po trzy cyfry („6 100”).
+const FORMAT_CALKOWITEJ = { calkowitych: 7, miejsc: 0, dodatnia: true };
 
-function czytajInstalacje(f, bledy, wpisane) {
+const OKRES_PRODUKCJI_12 = "ostatnie_12_miesiecy";
+
+/**
+ * Wartości listy okresu produkcji: ostatnie 12 miesięcy i trzy ostatnie zakończone lata
+ * kalendarzowe (rok z `dzisiaj` pomniejszony o 1, 2 i 3). Bez dnia z zegara: null.
+ */
+export function okresyProdukcji(dzisiaj) {
+  const rok = typeof dzisiaj === "string" ? liczbaZCyfr(dzisiaj.slice(0, 4)) : null;
+  if (rok === null) return null;
+  return [OKRES_PRODUKCJI_12, ...[1, 2, 3].map((i) => String(rok - i))];
+}
+
+// Liczba, która jest poprawna poza tym, że ma za dużo cyfr przed przecinkiem. Inny zły zapis (litera,
+// „zł”, za dużo miejsc po przecinku, zero) to zwykły błąd formatu, bo pomyłką nie jest wtedy sama długość.
+function zaDuzaLiczba(tekst, opcje) {
+  return !czytajDziesietna(tekst, opcje).ok && czytajDziesietna(tekst, { ...opcje, calkowitych: Infinity }).ok;
+}
+
+// Liczba całkowita z pola: { ok: true, wartosc: liczba } albo { ok: false, zaDuza }, gdzie `zaDuza`
+// znaczy: poprawny zapis, ale za dużo cyfr.
+// Długość liczy się przed usunięciem zer wiodących: liczba 6100 zapisana z siedmioma zerami z przodu ma
+// 11 cyfr, więc jest za duża.
+function czytajCalkowita(tekst) {
+  if (typeof tekst === "string" && tekst.replace(/\D/g, "").length > FORMAT_CALKOWITEJ.calkowitych) {
+    return { ok: false, zaDuza: czytajDziesietna(tekst, { ...FORMAT_CALKOWITEJ, calkowitych: Infinity }).ok };
+  }
+  const w = typeof tekst === "string" ? czytajDziesietna(tekst, FORMAT_CALKOWITEJ) : { ok: false };
+  return w.ok ? { ok: true, wartosc: liczbaZCyfr(w.wartosc) } : { ok: false, zaDuza: false };
+}
+
+// Liczba zapisana jako „X.YY” (dwa miejsca po przecinku, jak daje czytajDziesietna z miejsc: 2) w setnych
+// częściach jednostki, na samych cyfrach.
+const setneCzesci = (zapis) => liczbaZCyfr(zapis.replace(".", ""));
+
+// Cena z oferty poza przedziałem 500–10 000 zł za 1 kWh pojemności. Pojemność ma zawsze dwa miejsca
+// po przecinku, więc w setnych częściach kWh (`setne`) cena w zł jest mniejsza niż 500 × setne / 100
+// (czyli 5 × setne) albo większa niż 10 000 × setne / 100 (czyli 100 × setne). Same liczby całkowite,
+// progi równe nie dają uwagi.
+function cenaOfertyNietypowa(pojemnosc, cena) {
+  const setne = setneCzesci(pojemnosc);
+  return cena < 5 * setne || cena > 100 * setne;
+}
+
+function czytajInstalacje(f, bledy, wpisane, ostrzezenia, { dzisiaj } = {}) {
   const r = {};
   const liczba = (nazwa, opcje) => {
     if (pusty(f[nazwa])) return;
@@ -303,7 +391,7 @@ function czytajInstalacje(f, bledy, wpisane) {
     if (w.ok) {
       r[nazwa] = w.wartosc;
       wpisane.push({ pole: nazwa, wartosc: w.wartosc });
-    } else bledy.push({ pole: nazwa, kod: "instalacja_liczba_format" });
+    } else bledy.push({ pole: nazwa, kod: zaDuzaLiczba(f[nazwa], opcje) ? "instalacja_liczba_za_duza" : "instalacja_liczba_format" });
   };
   const wybor = (nazwa) => {
     if (pusty(f[nazwa])) return;
@@ -312,15 +400,60 @@ function czytajInstalacje(f, bledy, wpisane) {
   };
 
   liczba("moc_pv_kwp", FORMAT_MOCY);
+
+  // Roczna produkcja z okresem. Produkcja bez okresu zatrzymuje zapis (okres_brak); okres bez
+  // produkcji nie jest zapisywany (i nie jest sprawdzany). Do danych trafiają obie wartości albo żadna.
+  if (!pusty(f.produkcja_roczna_kwh)) {
+    const produkcja = czytajCalkowita(f.produkcja_roczna_kwh);
+    if (!produkcja.ok) bledy.push({ pole: "produkcja_roczna_kwh", kod: produkcja.zaDuza ? "instalacja_liczba_za_duza" : "instalacja_produkcja_format" });
+    let okresOk = false;
+    if (pusty(f.produkcja_okres)) {
+      bledy.push({ pole: "produkcja_okres", kod: "instalacja_produkcja_okres_brak" });
+    } else {
+      // Z dniem z zegara okres to wartość z listy; bez dnia (wiersz poleceń bez daty) każdy rok z zakresu lat.
+      const lista = okresyProdukcji(dzisiaj);
+      const rok = typeof f.produkcja_okres === "string" && /^\d{4}$/.test(f.produkcja_okres) ? liczbaZCyfr(f.produkcja_okres) : null;
+      okresOk = typeof f.produkcja_okres === "string" && (lista ? lista.includes(f.produkcja_okres) : f.produkcja_okres === OKRES_PRODUKCJI_12 || (rok !== null && rokWZakresie(rok)));
+      if (!okresOk) bledy.push({ pole: "produkcja_okres", kod: "blad_wyboru" });
+    }
+    if (produkcja.ok && okresOk) {
+      r.produkcja_roczna_kwh = produkcja.wartosc;
+      r.produkcja_okres = f.produkcja_okres;
+      wpisane.push({ pole: "produkcja_roczna_kwh", wartosc: String(produkcja.wartosc) });
+    }
+  }
+
   wybor("magazyn");
   if (r.magazyn === "tak") {
-    liczba("magazyn_pojemnosc_kwh", { calkowitych: 4, miejsc: 2, dodatnia: true });
+    liczba("magazyn_pojemnosc_kwh", FORMAT_POJEMNOSCI);
     if (!pusty(f.magazyn_od)) {
       // Strona podaje wybór z dwóch list; „RRRR-” albo „-MM” znaczy, że wybrano tylko jedną część.
       const niepelny = typeof f.magazyn_od === "string" && /^(\d{4}-|-\d{2})$/.test(f.magazyn_od.trim());
       const m = typeof f.magazyn_od === "string" ? czytajMiesiac(f.magazyn_od) : { ok: false };
       if (m.ok) r.magazyn_od = m.wartosc;
       else bledy.push({ pole: "magazyn_od", kod: niepelny ? "instalacja_miesiac_niepelny" : "instalacja_miesiac_format" });
+    }
+  } else {
+    // Oferta na magazyn: pola widać, gdy odpowiedź o magazynie jest inna niż „tak”. Pojemność i cena
+    // razem albo żadna z nich. Po zmianie odpowiedzi na „tak” pola są ukryte, więc ich wartość (także
+    // błędna albo niepełna) jest pomijana bez błędu.
+    const maPojemnosc = !pusty(f.oferta_magazyn_pojemnosc_kwh);
+    const maCene = !pusty(f.oferta_magazyn_cena_brutto_zl);
+    const pojemnosc = maPojemnosc && typeof f.oferta_magazyn_pojemnosc_kwh === "string" ? czytajDziesietna(f.oferta_magazyn_pojemnosc_kwh, FORMAT_POJEMNOSCI) : { ok: false };
+    const cena = maCene ? czytajCalkowita(f.oferta_magazyn_cena_brutto_zl) : { ok: false };
+    if (maPojemnosc && !pojemnosc.ok) {
+      bledy.push({ pole: "oferta_magazyn_pojemnosc_kwh", kod: zaDuzaLiczba(f.oferta_magazyn_pojemnosc_kwh, FORMAT_POJEMNOSCI) ? "instalacja_liczba_za_duza" : "instalacja_liczba_format" });
+    }
+    if (maCene && !cena.ok) bledy.push({ pole: "oferta_magazyn_cena_brutto_zl", kod: cena.zaDuza ? "instalacja_liczba_za_duza" : "instalacja_oferta_cena_format" });
+    // Niepełna oferta: błąd przy pustym polu, o ile wypełnione jest poprawne (jego własny błąd mówi już, co poprawić).
+    if (maPojemnosc && pojemnosc.ok && !maCene) bledy.push({ pole: "oferta_magazyn_cena_brutto_zl", kod: "instalacja_oferta_niepelna" });
+    if (maCene && cena.ok && !maPojemnosc) bledy.push({ pole: "oferta_magazyn_pojemnosc_kwh", kod: "instalacja_oferta_niepelna" });
+    if (pojemnosc.ok && cena.ok) {
+      r.oferta_magazyn_pojemnosc_kwh = pojemnosc.wartosc;
+      r.oferta_magazyn_cena_brutto_zl = cena.wartosc;
+      wpisane.push({ pole: "oferta_magazyn_pojemnosc_kwh", wartosc: pojemnosc.wartosc }, { pole: "oferta_magazyn_cena_brutto_zl", wartosc: String(cena.wartosc) });
+      // Oferta bywa nietypowa (np. cena z falownikiem), więc to tylko ostrzeżenie przy cenie.
+      if (cenaOfertyNietypowa(pojemnosc.wartosc, cena.wartosc)) ostrzezenia.push({ pole: "oferta_magazyn_cena_brutto_zl", kod: "instalacja_oferta_nietypowa" });
     }
   }
 
@@ -354,9 +487,8 @@ function czytajInstalacje(f, bledy, wpisane) {
     // setnych części na samych cyfrach.
     if (z.rodzaj === "rozbudowa_pv" && !pusty(z.moc_przed_kwp)) {
       const moc = typeof z.moc_przed_kwp === "string" ? czytajDziesietna(z.moc_przed_kwp, FORMAT_MOCY) : { ok: false };
-      const setne = (w) => liczbaZCyfr(w.replace(".", ""));
-      if (!moc.ok) bledy.push({ pole: "moc_przed_kwp", kod: "instalacja_liczba_format" });
-      else if (r.moc_pv_kwp !== undefined && setne(moc.wartosc) >= setne(r.moc_pv_kwp)) bledy.push({ pole: "moc_przed_kwp", kod: "instalacja_moc_przed_za_duza" });
+      if (!moc.ok) bledy.push({ pole: "moc_przed_kwp", kod: zaDuzaLiczba(z.moc_przed_kwp, FORMAT_MOCY) ? "instalacja_liczba_za_duza" : "instalacja_liczba_format" });
+      else if (r.moc_pv_kwp !== undefined && setneCzesci(moc.wartosc) >= setneCzesci(r.moc_pv_kwp)) bledy.push({ pole: "moc_przed_kwp", kod: "instalacja_moc_przed_za_duza" });
       else {
         zmiana.moc_przed_kwp = moc.wartosc;
         wpisane.push({ pole: "moc_przed_kwp", wartosc: moc.wartosc });
@@ -376,13 +508,16 @@ const BUDOWA = {
   faktura: {
     sprzedawca: TEKST, sprzedawca_nazwa: TEKST, taryfa: TEKST, taryfa_nazwa: TEKST,
     okres_miesiac: TEKST, okres_od: TEKST, okres_do: TEKST, rodzaj_faktury: TEKST, system_rozliczenia: TEKST, rodzaj_ceny: TEKST,
+    rodzaj_umowy: TEKST,
     cena_energii_netto_zl_kwh: "tekst albo lista tekstów",
     oplata_mocowa_zl_mies: TEKST, oplata_abonamentowa_zl_mies: TEKST, oplata_stala_sieciowa_zl_mies: TEKST,
     oplata_przejsciowa_zl_mies: TEKST,
     oplaty_stale_inne: [{ nazwa: TEKST, kwota_zl_mies: TEKST }],
   },
   instalacja: {
-    moc_pv_kwp: TEKST, magazyn: TEKST, magazyn_pojemnosc_kwh: TEKST, magazyn_od: TEKST,
+    moc_pv_kwp: TEKST, produkcja_roczna_kwh: TEKST, produkcja_okres: TEKST,
+    magazyn: TEKST, magazyn_pojemnosc_kwh: TEKST, magazyn_od: TEKST,
+    oferta_magazyn_pojemnosc_kwh: TEKST, oferta_magazyn_cena_brutto_zl: TEKST,
     zmiany: [{ rodzaj: TEKST, miesiac: TEKST, moc_przed_kwp: TEKST }],
   },
   zgoda: "logiczna",
@@ -428,7 +563,8 @@ export function czytajFormularz(dane = {}, { operator, dzisiaj } = {}) {
   const brakujace = [];
   const uwagi = [];
   const wpisane = [];
+  const ostrzezenia = [];
   const raport = czytajFakture(dane.faktura ?? {}, bledy, brakujace, uwagi, wpisane, { operator, dzisiaj });
-  const instalacja = czytajInstalacje(dane.instalacja ?? {}, bledy, wpisane);
-  return { raport, instalacja, zgoda: dane.zgoda === true, bledy, brakujace, uwagi, wpisane };
+  const instalacja = czytajInstalacje(dane.instalacja ?? {}, bledy, wpisane, ostrzezenia, { dzisiaj });
+  return { raport, instalacja, zgoda: dane.zgoda === true, bledy, brakujace, uwagi, ostrzezenia, wpisane };
 }

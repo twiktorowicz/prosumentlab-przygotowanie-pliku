@@ -95,6 +95,11 @@ export const ODPOWIEDZI_ATRAPY = {
   "za-duze": { kod: 413, stan: "za_duze" },
   "limit": { kod: 429, stan: "limit" },
   "niedostepne": { kod: 503, stan: "niedostepne" },
+  // Odrzucenia, których ponowienie niczego nie zmieni: ZIP niezgodny z regułami skryptu (400), zły
+  // Origin (403) i zły typ treści (415). Strona pokazuje wtedy wysylka_blad_trwaly.
+  "zly-zip": { kod: 400, stan: "zly_zip" },
+  "zabronione": { kod: 403, stan: "zabronione" },
+  "zly-typ": { kod: 415, stan: "zly_typ" },
   "brak-odpowiedzi": { kod: null },
 };
 const RETRY_AFTER_S = "60";

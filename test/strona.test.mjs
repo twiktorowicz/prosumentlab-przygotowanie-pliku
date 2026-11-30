@@ -78,7 +78,7 @@ test("odnośniki otwierają się w nowej karcie, żeby nie skasować danych z pa
 
 test("krok 6: żądanie dokładnie w ustalonej postaci, z limitem czasu CZAS_WYSYLKI_MS (60 s, test wysylka.test.mjs)", () => {
   const wysylka = funkcja("wyslij");
-  assert.match(wysylka, /fetch\("\/zgloszenie\/", \{\n\s*method: "POST",\n\s*body: gotowy\.bajty,\n\s*headers: \{ "Content-Type": "application\/zip", "X-Numer": NUMER, "X-Adres": adres\.adres \},\n\s*credentials: "omit",\n\s*cache: "no-store",\n\s*redirect: "error",\n\s*signal: kontroler\.signal,\n\s*\}\)/);
+  assert.match(wysylka, /fetch\("\/zgloszenie\/", \{\n\s*method: "POST",\n\s*body: gotowy\.bajty,\n\s*headers: \{ "Content-Type": "application\/zip", "X-Numer": numerZgloszenia\(\), "X-Adres": adres\.adres \},\n\s*credentials: "omit",\n\s*cache: "no-store",\n\s*redirect: "error",\n\s*signal: kontroler\.signal,\n\s*\}\)/);
   assert.match(wysylka, /const kontroler = new AbortController\(\);/);
   assert.match(wysylka, /setTimeout\(\(\) => kontroler\.abort\(\), CZAS_WYSYLKI_MS\)/);
   assert.match(wysylka, /clearTimeout\(limit\);/);
@@ -86,8 +86,12 @@ test("krok 6: żądanie dokładnie w ustalonej postaci, z limitem czasu CZAS_WYS
   const sprawdzenie = wysylka.indexOf("sprawdzAdres(");
   assert.ok(sprawdzenie > 0 && sprawdzenie < wysylka.indexOf("fetch("));
   assert.match(wysylka, /if \(!adres\.ok\) \{\n\s*pokazBladAdresu\(true\);/);
-  // Odpowiedź zamienia na tekst moduł wysylka.js (testy jednostkowe).
+  // Odpowiedź zamienia na tekst moduł wysylka.js (testy jednostkowe): dla zgłoszenia z plikami
+  // i dla wiadomości bez pliku; wysyła je to samo wywołanie fetch, z numerem zgłoszenia albo wiadomości.
   assert.match(wysylka, /wynikWysylki\(odpowiedz\)/);
+  assert.match(wysylka, /wynikWysylkiKomentarza\(odpowiedz\)/);
+  assert.equal((MAIN.match(/\bfetch\b/g) ?? []).length, 1, "jedno wywołanie fetch w main.js");
+  assert.match(MAIN, /\nconst numerZgloszenia = \(\) => \(ekran === "wiadomosc" \? numerWiadomosci : NUMER\);/);
   assert.match(KOD, /import \{[^}]*\bwynikWysylki\b[^}]*\} from "\.\/lib\/wysylka\.js"/);
   // W trakcie: przycisk nieaktywny z napisem wysylka_trwa.
   assert.match(funkcja("pokazWysylke"), /przycisk\.textContent = t\(wysylkaTrwa \? "wysylka_trwa" : "wysylka_przycisk"\);/);
@@ -115,8 +119,8 @@ test("adres e-mail: Enter w polu niczego nie wysyła, wysyłkę zaczyna tylko pr
   assert.doesNotMatch(KOD, /"Enter"/);
   // Pole adresu nie leży w formularzu HTML, więc Enter nie wysyła go też sam.
   assert.doesNotMatch(HTML, /<form\b/);
-  assert.equal((KOD.match(/\bwyslij\)/g) ?? []).length, 1, "wyslij podpięte tylko pod kliknięcie przycisku");
-  assert.match(KOD, /\$\("#wyslij"\)\.addEventListener\("click", wyslij\);/);
+  assert.equal((KOD.match(/\bwyslij\)/g) ?? []).length, 1, "wyslij podpięte tylko pod kliknięcie przycisków");
+  assert.match(KOD, /for \(const przycisk of \[\$\("#wyslij"\), \$\("#w-wyslij"\)\]\) przycisk\.addEventListener\("click", wyslij\);/);
 });
 
 test("wysyłka: funkcja sama sprawdza, czy wysyłka jest dostępna, zanim cokolwiek zrobi", () => {
@@ -133,7 +137,42 @@ test("nieaktualny ZIP: zbudujZip odrzuca wynik starszej budowy, aktualnyZip go n
   assert.match(funkcja("zbudujZip"), /if \(wynik !== budowany \|\| czekaPrzeliczenie\) return;\n\s*zip = \{ wynik: budowany, bajty \};/);
   assert.match(funkcja("aktualnyZip"), /return zip && zip\.wynik === wynik && !czekaPrzeliczenie \? zip : null;/);
   assert.match(funkcja("zapisz"), /const gotowy = aktualnyZip\(\);/);
-  assert.match(funkcja("wyslij"), /const gotowy = aktualnyZip\(\);/);
+  assert.match(funkcja("wyslij"), /let gotowy = aktualnyZip\(\);/);
   assert.match(funkcja("wyslij"), /body: gotowy\.bajty,/);
   assert.doesNotMatch(MAIN, /\bzip\.bajty\b/, "nikt nie czyta pamięci ZIP-a z pominięciem aktualnyZip()");
+});
+
+// Tryb ogólny bez odwołań do rysunku faktury i błąd wyboru z listy (zachowanie w przeglądarce sprawdza próba).
+test("rysunek faktury: jeden warunek widoczności rysunku steruje rysunkiem, numerami pól (.nr) i trzema podpowiedziami", () => {
+  assert.match(funkcja("rysunekWidoczny"), /return zestaw\.tryb !== "ogolny" \|\| zestaw\.operator === "tauron_dystrybucja";/);
+  const tryb = funkcja("ustawTrybStrony");
+  assert.match(tryb, /const bezRysunku = !rysunekWidoczny\(\);/);
+  assert.match(tryb, /for \(const r of \$\$\("details\.rysunek-pokaz"\)\) pokaz\(r, !bezRysunku\);/);
+  assert.match(tryb, /for \(const n of \$\$\("\.nr"\)\) pokaz\(n, !bezRysunku\);/);
+  assert.match(tryb, /\$\$\("\[data-tekst-bez-rysunku\]"\)\) e\.textContent = TEKSTY\[bezRysunku \? e\.dataset\.tekstBezRysunku : e\.dataset\.tekst\]/);
+  // Warunek jest tylko w rysunekWidoczny: nigdzie indziej nie ma porównania z operatorem Tauron Dystrybucja przy rysunku.
+  assert.equal(MAIN.split('"tauron_dystrybucja"').length - 1, 2, "warunek rysunku w jednym miejscu (plus lista operatorów)");
+  // Wszystkie numery pól są w krokach 2 i 3, więc ten jeden przebieg obejmuje każdy z nich.
+  const poza = HTML.replace(/<section class="krok" id="krok-(?:faktura|cena)"[\s\S]*?<\/section>/g, "");
+  assert.notEqual(poza, HTML);
+  assert.doesNotMatch(poza, /class="nr"/);
+});
+
+test("blad_nieznany: jedna funkcja wybiera tekst (poza trybem Taurona, także w trybie nieznanym, tekst ogólny) dla pliku, kroku 1 i błędu logiki", () => {
+  assert.match(funkcja("kluczBleduNieznanego"), /return zestaw\?\.tryb === "tauron" \? "blad_nieznany" : "blad_nieznany_ogolny";/);
+  assert.match(funkcja("kluczOdrzucenia"), /klucz === "blad_nieznany" \? kluczBleduNieznanego\(\) : klucz/);
+  assert.match(funkcja("pokazPliki"), /tekstKodu\(kluczOdrzucenia\(w\), /);
+  assert.match(funkcja("tekstKodu"), /: t\(kluczBleduNieznanego\(\)\)/);
+  assert.match(funkcja("bladKroku"), /if \(!wynik\) return \{ tekst: t\(kluczBleduNieznanego\(\)\), fokus: komunikat \};/);
+  assert.match(funkcja("pokazBladLogiki"), /komunikat\("blad", t\(kluczBleduNieznanego\(\)\)\)/);
+  // Tekst blad_nieznany (o eLiczniku) jest wybierany tylko w kluczBleduNieznanego i w stałej odczytu pliku.
+  const wywolania = [...KOD.matchAll(/\bt\("blad_nieznany"\)/g)];
+  assert.equal(wywolania.length, 0, "nigdzie t(\"blad_nieznany\") wprost");
+  assert.equal([...KOD.matchAll(/"blad_nieznany"/g)].length, 4, "stała odczytu (dwa razy), kluczOdrzucenia i kluczBleduNieznanego");
+});
+
+test("błąd wyboru okresu produkcji: lista okresów liczona od nowa w przelicz, zanim błędy pól trafią na stronę", () => {
+  const przelicz = funkcja("przelicz");
+  assert.match(przelicz, /if \(bladWyboruOkresuProdukcji\(wynik\)\) zbudujListeOkresuProdukcji\(\);/);
+  assert.ok(przelicz.indexOf("zbudujListeOkresuProdukcji()") < przelicz.indexOf("pokazPola()"));
 });
