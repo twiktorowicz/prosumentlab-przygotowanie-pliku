@@ -1054,11 +1054,29 @@ async function proba() {
     if (px < 600) {
       // Szeroka tabela przewija się dotykiem w poziomie we własnej ramce, a strona stoi.
       sprawdz(w("nieznany z godzinami: tabela z początkiem pliku szersza niż ramka"), k.tabela.przewija, JSON.stringify(k.tabela));
-      const przed = await js(`(() => { const t = document.querySelector('.plik-ogolny .tabela-przewijana'); t.scrollIntoView({ block: 'center' }); const r = t.getBoundingClientRect();
-        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), przesuniecie: t.scrollLeft }; })()`);
-      await strona("Input.synthesizeScrollGesture", { x: przed.x, y: przed.y, xDistance: -250, yDistance: 0, gestureSourceType: "touch", speed: 800 });
-      await czekaj(500);
-      const po = await js("(() => { const t = document.querySelector('.plik-ogolny .tabela-przewijana'); return { przesuniecie: t.scrollLeft, stronaX: window.scrollX, szerokosc: document.documentElement.scrollWidth }; })()");
+      // Gest to zdarzenia dotyku wysyłane wprost (dotknięcie, kilka przesunięć, puszczenie) przy włączonej
+      // emulacji dotyku; gotowy gest przeglądarki (Input.synthesizeScrollGesture) bywa na Linuksie bez
+      // ekranu nieskuteczny. Punkt jest liczony dopiero po ustaniu przewijania strony do tabeli (dwie
+      // klatki bez zmiany położenia) i musi trafiać w samą tabelę, nie w element nad nią.
+      const przed = await js(`(async () => { const t = document.querySelector('.plik-ogolny .tabela-przewijana'); t.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const klatka = () => new Promise((ok) => requestAnimationFrame(() => ok()));
+        let r = t.getBoundingClientRect();
+        for (let i = 0; i < 60; i++) { await klatka(); const n = t.getBoundingClientRect(); const stoi = n.top === r.top && n.left === r.left; r = n; if (stoi && i > 1) break; }
+        const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2), trafiony = document.elementFromPoint(x, y);
+        window.__probaDotyk = { start: 0, move: 0, end: 0, cancel: 0 };
+        for (const [zdarzenie, klucz] of [["touchstart", "start"], ["touchmove", "move"], ["touchend", "end"], ["touchcancel", "cancel"]]) t.addEventListener(zdarzenie, () => { window.__probaDotyk[klucz]++; }, { passive: true });
+        return { x, y, przesuniecie: t.scrollLeft, wTabeli: Boolean(trafiony && t.contains(trafiony)), trafiony: trafiony ? trafiony.tagName : null, maxTouchPoints: navigator.maxTouchPoints, coarse: matchMedia('(pointer: coarse)').matches }; })()`);
+      sprawdz(w("nieznany z godzinami: punkt gestu trafia w tabelę z początkiem pliku"), przed.wTabeli, JSON.stringify(przed));
+      const dotyk = (type, x, id = 1) => strona("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: przed.y, id }] });
+      await dotyk("touchStart", przed.x);
+      for (let i = 1; i <= 12; i++) {
+        await dotyk("touchMove", przed.x - i * 20);
+        await czekaj(20);
+      }
+      await dotyk("touchEnd", przed.x - 240);
+      await czekajNaStan("document.querySelector('.plik-ogolny .tabela-przewijana').scrollLeft > 0", 3000);
+      await czekaj(300);
+      const po = await js("(() => { const t = document.querySelector('.plik-ogolny .tabela-przewijana'); return { przesuniecie: t.scrollLeft, stronaX: window.scrollX, szerokosc: document.documentElement.scrollWidth, zdarzenia: window.__probaDotyk }; })()");
       sprawdz(w("nieznany z godzinami: przesunięcie palcem przewija tabelę w poziomie we własnej ramce, strona nie przewija się w bok"), przed.przesuniecie === 0 && po.przesuniecie > 0 && po.stronaX === 0 && po.szerokosc <= px, JSON.stringify({ przed, po }));
     }
     await js("document.querySelector('.kolumna button').click()");
