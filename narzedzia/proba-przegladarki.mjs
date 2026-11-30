@@ -879,8 +879,14 @@ async function proba() {
       (await js("document.querySelector('#p-zgoda').closest('.zgoda').nextElementSibling.nextElementSibling.dataset.pole === 'komentarz'")));
     sprawdz(w("krok 5: pole uwag z etykietą komentarz_etykieta, podpowiedzią i licznikiem „0 / 1000”"),
       (await tekstEl('label[for="p-komentarz"]')) === TEKST.komentarz_etykieta && (await tekstEl("#komentarz-pomoc")) === TEKST.komentarz_pomoc && (await tekstEl("#komentarz-licznik")) === "0 / 1000");
-    await wpisz("#p-komentarz", "x".repeat(1001), "input");
-    sprawdz(w("krok 5: licznik uwag nadąża od razu: „1001 / 1000”"), (await tekstEl("#komentarz-licznik")) === "1001 / 1000");
+    // Licznik czytamy w tym samym zadaniu karty co wpisanie i zdarzenie `input`, przed zegarem przeliczenia:
+    // gdyby czekało się na przeliczenie, to ono samo narysowałoby licznik i nie byłoby widać, czy strona
+    // rysuje go od razu. Przeliczenie czeka dopiero potem, bo następne sprawdzenie (komunikat przy polu) go potrzebuje.
+    const licznikUwag = await js(`(() => { const e = document.querySelector("#p-komentarz"); e.value = "x".repeat(1001);
+      e.dispatchEvent(new Event("input", { bubbles: true })); return document.querySelector("#komentarz-licznik").textContent; })()`);
+    await js(`(async () => { ${POCZEKAJ_NA_PRZELICZENIE} })()`);
+    await spokoj();
+    sprawdz(w("krok 5: licznik uwag nadąża od razu: „1001 / 1000”"), licznikUwag === "1001 / 1000");
     sprawdz(w("krok 5: uwagi dłuższe niż 1000 znaków: komentarz_za_dlugi przy polu"), (await tekstEl('[data-pole="komentarz"] > .blad')) === TEKST.komentarz_za_dlugi && (await widoczny('[data-pole="komentarz"] > .blad')));
     await dalej();
     st = await stanKreatora();
@@ -1343,9 +1349,15 @@ async function proba() {
     let n = await wyslijWiadomosc(`jan@${D}`, 0);
     v = await widokWiadomosci();
     sprawdz(w("pusta wiadomość: komentarz_tylko_pusty przy polu, fokus w polu wiadomości, bez żądania"), n === 0 && v.wiadomoscBlad === TEKSTY.komentarz_tylko_pusty && v.fokus === "w-komentarz", JSON.stringify(v));
-    await wpisz("#w-komentarz", "y".repeat(1001), "input");
+    // Licznik czytamy od razu po `input`, w tym samym zadaniu karty (jak w kroku 5): przeliczenie po zegarze
+    // samo rysuje licznik, więc po czekaniu na nie nie widać, czy strona rysuje go od razu.
+    const licznikWiadomosci = await js(`(() => { const e = document.querySelector("#w-komentarz"); e.value = "y".repeat(1001);
+      e.dispatchEvent(new Event("input", { bubbles: true })); return document.querySelector("#w-komentarz-licznik").textContent; })()`);
+    await js(`(async () => { ${POCZEKAJ_NA_PRZELICZENIE} })()`);
+    await spokoj();
     v = await widokWiadomosci();
-    sprawdz(w("wiadomość dłuższa niż 1000 znaków: komentarz_tylko_za_dlugi przy polu (nie komentarz_za_dlugi) i „1001 / 1000”"), v.wiadomoscBlad === TEKSTY.komentarz_tylko_za_dlugi && v.licznik === "1001 / 1000", JSON.stringify(v));
+    sprawdz(w("wiadomość dłuższa niż 1000 znaków: komentarz_tylko_za_dlugi przy polu (nie komentarz_za_dlugi) i „1001 / 1000” (licznik od razu i po przeliczeniu)"),
+      v.wiadomoscBlad === TEKSTY.komentarz_tylko_za_dlugi && v.licznik === "1001 / 1000" && licznikWiadomosci === "1001 / 1000", JSON.stringify({ v, licznikWiadomosci }));
     n = await wyslijWiadomosc(`jan@${D}`, 0);
     sprawdz(w("za długa wiadomość: bez żądania"), n === 0);
     await wpisz("#w-komentarz", "Pobrałem plik od operatora, ale narzędzie go nie przyjmuje. Proszę o pomoc.", "input");
@@ -1462,10 +1474,19 @@ async function proba() {
     await otworz(ADRES_INNY);
     await klik("#komentarz-tylko-pokaz");
     v = await widokWiadomosci();
+    // Schowane pola dostają poprawną wiadomość i adres, a przycisk czeka na aktywność: tylko warunek
+    // dostępności wysyłki na początku `wyslij()` może wtedy zatrzymać żądanie (przy pustej wiadomości
+    // zatrzymałaby je walidacja, więc usunięcie tego warunku nie zmieniałoby wyniku).
+    await wpisz("#w-komentarz", "Wiadomość z poprawnym tekstem.", "input");
+    await wpisz("#w-adres", `jan@${D}`, "input");
+    await czekajNaPrzycisk("#w-wyslij");
     const przedNiedostepna = zgloszeniaWszedzie();
     await js("document.querySelector('#w-wyslij').click()");
+    // Sprawdzenie braku: żądanie, gdyby wyszło, zaczyna się w zdarzeniu kliknięcia albo po kompresji maleńkiego
+    // ZIP-a wiadomości, więc wystarczy zegar karty po zegarze strony (`poPrzeliczeniu`), bez czekania na limit.
+    await poPrzeliczeniu();
     await spokoj();
-    sprawdz(w("pod inną nazwą serwera: komentarz_niedostepny zamiast pól, bez wstępu i przycisku wysyłki, przycisk „Wróć” zostaje, kliknięcie ukrytego przycisku nie wysyła"),
+    sprawdz(w("pod inną nazwą serwera: komentarz_niedostepny zamiast pól, bez wstępu i przycisku wysyłki, przycisk „Wróć” zostaje, kliknięcie ukrytego przycisku z wpisaną wiadomością i adresem nie wysyła"),
       v.niedostepna === TEKSTY.komentarz_niedostepny && !v.pola && !v.wstep && !v.wyslij && v.wroc && zgloszeniaWszedzie() === przedNiedostepna, JSON.stringify(v));
     await otworz();
   };
