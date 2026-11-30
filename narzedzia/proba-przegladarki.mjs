@@ -2635,7 +2635,10 @@ async function proba() {
     // pojawić także na wolnej maszynie. Czas odczytów mierzy karta, tym samym zegarem co odliczanie
     // strony, więc opóźnienia między poleceniami DevTools i obciążenie procesora nie zmieniają wyniku:
     // karta zapisuje, ile milisekund po kliknięciu odczytała stan, a sprawdzenia porównują liczbę
-    // sekund z tym czasem (tolerancja 1 s, plus 0,1 s na zaokrąglenie ticków).
+    // sekund z tym czasem. Strona pokazuje liczbę zaokrągloną w górę, odświeżaną co 1 s, licząc od chwili
+    // tuż przed żądaniem (nie wcześniej niż kliknięcie). Pokazana liczba minus (60 s − czas od kliknięcia)
+    // leży więc między 0 (zaokrąglenie w górę) a 2 s (zaokrąglenie i do 1 s od ostatniego odświeżenia);
+    // przyjmujemy przedział od −0,1 s do 2,1 s (0,1 s na zaokrąglenie ticków).
     await wpisz("#p-adres", `brak-odpowiedzi@${D}`, "input");
     await czekajNaPrzycisk("#wyslij");
     await js("window.__probaLimitWysylki = 10000");
@@ -2663,12 +2666,17 @@ async function proba() {
     await js("window.__probaLimitWysylki = undefined");
     const { po3, pierwszy, drugi } = odliczanie;
     const sekundy = (s) => Number(/^Czekamy na odpowiedź, jeszcze najwyżej (\d+) s\.$/.exec(s.czekanie || "")?.[1] ?? NaN);
-    const zgodneZCzasem = (o) => Math.abs(sekundy(o) - (CZAS_WYSYLKI_MS / 1000 - o.ms / 1000)) <= 1.1;
+    const zgodneZCzasem = (o) => {
+      const roznica = sekundy(o) - (CZAS_WYSYLKI_MS / 1000 - o.ms / 1000);
+      return -0.1 <= roznica && roznica <= 2.1;
+    };
     sprawdz(w("odliczanie: przez pierwsze 5 s bez linii"), Boolean(po3) && po3.czekanie === false && !po3.aktywny, JSON.stringify(po3));
     sprawdz(w("odliczanie: po 5 s linia wysylka_czekanie pod przyciskiem z liczbą sekund do końca limitu 60 s"),
       Boolean(pierwszy) && pierwszy.polozenie && pierwszy.ms >= 5000 && zgodneZCzasem(pierwszy) && pierwszy.komunikat === false, JSON.stringify(pierwszy));
+    // Pierwszy odczyt jest najwyżej 50 ms po odświeżeniu, drugi co najmniej 1,1 s później, więc przy
+    // odświeżaniu rzadszym niż co 1 s liczba by się nie zmieniła.
     sprawdz(w("odliczanie: liczba sekund maleje co sekundę"),
-      Boolean(pierwszy) && Boolean(drugi) && sekundy(drugi) < sekundy(pierwszy) && Math.abs(sekundy(pierwszy) - sekundy(drugi) - (drugi.ms - pierwszy.ms) / 1000) <= 1.1 && zgodneZCzasem(drugi),
+      Boolean(pierwszy) && Boolean(drugi) && sekundy(drugi) < sekundy(pierwszy) && zgodneZCzasem(drugi),
       `${pierwszy?.czekanie} (${pierwszy?.ms} ms) -> ${drugi?.czekanie} (${drugi?.ms} ms)`);
     sprawdz(w("odliczanie: po limicie linia znika razem z wysylka_blad_sieci, jedno żądanie"),
       poLimicie.czekanie === false && poLimicie.komunikat === SIEC && poLimicie.aktywny && zgloszenia().length - przedOdliczaniem === 1, JSON.stringify(poLimicie));
