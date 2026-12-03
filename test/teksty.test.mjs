@@ -688,3 +688,13 @@ test("rysunek schowany: kroki 2 i 3 bez słów o rysunku i eLiczniku (każde brz
   }
   assert.ok(sprawdzone > 30, "przejrzano teksty obu kroków");
 });
+
+// Wersja 0.3.1: błąd pola grupy taryfowej, gdy strefy w pliku godzinowym nie pasują do grupy z formularza
+// (tryb Taurona); zatwierdzony przez właściciela, słowo w słowo. Nie nazywa grupy z pliku.
+test("wersja 0.3.1: faktura_taryfa_niezgodna słowo w słowo, bez nazwy grupy z pliku", () => {
+  assert.equal(
+    TEKSTY.faktura_taryfa_niezgodna,
+    "Strefy w pliku godzinowym nie pasują do tej grupy taryfowej. Sprawdź grupę na najnowszej fakturze. Jeśli się zgadza, napisz na adres raporty@prosumentlab.pl, bez załącznika, a ustalimy, co dalej.",
+  );
+  assert.doesNotMatch(TEKSTY.faktura_taryfa_niezgodna, /G1[123]/);
+});

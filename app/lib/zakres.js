@@ -167,7 +167,7 @@ function analizujPolaczone(pliki, { godziny, konflikty, nakladanie }, dzienne) {
     }
   }
   if (minP === Infinity) {
-    return { blokady, ppePorownane: punkty.porownane, uwagi, zakres: { pelne_miesiace: 0, ciag_miesiace: 0, klasyfikacja: "za_krotki" }, pelneDoby: new Set(), miesiace: [], miesiacePelne: [], miesiacePlikow: null };
+    return { blokady, ppePorownane: punkty.porownane, uwagi, zakres: { pelne_miesiace: 0, ciag_miesiace: 0, klasyfikacja: "za_krotki" }, pelneDoby: new Set(), miesiace: [], miesiacePelne: [], miesiacePlikow: null, etykietyCiagu: null };
   }
   const doMiesiaca = (p) => {
     const { doba } = zPorzadku(p);
@@ -190,7 +190,7 @@ function analizujPolaczone(pliki, { godziny, konflikty, nakladanie }, dzienne) {
       }
     }
     pelny.set(m, wszystkie);
-    etykiety.set(m, [...zbior].sort().join("\n"));
+    etykiety.set(m, [...zbior].sort());
   }
   const pelneMiesiace = [...pelny].filter(([, p]) => p).map(([m]) => m);
 
@@ -206,7 +206,7 @@ function analizujPolaczone(pliki, { godziny, konflikty, nakladanie }, dzienne) {
         powod = "niepelny";
         break;
       }
-      if (etykiety.get(poprzedni) !== etykiety.get(poczatek)) {
+      if (etykiety.get(poprzedni).join("\n") !== etykiety.get(poczatek).join("\n")) {
         powod = "taryfa";
         break;
       }
@@ -295,6 +295,9 @@ function analizujPolaczone(pliki, { godziny, konflikty, nakladanie }, dzienne) {
     // Pełne miesiące w kolejności kalendarza ({ rok, miesiac }); tylko na stronę, nie do plików.
     miesiacePelne: pelneMiesiace.map(miesiacZNumeru),
     miesiacePlikow: { od: miesiacZNumeru(pierwszyMiesiac), do: miesiacZNumeru(ostatniMiesiac) },
+    // Etykiety stref (obie serie) ostatniego miesiąca ciągu, posortowane; null bez ciągu. Tylko do sprawdzenia
+    // grupy taryfowej z formularza, nie trafiają do plików zgłoszenia.
+    etykietyCiagu: ciag ? etykiety.get(ciag.koniec) : null,
   };
 }
 

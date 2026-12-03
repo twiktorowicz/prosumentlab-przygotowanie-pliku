@@ -965,6 +965,18 @@ function pokazPola() {
     if (!b.textContent.includes(tresc)) b.textContent = b.textContent ? `${b.textContent} ${tresc}` : tresc;
     b.hidden = false;
   }
+  // Błąd pola taryfa (także niezgodność ze strefami w pliku): pola listy grup są oznaczone jako błędne i wskazują tekst błędu
+  // (lista jest rysowana od nowa przy zmianie operatora, więc oznaczenie ustawia się przy każdym przeliczeniu).
+  const taryfaNiezgodna = wynik.bledyPol.some((b) => b.pole === "taryfa");
+  for (const grupa of $$('input[name="taryfa"]')) {
+    if (taryfaNiezgodna) {
+      grupa.setAttribute("aria-invalid", "true");
+      grupa.setAttribute("aria-describedby", "taryfa-blad");
+    } else {
+      grupa.removeAttribute("aria-invalid");
+      grupa.removeAttribute("aria-describedby");
+    }
+  }
   // Uwaga o miesiącu zmiany poza zakresem plików: indeks z listy przyjętych zmian.
   const przyjete = $$("[data-zmiana]").filter((z) =>
     $('input[type="checkbox"]', z).checked && wartoscMiesiaca($(".miesiac-rok", z)) &&

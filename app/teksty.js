@@ -448,5 +448,6 @@ export const TEKSTY = {
   "taryfa_inna_pomoc": "Jeśli Twojej grupy taryfowej nie ma na liście, wybierz „inna” i wpisz jej nazwę z faktury.",
   "taryfa_przedplata_pomoc": "Jeśli masz licznik przedpłatowy i grupę G11p albo G12p, wybierz G11 albo G12.",
   "strefy_ogolne_2": ["strefa droższa (dzienna albo szczytowa)", "strefa tańsza (nocna albo pozaszczytowa)"],
-  "faktura_taryfa_po_zmianie": "Po zmianie operatora wybierz grupę taryfową jeszcze raz. Wpisane ceny zostały w polach poniżej."
+  "faktura_taryfa_po_zmianie": "Po zmianie operatora wybierz grupę taryfową jeszcze raz. Wpisane ceny zostały w polach poniżej.",
+  "faktura_taryfa_niezgodna": "Strefy w pliku godzinowym nie pasują do tej grupy taryfowej. Sprawdź grupę na najnowszej fakturze. Jeśli się zgadza, napisz na adres raporty@prosumentlab.pl, bez załącznika, a ustalimy, co dalej."
 };

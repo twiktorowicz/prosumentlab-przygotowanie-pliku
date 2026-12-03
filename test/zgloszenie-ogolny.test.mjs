@@ -602,3 +602,13 @@ test("ostrzezeniaPol: wiadomość bez pliku (zlozZgloszenieKomentarz) też zwrac
   assert.ok(Array.isArray(w.ostrzezeniaPol));
   assert.deepEqual(w.ostrzezeniaPol, []);
 });
+
+// --- Grupa taryfowa a etykiety stref: tylko tryb Taurona ----------------------------------------
+
+test("tryb ogólny: plik z etykietami G13 i grupa G11 bez błędu niezgodności (etykiet innych operatorów nie znamy)", async () => {
+  const e = generujElicznikDane({ od: "2026-10-01", do: "2026-10-31", taryfa: "G13" });
+  const zestaw = await przygotujZestaw([e.bajty]);
+  const w = zlozZgloszenieZestawu({ zestaw, formularz: { faktura: { taryfa: "g11" } }, ...ZESTAW_OPCJE });
+  assert.equal(zestaw.tryb, "ogolny");
+  assert.equal(w.bledyPol.some((b) => b.kod === "faktura_taryfa_niezgodna"), false, JSON.stringify(w.bledyPol));
+});

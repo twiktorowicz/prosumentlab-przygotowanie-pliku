@@ -306,3 +306,30 @@ test("miesiące faktury: wynik to nowa lista, zmiana jej nie psuje analizy", () 
   miesiaceFaktury(a).length = 0;
   assert.deepEqual(wartosci(miesiaceFaktury(a)), ["2025-02", "2025-01"]);
 });
+
+// --- Etykiety stref ostatniego miesiąca ciągu (sprawdzenie grupy taryfowej z formularzem) ---------
+
+const G13_ETYKIETY = ["Reszta dnia", "Szczyt popołudniowy", "Szczyt przedpołudniowy"];
+
+test("etykiety ciągu: zbiór etykiet ostatniego miesiąca, posortowany; G13 trzy etykiety, G11 jedna", () => {
+  assert.deepEqual(analiza({ od: "2025-01-01", do: "2025-01-31" }).etykietyCiagu, G13_ETYKIETY);
+  assert.deepEqual(analiza({ od: "2025-01-01", do: "2025-01-31", taryfa: "G11" }).etykietyCiagu, ["Cała doba"]);
+});
+
+test("etykiety ciągu: zmiana etykiet w środku zakresu, bierze się ostatni miesiąc ciągu (po zmianie)", () => {
+  const naG11 = analiza({ od: "2025-01-01", do: "2025-06-30", zmianaTaryfy: { od: "2025-04-01", taryfa: "G11" } });
+  assert.deepEqual(naG11.etykietyCiagu, ["Cała doba"]);
+  const naG13 = analiza({ od: "2025-01-01", do: "2025-06-30", taryfa: "G11", zmianaTaryfy: { od: "2025-04-01", taryfa: "G13" } });
+  assert.deepEqual(naG13.etykietyCiagu, G13_ETYKIETY);
+});
+
+test("etykiety ciągu: ostatni miesiąc ciągu, nie ostatni miesiąc danych (niepełny miesiąc na końcu nie liczy się)", () => {
+  const a = analiza({ od: "2025-01-01", do: "2025-02-15", taryfa: "G11" });
+  assert.equal(a.zakres.ciag_do, "2025-01");
+  assert.deepEqual(a.etykietyCiagu, ["Cała doba"]);
+});
+
+test("etykiety ciągu: bez pełnego miesiąca i bez danych null", () => {
+  assert.equal(analiza({ od: "2025-06-06", do: "2025-06-07" }).etykietyCiagu, null);
+  assert.equal(analizujZakres([]).etykietyCiagu, null);
+});

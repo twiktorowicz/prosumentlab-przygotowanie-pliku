@@ -79,3 +79,35 @@ export function polaCen({ sprzedawca, rodzajCeny, taryfa, wyborInnej, wpisanychD
   else if (wyborTrybu && wyborInnej === "strefy") liczba = strefInnej;
   return { znane, wyborTrybu, osierocone, liczba };
 }
+
+// Etykiety stref w pliku godzinowym Taurona dla grup, których etykiety znamy. G11 ma jedną etykietę na całą
+// dobę (potwierdzoną w pliku tej grupy), G13 trzy: szczyty przed- i popołudniowy oraz resztę dnia (etykiety
+// z plików G13 i z opisu stref tej grupy). Etykiet G12 i G12w nie znamy, więc ich tu nie ma. Stała nie ma
+// dat: etykiety stref w plikach mogą zmienić się razem z taryfą, a wtedy trzeba je uzupełnić tutaj.
+export const ETYKIETY_STREF = Object.freeze({
+  g11: Object.freeze(["Cała doba"]),
+  g13: Object.freeze(["Szczyt przedpołudniowy", "Szczyt popołudniowy", "Reszta dnia"]),
+});
+
+/**
+ * Czy grupa taryfowa z formularza nie pasuje do etykiet stref w pliku godzinowym Taurona (prawda: niezgodność).
+ * @param {string|undefined} taryfa grupa z formularza ("g11", "g12", "g12w", "g13", "inna", … albo "" bez wyboru)
+ * @param {Iterable<string>|null} etykiety zbiór etykiet stref z ostatniego miesiąca ciągu; null albo pusty,
+ *   gdy pliki nie mają pełnego miesiąca (nie ma czego porównać, więc nie ma niezgodności)
+ *
+ * Reguła:
+ * - G11 i G13: niezgodność, gdy w zbiorze jest etykieta spoza etykiet tej grupy (zbiór częściowy jest zgodny);
+ * - G12 i G12w (etykiet nie znamy): niezgodność tylko wtedy, gdy wszystkie etykiety zbioru należą do etykiet
+ *   G11 albo wszystkie do etykiet G13, także zbiór częściowy: dwustrefowa grupa nie ma etykiet jednej doby ani
+ *   etykiet trójstrefowych;
+ * - każda inna grupa i brak wyboru: bez sprawdzenia.
+ * Tak samo porównuje silnik raportu.
+ */
+export function taryfaNiezgodnaZEtykietami(taryfa, etykiety) {
+  const zbior = new Set(etykiety ?? []);
+  if (zbior.size === 0) return false;
+  const wszystkieZ = (znane) => [...zbior].every((e) => znane.includes(e));
+  if (taryfa === "g11" || taryfa === "g13") return !wszystkieZ(ETYKIETY_STREF[taryfa]);
+  if (taryfa === "g12" || taryfa === "g12w") return wszystkieZ(ETYKIETY_STREF.g11) || wszystkieZ(ETYKIETY_STREF.g13);
+  return false;
+}

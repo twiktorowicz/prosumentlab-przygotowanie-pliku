@@ -22,6 +22,7 @@ import { dekoduj } from "./dekodowanie.js";
 import { czytajTauron } from "./tauron.js";
 import { analizujZakres, okresWPelnychDobach } from "./zakres.js";
 import { czytajFormularz } from "./formularz.js";
+import { taryfaNiezgodnaZEtykietami } from "./taryfy.js";
 import { numerMiesiaca, dobaZTekstu } from "./kalendarz.js";
 import { liczbaZCyfr } from "./kwoty.js";
 import { doJson } from "./json.js";
@@ -32,7 +33,7 @@ import { przygotujKomentarz } from "./komentarz.js";
 
 // Wersja narzędzia w zgloszenie.json, w tekście wersji i w adresie wydania na GitHubie. Skrypt
 // przyjmujący zgłoszenia odrzuca wersje starsze niż 0.2.0 (pierwsza z wysyłką przez stronę).
-export const WERSJA = "0.3.0";
+export const WERSJA = "0.3.1";
 export const ADRES = "raporty@prosumentlab.pl";
 // Najwięcej plików w jednym zgłoszeniu, w każdym trybie: miesięczny plik z portalu operatora daje
 // rok dopiero w dwunastu plikach. Skrypt przyjmujący ma ten sam limit (pomiary_1.csv … pomiary_12.csv).
@@ -271,6 +272,9 @@ export function zlozZgloszenie({ przygotowane, formularz, numer, utworzono, kome
   const form = czytajFormularz(formularz, { operator: OPERATOR_TRYBU[TRYB], dzisiaj: utworzono });
   const kom = przygotujKomentarz(komentarz);
   if (kom.blad) form.bledy.push({ pole: "komentarz", kod: kom.blad });
+  // Grupa taryfowa z formularza niezgodna ze strefami w pliku (etykiety ostatniego miesiąca ciągu): błąd pola
+  // taryfa, więc zapis i wysyłka są wstrzymane. Bez pełnego miesiąca nie ma czego porównać. Tylko tryb Taurona.
+  if (taryfaNiezgodnaZEtykietami(form.raport.taryfa, analiza?.etykietyCiagu)) form.bledy.push({ pole: "taryfa", kod: "faktura_taryfa_niezgodna" });
 
   // Uwagi w kolejności: pliki, zakres, faktura, instalacja. Pola poza `kod` i `gdzie` służą
   // tylko do komunikatów na stronie i nie trafiają do zgloszenie.json.

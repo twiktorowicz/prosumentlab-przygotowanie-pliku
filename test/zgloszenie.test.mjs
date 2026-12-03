@@ -408,7 +408,7 @@ const nieStarsza = (w, min) => {
   return true;
 };
 
-test("wersja narzędzia w zgloszenie.json: postać x.y.z, 0.3.0, nie starsza niż 0.2.0", async () => {
+test("wersja narzędzia w zgloszenie.json: postać x.y.z, 0.3.1, nie starsza niż 0.2.0", async () => {
   assert.equal(nieStarsza("0.2.0", "0.2.0"), true);
   assert.equal(nieStarsza("0.10.0", "0.2.0"), true, "liczby, nie tekst");
   assert.equal(nieStarsza("1.0.0", "0.2.0"), true);
@@ -418,7 +418,7 @@ test("wersja narzędzia w zgloszenie.json: postać x.y.z, 0.3.0, nie starsza ni�
   const narzedzie = jsonPliku(w, "zgloszenie.json").narzedzie;
   assert.equal(narzedzie, WERSJA);
   assert.ok(nieStarsza(narzedzie, "0.2.0"), `wersja ${narzedzie}`);
-  assert.equal(WERSJA, "0.3.0");
+  assert.equal(WERSJA, "0.3.1");
 });
 
 test("okres z przyszłości względem dnia utworzenia: błąd pola, zapis zablokowany", async () => {
@@ -486,11 +486,14 @@ test("podgląd: pierwsze 5 wierszy danych dokładnie jak w pliku wyjściowym, su
 // Przeliczony po zmianie wersji narzędzia na 0.3.0: znów różnią się tylko dwie cyfry wersji w
 // zgloszenie.json i jego CRC w nagłówku lokalnym i we wpisie katalogu; sprawdzone cofnięciem wersji
 // w kodzie, które dało poprzedni skrót.
+// Przeliczony po zmianie wersji narzędzia na 0.3.1: znów różnią się tylko cyfry wersji w zgloszenie.json
+// i jego CRC w nagłówku lokalnym i we wpisie katalogu; sprawdzone cofnięciem wersji w kodzie, które dało
+// poprzedni skrót.
 // Skrót jest zapisany w dwóch częściach, bo poprzedni miał 15 cyfr pod rząd, a straże repozytorium
 // (test/repo.test.mjs i gitleaks) nie przepuszczają ciągu 12 i więcej cyfr; podział zostaje.
 // Skrót ZIP-a bez kompresji dla scenariusza pełnego. Zmienił się tylko przez numery wersji formatu:
 // faktury.json 2 (było 1) i instalacja.json 3 (było 2); z dawnymi numerami wychodzi dawny skrót.
-const SKROT_SCENARIUSZA = "9ea9318b9fd8" + "682f901cba0f7036f679944ec98f6281a935691ef939d2aa8757";
+const SKROT_SCENARIUSZA = "7768259a7b03" + "2709ebd373a46e592a6b7f77877810500cd28ebdd4ac93ac017e";
 function scenariuszPelny() {
   return {
     pliki: [
@@ -896,4 +899,53 @@ test("N119: zlozZgloszenie: oferta 10 kWh za 1 zł i za 5000 zł: ostrzezeniaPol
   assert.deepEqual(jsonPliku(tania, "instalacja.json"), { ...jsonPliku(typowa, "instalacja.json"), oferta_magazyn_cena_brutto_zl: 1 });
   assert.equal(jsonPliku(typowa, "instalacja.json").oferta_magazyn_cena_brutto_zl, 5000);
   assert.deepEqual(tania.zawartosc.map((p) => p.nazwa), typowa.zawartosc.map((p) => p.nazwa));
+});
+
+// --- Grupa taryfowa z formularza a etykiety stref w pliku (tryb Taurona) ----------------------------
+
+const NIEZGODNA = { pole: "taryfa", kod: "faktura_taryfa_niezgodna" };
+const CALY_MIESIAC = { od: "2025-03-01", do: "2025-03-31", ziarno: 5 };
+const sprawdzGrupe = async (opcje, taryfa) => przygotujZgloszenie({
+  pliki: [generuj(opcje).surowy], formularz: { faktura: { taryfa } }, numer: NUMER, utworzono: DATA,
+});
+
+test("plik z etykietami G13 i grupa G11: błąd pola taryfa, zapis wstrzymany; ta sama para z G13 bez błędu", async () => {
+  const zle = await sprawdzGrupe({ ...CALY_MIESIAC, taryfa: "G13" }, "g11");
+  assert.deepEqual(zle.bledyPol, [NIEZGODNA]);
+  assert.equal(zle.moznaZapisac, false);
+  assert.equal(zle.powod, "bledy_pol");
+  const dobrze = await sprawdzGrupe({ ...CALY_MIESIAC, taryfa: "G13" }, "g13");
+  assert.deepEqual(dobrze.bledyPol, []);
+  assert.equal(dobrze.moznaZapisac, true, dobrze.powod);
+});
+
+test("plik z etykietami G11 i grupa G13: błąd; grupa G12 i G12w przy etykietach G11 albo G13: błąd; grupa inna: bez błędu", async () => {
+  assert.deepEqual((await sprawdzGrupe({ ...CALY_MIESIAC, taryfa: "G11" }, "g13")).bledyPol, [NIEZGODNA]);
+  assert.deepEqual((await sprawdzGrupe({ ...CALY_MIESIAC, taryfa: "G11" }, "g11")).bledyPol, []);
+  for (const g of ["g12", "g12w"]) {
+    assert.deepEqual((await sprawdzGrupe({ ...CALY_MIESIAC, taryfa: "G13" }, g)).bledyPol, [NIEZGODNA], `${g} + G13`);
+    assert.deepEqual((await sprawdzGrupe({ ...CALY_MIESIAC, taryfa: "G11" }, g)).bledyPol, [NIEZGODNA], `${g} + G11`);
+  }
+  assert.deepEqual((await sprawdzGrupe({ ...CALY_MIESIAC, taryfa: "G13" }, "inna")).bledyPol, [], "inna");
+  assert.deepEqual((await sprawdzGrupe({ ...CALY_MIESIAC, taryfa: "G13" }, "g12r")).bledyPol, [], "g12r jest spoza listy Taurona, ale to pole wyboru, nie błąd tej reguły");
+  assert.deepEqual((await sprawdzGrupe({ ...CALY_MIESIAC, taryfa: "G13" }, "")).bledyPol, [], "brak wyboru");
+});
+
+test("zmiana etykiet z G13 na G11 w środku zakresu: liczy się ostatni miesiąc ciągu (G11 bez błędu, G13 z błędem)", async () => {
+  const opcje = { od: "2025-01-01", do: "2025-06-30", ziarno: 5, zmianaTaryfy: { od: "2025-04-01", taryfa: "G11" } };
+  assert.deepEqual((await sprawdzGrupe(opcje, "g11")).bledyPol, []);
+  assert.deepEqual((await sprawdzGrupe(opcje, "g13")).bledyPol, [NIEZGODNA]);
+});
+
+test("plik bez pełnego miesiąca: bez błędu niezgodności nawet przy grupie G11 i etykietach G13", async () => {
+  const w = await sprawdzGrupe(N1, "g11");
+  assert.equal(w.zakres.pelne_miesiace, 0);
+  assert.deepEqual(w.bledyPol, []);
+  assert.equal(w.moznaZapisac, true, w.powod);
+});
+
+test("zgłoszenie z zgodną parą ma zgloszenie.json bez zmian formatu (te same klucze co bez formularza), a tekst błędu istnieje", async () => {
+  const dobrze = await sprawdzGrupe({ ...CALY_MIESIAC, taryfa: "G13" }, "g13");
+  const bez = await przygotujZgloszenie({ pliki: [generuj({ ...CALY_MIESIAC, taryfa: "G13" }).surowy], formularz: {}, numer: NUMER, utworzono: DATA });
+  assert.deepEqual(Object.keys(jsonPliku(dobrze, "zgloszenie.json")), Object.keys(jsonPliku(bez, "zgloszenie.json")));
 });

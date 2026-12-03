@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { GRUPY_OPERATORA, grupyOperatora, kluczNazwStref, polaCen } from "../app/lib/taryfy.js";
+import { GRUPY_OPERATORA, grupyOperatora, kluczNazwStref, polaCen, ETYKIETY_STREF, taryfaNiezgodnaZEtykietami } from "../app/lib/taryfy.js";
 import { STREFY } from "../app/lib/formularz.js";
 import { OPERATORZY } from "../app/lib/ogolny.js";
 import { TEKSTY } from "../app/teksty.js";
@@ -105,4 +105,59 @@ test("N68: bez grupy pola stref zostają tylko przy wpisanych cenach, w liczbie 
   assert.equal(liczba({ taryfa: "", wpisanychDo: 0, ostatnioPokazane: 2 }), 0, "ceny wyczyszczone: jedno pole");
   assert.equal(liczba({ taryfa: "", wpisanychDo: 2, ostatnioPokazane: 0 }), 0, "pola stref jeszcze nie były pokazane");
   assert.equal(polaCen({ ...BAZA, taryfa: "g12", wpisanychDo: 2, ostatnioPokazane: 2 }).osierocone, false);
+});
+
+// --- Grupa z formularza a etykiety stref w pliku Taurona -------------------------------------------
+// Oczekiwane etykiety zapisane osobno od kodu. Niezgodność (prawda): w G11 i G13 etykieta spoza etykiet
+// grupy; w G12 i G12w (etykiet nie znamy) wszystkie etykiety zbioru z G11 albo wszystkie z G13, także
+// zbiór częściowy; pozostałe grupy i brak wyboru bez sprawdzenia.
+
+const G13 = ["Szczyt przedpołudniowy", "Szczyt popołudniowy", "Reszta dnia"];
+
+test("znane etykiety G11 i G13 (stała) i tylko one", () => {
+  assert.deepEqual(Object.keys(ETYKIETY_STREF).sort(), ["g11", "g13"]);
+  assert.deepEqual([...ETYKIETY_STREF.g11], ["Cała doba"]);
+  assert.deepEqual([...ETYKIETY_STREF.g13], G13);
+  assert.equal(Object.isFrozen(ETYKIETY_STREF), true);
+});
+
+const PRZYPADKI_NIEZGODNOSCI = [
+  ["g13", G13, false],
+  ["g13", ["Reszta dnia"], false],
+  ["g13", ["Cała doba"], true],
+  ["g13", ["Reszta dnia", "X"], true],
+  ["g11", ["Cała doba"], false],
+  ["g11", G13, true],
+  ["g12", G13, true],
+  ["g12", ["Reszta dnia", "Szczyt popołudniowy"], true],
+  ["g12", ["Cała doba"], true],
+  ["g12", ["Strefa dzienna", "Strefa nocna"], false],
+  ["g12", ["Cała doba", "Reszta dnia"], false],
+  ["g12w", ["Strefa dzienna", "Strefa nocna"], false],
+  ["g12w", G13, true],
+  ["g12w", ["Cała doba"], true],
+  ["inna", G13, false],
+  ["g12n", G13, false],
+  ["g12r", G13, false],
+  ["g12as", G13, false],
+  ["g12r", ["Cała doba"], false],
+  ["", G13, false],
+  [undefined, G13, false],
+  ["g11", [], false],
+  ["g13", [], false],
+  ["g12", [], false],
+];
+
+test("reguła niezgodności grupy z etykietami: tabela przypadków (tablica i Set)", () => {
+  for (const [grupa, etykiety, oczekiwane] of PRZYPADKI_NIEZGODNOSCI) {
+    const opis = `${JSON.stringify(grupa)} + ${JSON.stringify(etykiety)}`;
+    assert.equal(taryfaNiezgodnaZEtykietami(grupa, etykiety), oczekiwane, opis);
+    assert.equal(taryfaNiezgodnaZEtykietami(grupa, new Set(etykiety)), oczekiwane, `${opis} (Set)`);
+  }
+});
+
+test("reguła niezgodności: bez ciągu (null) nie ma błędu, a wielkość liter i spacje w etykiecie mają znaczenie", () => {
+  for (const g of ["g11", "g12", "g12w", "g13"]) assert.equal(taryfaNiezgodnaZEtykietami(g, null), false, g);
+  assert.equal(taryfaNiezgodnaZEtykietami("g13", ["reszta dnia"]), true);
+  assert.equal(taryfaNiezgodnaZEtykietami("g11", ["Cała doba "]), true);
 });

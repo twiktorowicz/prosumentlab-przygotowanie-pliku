@@ -349,8 +349,12 @@ async function proba() {
   const pomiaryStycznia = Buffer.from(generuj({ od: "2026-01-01", do: "2026-01-31", ziarno: 5 }).bezNumerow);
   const plikInnyPunkt = plik("inny_punkt.csv", generuj({ od: "2026-02-01", do: "2026-02-28", ziarno: 5, ppe: PPE_FIKCYJNE[1] }).surowy);
   const plikBezNumerow = plik("bez_numerow.csv", generuj({ od: "2026-02-01", do: "2026-02-28", ziarno: 5 }).bezNumerow);
-  // Ten sam styczeń (to samo ziarno, te same wartości), ale drugi fikcyjny PPE i płatnik.
-  const plikStyczenInnyPpe = plik("styczen_inny_ppe.csv", generuj({ od: "2026-01-01", do: "2026-01-31", ziarno: 5, ppe: PPE_FIKCYJNE[1], platnik: PLATNICY_FIKCYJNI[1] }).surowy);
+  // Styczeń bez ostatniej doby: nie ma pełnego miesiąca, więc narzędzie nie porównuje grupy taryfowej ze strefami
+  // w pliku. Sprawdzenia ceny i stref, w których grupa jest tylko wyborem z listy (G11, G12, G12w), używają
+  // tego pliku; pliki z generatora mają etykiety G11 albo G13, więc przy pełnym miesiącu każda inna grupa
+  // dawałaby błąd niezgodności.
+  const plikStyczenKrotki = plik("styczen_bez_ostatniej_doby.csv", generuj({ od: "2026-01-01", do: "2026-01-30", ziarno: 5 }).surowy);
+  const plikKrotkiInnyPpe = plik("styczen_bez_ostatniej_doby_inny_ppe.csv", generuj({ od: "2026-01-01", do: "2026-01-30", ziarno: 5, ppe: PPE_FIKCYJNE[1], platnik: PLATNICY_FIKCYJNI[1] }).surowy);
   // Dane do końca bieżącego miesiąca (z zegara komputera, jak w przeglądarce): ten miesiąc jest
   // pełny w pliku, więc trafia na listę miesięcy faktury, a jego wybór to błąd pola.
   const teraz = new Date();
@@ -1544,9 +1548,39 @@ async function proba() {
       }
     };
 
-    // 1. Tryb Taurona (raport z eLicznika): krok 3 jak dotąd, rysunek faktury na górze, rodzaj umowy, Pstryk, opusty.
+    // 0. Grupa z formularza a strefy w pliku (tryb Taurona), na osobnej stronie z pełnym styczniem: plik ma etykiety G13, więc G11 nie pasuje,
+    // a G13 pasuje. Błąd stoi przy liście grup, pola listy mają aria-invalid i aria-describedby, „Dalej” zostaje
+    // w kroku 3 z fokusem na liście, a zapis jest wstrzymany; po wyborze zgodnej grupy wszystko znika.
     await otworz();
     await dodaj([plikStyczen], 1);
+    await naKrok(3);
+    const oznaczenieGrup = () => js(`(() => { const r = [...document.querySelectorAll('input[name="taryfa"]')]; const b = document.querySelector('#taryfa-blad');
+      return { ile: r.length, bledne: r.filter((e) => e.getAttribute('aria-invalid') === 'true').length, opisane: r.filter((e) => e.getAttribute('aria-describedby') === 'taryfa-blad').length,
+        bladWPolu: Boolean(b) && b.parentElement === document.querySelector('[data-pole="taryfa"]') }; })()`);
+    await radio("taryfa", "g11");
+    sprawdz(w("grupa G11 przy etykietach G13 w pliku: przy liście grup tekst faktura_taryfa_niezgodna"), (await bladPola("taryfa")) === TEKST.faktura_taryfa_niezgodna, JSON.stringify(await bladPola("taryfa")));
+    let oz = await oznaczenieGrup();
+    sprawdz(w("grupa G11 przy etykietach G13 w pliku: wszystkie pola listy grup z aria-invalid i aria-describedby wskazującym tekst błędu"), oz.ile === 5 && oz.bledne === oz.ile && oz.opisane === oz.ile && oz.bladWPolu, JSON.stringify(oz));
+    sprawdz(w("grupa G11 przy etykietach G13 w pliku: zapis wstrzymany"), (await zapisMozliwy()) === false);
+    await dalej();
+    const stGrupy = await stanKreatora();
+    sprawdz(w("grupa G11 przy etykietach G13 w pliku: „Dalej” zatrzymane w kroku 3 z nazwą pola „grupa taryfowa”, fokus na liście grup"),
+      stGrupy.krok === 3 && stGrupy.komunikat === popraw("taryfa") && (await js("document.activeElement?.name")) === "taryfa" && (await js("document.activeElement?.closest('[data-pole=\"taryfa\"]') !== null")), JSON.stringify(stGrupy));
+    await radio("taryfa", "g12");
+    sprawdz(w("grupa G12 przy etykietach G13 w pliku: ten sam błąd (etykiet G12 nie znamy, ale wszystkie etykiety pliku są z G13)"), (await bladPola("taryfa")) === TEKST.faktura_taryfa_niezgodna, JSON.stringify(await bladPola("taryfa")));
+    await radio("taryfa", "inna");
+    sprawdz(w("grupa „inna” przy etykietach G13 w pliku: bez błędu i bez oznaczeń na liście"), (await bladPola("taryfa")) === false && (await oznaczenieGrup()).bledne === 0, JSON.stringify(await oznaczenieGrup()));
+    await radio("taryfa", "g13");
+    oz = await oznaczenieGrup();
+    sprawdz(w("po wyborze grupy G13 zgodnej z plikiem: błąd przy liście znika, pola listy bez aria-invalid i aria-describedby, zapis możliwy"),
+      (await bladPola("taryfa")) === false && oz.bledne === 0 && oz.opisane === 0 && (await zapisMozliwy()), JSON.stringify([await bladPola("taryfa"), oz]));
+    await dalej();
+    sprawdz(w("po wyborze grupy G13 zgodnej z plikiem: „Dalej” w kroku 3 przechodzi do kroku 4"), (await krok()) === 4, String(await krok()));
+    await wstecz();
+
+    // 1. Tryb Taurona (raport z eLicznika, styczeń bez ostatniej doby, żeby wybór grup nie dawał błędu niezgodności): krok 3 jak dotąd, rysunek faktury na górze, rodzaj umowy, Pstryk, opusty.
+    await otworz();
+    await dodaj([plikStyczenKrotki], 1);
     await naKrok(3);
     let st = await stanKreatora();
     const rysunek3 = await js(`(() => { const d = document.querySelector('#krok-cena details.rysunek-pokaz'); const kontener = document.querySelector('#cena-kontener');
@@ -1841,6 +1875,8 @@ async function proba() {
       razem(await etykietyStref(), [1, 2].map((n) => TEKST.strefa_inna.replace("{n}", String(n)))) && (await podpowiedzi()).kolejnosc, JSON.stringify([await zaznaczonaGrupa(), await polaCen(), await etykietyStref()]));
     sprawdz(w("N68: przy liście grup błąd faktura_taryfa_po_zmianie, przy cenach żadnego błędu (nic nie ginie bez wiedzy klienta)"),
       (await bladPola("taryfa")) === TEKST.faktura_taryfa_po_zmianie && (await bladPola("cena_energii_netto_zl_kwh")) === false, JSON.stringify([await bladPola("taryfa"), await bladPola("cena_energii_netto_zl_kwh")]));
+    sprawdz(w("N68: błąd faktura_taryfa_po_zmianie: wszystkie pola listy grup z aria-invalid i aria-describedby na tekst błędu"),
+      await js(`(() => { const r = [...document.querySelectorAll('input[name="taryfa"]')]; return r.length > 0 && r.every((e) => e.getAttribute('aria-invalid') === 'true' && e.getAttribute('aria-describedby') === 'taryfa-blad'); })()`));
     await dalej();
     st = await stanKreatora();
     sprawdz(w("N68: „Dalej” zatrzymane z nazwą pola „grupa taryfowa”, fokus na liście grup (pierwszy przycisk wyboru)"),
@@ -1973,8 +2009,8 @@ async function proba() {
     biezacaSzerokosc = px;
     await szerokosc(px);
     await otworz();
-    await zrzut(`${wariant}-stopka-0-3-0`);
-    sprawdz(w("stopka: wersja 0.3.0"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.0. "));
+    await zrzut(`${wariant}-stopka-0-3-1`);
+    sprawdz(w("stopka: wersja 0.3.1"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.1. "));
     const numer = await numerStrony();
     const tekstSerii = TEKSTY.plik_serie_usuniete.replace("{serie}", SERIE_DODATKOWE.join(", "));
     await dodaj([plikSzescSerii], 1);
@@ -2011,8 +2047,8 @@ async function proba() {
     sprawdz(w("wysłany ZIP: pomiary_1.csv bajt w bajt jak dla pliku z samymi seriami „netto”, bez żadnej usuniętej serii"),
       Boolean(pomiary) && Buffer.compare(Buffer.from(pomiary), pomiaryStycznia) === 0, `${pomiary?.length} B, oczekiwane ${pomiaryStycznia.length} B`);
     const wyslanyJson = zip ? jsonZip(zip, "zgloszenie.json") : null;
-    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.0"),
-      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.0", JSON.stringify(wyslanyJson?.pliki?.[0]));
+    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.1"),
+      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.1", JSON.stringify(wyslanyJson?.pliki?.[0]));
     sprawdz(w("po przyjęciu: ekran z numerem zgłoszenia"), (await stan6()).wyslane);
   };
 
@@ -2217,14 +2253,14 @@ async function proba() {
   sprawdz("powód w kroku 6: brak plików", (await tekstEl("#zapis-powod")) === "Najpierw wybierz plik godzinowy.");
   sprawdz("bez uwagi o brakujących polach na pustej stronie", await js("document.querySelector('#faktura-brak').hidden"));
   const odnosniki = await js("[...document.querySelectorAll('#plik-instrukcja a, #zgoda-wiecej a, #wersja a')].map(a => [a.getAttribute('href'), a.target, a.rel])");
-  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.0", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.0"), String(odnosniki[2]?.[0]));
+  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.1", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.1"), String(odnosniki[2]?.[0]));
   sprawdz("odnośniki instrukcji, zgody i repozytorium w nowej karcie", odnosniki.length === 3 && odnosniki.every(([, t, r]) => t === "_blank" && r === "noopener noreferrer"), JSON.stringify(odnosniki));
   sprawdz("krok 1: „jak go pobrać od swojego operatora” prowadzi do /jak-pobrac-dane-z-licznika/, pod zdaniem o wyborze pliku", await js(`(() => { const p = document.querySelector('#plik-instrukcja'); const a = p.querySelector('a');
     return p.previousElementSibling.dataset.tekst === 'pliki_wybor' && !document.querySelector('[data-tekst="pliki_wybor_inny"]') &&
       p.textContent === 'Nie masz jeszcze pliku? Zobacz, jak go pobrać od swojego operatora.' && a.textContent === 'jak go pobrać od swojego operatora' && a.getAttribute('href') === '/jak-pobrac-dane-z-licznika/'; })()`));
   sprawdz("odnośnik zgody poza etykietą pola", await js("!document.querySelector('#zgoda-etykieta a') && document.querySelector('#zgoda-wiecej a').getAttribute('href') === '/prywatnosc/'"));
   sprawdz("zakres przed dodaniem pliku: zakres_pusty", (await tekstEl("#zakres")) === "Zakres pojawi się tu po dodaniu pliku.");
-  sprawdz("stopka: tekst wersji z numerem 0.3.0 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.0. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
+  sprawdz("stopka: tekst wersji z numerem 0.3.1 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.1. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
   const panel = await js(`(() => { const d = document.querySelector('#krok-pliki details.panel');
     return { otwarty: d.open, napis: d.querySelector('summary').textContent, trafia: [...d.querySelectorAll('ul')][1].children.length, ostatni: [...d.querySelectorAll('ul')][1].lastElementChild.textContent }; })()`);
   sprawdz("krok 1: „Co zostaje u Ciebie, a co trafia do nas?” zwinięte, adres e-mail na liście „Trafia do nas”",
@@ -2789,7 +2825,7 @@ async function proba() {
         JSON.stringify(zawartosc.map((p) => [p.nazwa, p.metoda, p.skompresowany, p.rozmiar])));
       sprawdz(w("rozmiar w podglądzie równy rozmiarowi zapisanego ZIP-a"), (await tekstEl("#podglad-rozmiar")) === `Rozmiar zgłoszenia: ${rozmiarDoWyswietlenia(bajty.length)}.`, `${await tekstEl("#podglad-rozmiar")} / ${bajty.length} B`);
       const z = JSON.parse(new TextDecoder().decode(zawartosc[0].bajty));
-      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.0"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.0", JSON.stringify(z).slice(0, 200));
+      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.1"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.1", JSON.stringify(z).slice(0, 200));
       const tekstZip = bajty.toString("latin1");
       sprawdz(w("w ZIP-ie nie ma numerów PPE ani płatnika ani nazw plików ani adresu e-mail"), !tekstZip.includes(PPE_FIKCYJNE[0]) && !tekstZip.includes(PLATNICY_FIKCYJNI[0]) && !tekstZip.includes("eLicznik") && !tekstZip.includes(D));
       const fak = JSON.parse(new TextDecoder().decode(zawartosc[1].bajty));
@@ -3272,9 +3308,11 @@ async function proba() {
     await spokoj();
     await klik("#p-okres-inny");
     sprawdz(w("ponowne zaznaczenie po zmianie miesiąca: wpisane daty zostają"), (await daty()) === "2026-01-05/2026-01-31", await daty());
-    await klik("#p-okres-inny");
-    await wybierzZListy("2026-01");
-    await spokoj();
+
+    // Dalsze sprawdzenia wybierają grupy G11 i G12 niezależnie od etykiet w pliku: plik bez pełnego miesiąca.
+    await otworz();
+    await ustawPliki([plikStyczenKrotki]);
+    await naKrok(2);
 
     // Opusty chowają pola w krokach 2 i 3.
     await klik('input[name="system_rozliczenia"][value="opusty"]');
@@ -3365,9 +3403,9 @@ async function proba() {
     await wpiszCene("0,62");
 
     // Dwa pliki o tych samych wartościach z różnym PPE: blokada, nie duplikat.
-    await ustawPliki([plikStyczenInnyPpe]);
+    await ustawPliki([plikKrotkiInnyPpe]);
     const plakietki = await js("[...document.querySelectorAll('.plakietka')].map(e => e.textContent)");
-    sprawdz(w("ten sam styczeń z innym PPE: oba pliki przyjęte, blad_rozne_ppe, zapis zablokowany, bez komunikatu o duplikacie"),
+    sprawdz(w("ten sam styczeń bez ostatniej doby z innym PPE: oba pliki przyjęte, blad_rozne_ppe, zapis zablokowany, bez komunikatu o duplikacie"),
       JSON.stringify(plakietki) === JSON.stringify(["Przyjęty", "Przyjęty"]) && (await tekstEl("#blokady")).includes("Te pliki pochodzą z różnych punktów poboru.") &&
       !(await tekstEl("#lista-plikow")).includes("Taki sam plik") && !(await zapisMozliwy()), `${plakietki.join(", ")} | ${await tekstEl("#blokady")}`);
     await js("document.querySelectorAll('.plik')[1].querySelector('button').click()");
@@ -3399,7 +3437,7 @@ async function proba() {
   const proba015 = async (wariant, px) => {
     const w = (opis) => `${wariant}: ${opis}`;
     await otworz();
-    await ustawPliki([plikStyczen]);
+    await ustawPliki([plikStyczenKrotki]);
     const naglowek = await js(`(() => { const a = document.querySelector('header.naglowek a.marka');
       const akapity = [...document.querySelectorAll('#krok-pliki p.wstep, #krok-pliki p.drobny')].filter((p) => !p.hidden && p.getClientRects().length > 0);
       return { tekst: a?.textContent, href: a?.getAttribute('href'), target: a?.getAttribute('target'), rel: a?.getAttribute('rel'), widoczny: Boolean(a) && a.getClientRects().length > 0,
