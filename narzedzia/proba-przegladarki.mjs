@@ -2009,8 +2009,8 @@ async function proba() {
     biezacaSzerokosc = px;
     await szerokosc(px);
     await otworz();
-    await zrzut(`${wariant}-stopka-0-3-1`);
-    sprawdz(w("stopka: wersja 0.3.1"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.1. "));
+    await zrzut(`${wariant}-stopka-0-3-2`);
+    sprawdz(w("stopka: wersja 0.3.2"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.2. "));
     const numer = await numerStrony();
     const tekstSerii = TEKSTY.plik_serie_usuniete.replace("{serie}", SERIE_DODATKOWE.join(", "));
     await dodaj([plikSzescSerii], 1);
@@ -2047,8 +2047,8 @@ async function proba() {
     sprawdz(w("wysłany ZIP: pomiary_1.csv bajt w bajt jak dla pliku z samymi seriami „netto”, bez żadnej usuniętej serii"),
       Boolean(pomiary) && Buffer.compare(Buffer.from(pomiary), pomiaryStycznia) === 0, `${pomiary?.length} B, oczekiwane ${pomiaryStycznia.length} B`);
     const wyslanyJson = zip ? jsonZip(zip, "zgloszenie.json") : null;
-    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.1"),
-      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.1", JSON.stringify(wyslanyJson?.pliki?.[0]));
+    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.2"),
+      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.2", JSON.stringify(wyslanyJson?.pliki?.[0]));
     sprawdz(w("po przyjęciu: ekran z numerem zgłoszenia"), (await stan6()).wyslane);
   };
 
@@ -2253,14 +2253,14 @@ async function proba() {
   sprawdz("powód w kroku 6: brak plików", (await tekstEl("#zapis-powod")) === "Najpierw wybierz plik godzinowy.");
   sprawdz("bez uwagi o brakujących polach na pustej stronie", await js("document.querySelector('#faktura-brak').hidden"));
   const odnosniki = await js("[...document.querySelectorAll('#plik-instrukcja a, #zgoda-wiecej a, #wersja a')].map(a => [a.getAttribute('href'), a.target, a.rel])");
-  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.1", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.1"), String(odnosniki[2]?.[0]));
+  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.2", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.2"), String(odnosniki[2]?.[0]));
   sprawdz("odnośniki instrukcji, zgody i repozytorium w nowej karcie", odnosniki.length === 3 && odnosniki.every(([, t, r]) => t === "_blank" && r === "noopener noreferrer"), JSON.stringify(odnosniki));
   sprawdz("krok 1: „jak go pobrać od swojego operatora” prowadzi do /jak-pobrac-dane-z-licznika/, pod zdaniem o wyborze pliku", await js(`(() => { const p = document.querySelector('#plik-instrukcja'); const a = p.querySelector('a');
     return p.previousElementSibling.dataset.tekst === 'pliki_wybor' && !document.querySelector('[data-tekst="pliki_wybor_inny"]') &&
       p.textContent === 'Nie masz jeszcze pliku? Zobacz, jak go pobrać od swojego operatora.' && a.textContent === 'jak go pobrać od swojego operatora' && a.getAttribute('href') === '/jak-pobrac-dane-z-licznika/'; })()`));
   sprawdz("odnośnik zgody poza etykietą pola", await js("!document.querySelector('#zgoda-etykieta a') && document.querySelector('#zgoda-wiecej a').getAttribute('href') === '/prywatnosc/'"));
   sprawdz("zakres przed dodaniem pliku: zakres_pusty", (await tekstEl("#zakres")) === "Zakres pojawi się tu po dodaniu pliku.");
-  sprawdz("stopka: tekst wersji z numerem 0.3.1 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.1. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
+  sprawdz("stopka: tekst wersji z numerem 0.3.2 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.2. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
   const panel = await js(`(() => { const d = document.querySelector('#krok-pliki details.panel');
     return { otwarty: d.open, napis: d.querySelector('summary').textContent, trafia: [...d.querySelectorAll('ul')][1].children.length, ostatni: [...d.querySelectorAll('ul')][1].lastElementChild.textContent }; })()`);
   sprawdz("krok 1: „Co zostaje u Ciebie, a co trafia do nas?” zwinięte, adres e-mail na liście „Trafia do nas”",
@@ -2825,7 +2825,7 @@ async function proba() {
         JSON.stringify(zawartosc.map((p) => [p.nazwa, p.metoda, p.skompresowany, p.rozmiar])));
       sprawdz(w("rozmiar w podglądzie równy rozmiarowi zapisanego ZIP-a"), (await tekstEl("#podglad-rozmiar")) === `Rozmiar zgłoszenia: ${rozmiarDoWyswietlenia(bajty.length)}.`, `${await tekstEl("#podglad-rozmiar")} / ${bajty.length} B`);
       const z = JSON.parse(new TextDecoder().decode(zawartosc[0].bajty));
-      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.1"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.1", JSON.stringify(z).slice(0, 200));
+      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.2"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.2", JSON.stringify(z).slice(0, 200));
       const tekstZip = bajty.toString("latin1");
       sprawdz(w("w ZIP-ie nie ma numerów PPE ani płatnika ani nazw plików ani adresu e-mail"), !tekstZip.includes(PPE_FIKCYJNE[0]) && !tekstZip.includes(PLATNICY_FIKCYJNI[0]) && !tekstZip.includes("eLicznik") && !tekstZip.includes(D));
       const fak = JSON.parse(new TextDecoder().decode(zawartosc[1].bajty));

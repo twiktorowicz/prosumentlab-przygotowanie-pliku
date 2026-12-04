@@ -408,7 +408,7 @@ const nieStarsza = (w, min) => {
   return true;
 };
 
-test("wersja narzędzia w zgloszenie.json: postać x.y.z, 0.3.1, nie starsza niż 0.2.0", async () => {
+test("wersja narzędzia w zgloszenie.json: postać x.y.z, 0.3.2, nie starsza niż 0.2.0", async () => {
   assert.equal(nieStarsza("0.2.0", "0.2.0"), true);
   assert.equal(nieStarsza("0.10.0", "0.2.0"), true, "liczby, nie tekst");
   assert.equal(nieStarsza("1.0.0", "0.2.0"), true);
@@ -418,7 +418,7 @@ test("wersja narzędzia w zgloszenie.json: postać x.y.z, 0.3.1, nie starsza ni�
   const narzedzie = jsonPliku(w, "zgloszenie.json").narzedzie;
   assert.equal(narzedzie, WERSJA);
   assert.ok(nieStarsza(narzedzie, "0.2.0"), `wersja ${narzedzie}`);
-  assert.equal(WERSJA, "0.3.1");
+  assert.equal(WERSJA, "0.3.2");
 });
 
 test("okres z przyszłości względem dnia utworzenia: błąd pola, zapis zablokowany", async () => {
@@ -486,14 +486,14 @@ test("podgląd: pierwsze 5 wierszy danych dokładnie jak w pliku wyjściowym, su
 // Przeliczony po zmianie wersji narzędzia na 0.3.0: znów różnią się tylko dwie cyfry wersji w
 // zgloszenie.json i jego CRC w nagłówku lokalnym i we wpisie katalogu; sprawdzone cofnięciem wersji
 // w kodzie, które dało poprzedni skrót.
-// Przeliczony po zmianie wersji narzędzia na 0.3.1: znów różnią się tylko cyfry wersji w zgloszenie.json
+// Przeliczony po zmianie wersji narzędzia na 0.3.2: znów różnią się tylko cyfry wersji w zgloszenie.json
 // i jego CRC w nagłówku lokalnym i we wpisie katalogu; sprawdzone cofnięciem wersji w kodzie, które dało
 // poprzedni skrót.
 // Skrót jest zapisany w dwóch częściach, bo poprzedni miał 15 cyfr pod rząd, a straże repozytorium
 // (test/repo.test.mjs i gitleaks) nie przepuszczają ciągu 12 i więcej cyfr; podział zostaje.
 // Skrót ZIP-a bez kompresji dla scenariusza pełnego. Zmienił się tylko przez numery wersji formatu:
 // faktury.json 2 (było 1) i instalacja.json 3 (było 2); z dawnymi numerami wychodzi dawny skrót.
-const SKROT_SCENARIUSZA = "7768259a7b03" + "2709ebd373a46e592a6b7f77877810500cd28ebdd4ac93ac017e";
+const SKROT_SCENARIUSZA = "88a237683865" + "0e5d989c0fca52d9d4fb9bcab70a0151a9bab1af33d5307f8e72";
 function scenariuszPelny() {
   return {
     pliki: [

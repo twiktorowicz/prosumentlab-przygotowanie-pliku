@@ -1254,7 +1254,7 @@ test("README: nagłówki w ustalonej kolejności, bez zdań o narzędziu, które
 
 // README opisuje stan 0.3.0: limit 12 plików (nie 10), tryb ogólny i jego granice, wiadomość bez
 // pliku, usuwanie serii z raportu z eLicznika, nowe opcje próby w przeglądarce i generatora.
-test("README: stan 0.3.1 (12 plików, tryb ogólny, wiadomość, usuwane serie, opcje próby i generatora)", () => {
+test("README: stan 0.3.2 (12 plików, tryb ogólny, wiadomość, usuwane serie, opcje próby i generatora)", () => {
   const readme = readFileSync(join(KORZEN, "README.md"), "utf8").replace(/\s*\n\s*/g, " ");
   assert.doesNotMatch(readme, /pomiary_10/);
   assert.doesNotMatch(readme, /10 plików/);

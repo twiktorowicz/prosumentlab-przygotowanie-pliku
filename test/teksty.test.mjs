@@ -698,3 +698,34 @@ test("wersja 0.3.1: faktura_taryfa_niezgodna słowo w słowo, bez nazwy grupy z 
   );
   assert.doesNotMatch(TEKSTY.faktura_taryfa_niezgodna, /G1[123]/);
 });
+
+// Wersja 0.3.2: legenda faktury i pomoc o systemie rozliczenia według faktur innych osób; teksty
+// zatwierdzone przez właściciela, słowo w słowo. Punkty legendy 5, 6, 10 i 11 to indeksy 4, 5, 9 i 10.
+test("wersja 0.3.2: punkty 5, 6, 10 i 11 legendy faktury i pomoc o systemie słowo w słowo", () => {
+  assert.equal(
+    TEKSTY.faktura_legenda[4],
+    "Sposób wyceny energii oddanej opisuje akapit na górze drugiej strony, który zaczyna się od słów „Depozyt prosumencki wyliczany jest”. Jeśli są w nim słowa „rynkowej miesięcznej ceny”, wybierz „net-billing, cena miesięczna (RCEm)”. Jeśli jest w nim tylko „rynkowych cen RCE”, wybierz „net-billing, cena godzinowa (RCE)”.",
+  );
+  assert.equal(
+    TEKSTY.faktura_legenda[5],
+    "Cenę energii znajdziesz w części „Sprzedaż energii elektrycznej”, w wierszach pod napisem „Energia czynna” albo „Energia elektryczna czynna”, w kolumnie „Cena netto (zł)”.",
+  );
+  assert.equal(
+    TEKSTY.faktura_legenda[9],
+    "Stałą przesyłową znajdziesz w tej samej części i kolumnie, w wierszu „Stała przesyłowa” albo „Składnik stały stawki sieciowej”.",
+  );
+  assert.equal(
+    TEKSTY.faktura_legenda[10],
+    "Opłatę przejściową znajdziesz w tej samej części i kolumnie, w wierszu „Opłata przejściowa” albo „Stawka opłaty przejściowej”.",
+  );
+  assert.equal(
+    TEKSTY.pomoc_system,
+    "W net-billingu sprzedawca wycenia energię oddaną według rynkowej ceny energii: godzinowej (RCE) albo miesięcznej (RCEm). Na fakturze Taurona jest to w akapicie o depozycie prosumenckim (punkt 5 na rysunku): „rynkowych cen RCE” albo „rynkowej miesięcznej ceny”. Kto zaczął rozliczać się w net-billingu przed 1 lipca 2024 r., ma zwykle RCEm, ale mógł przejść na RCE. W systemie opustów energię oddaną rozlicza się w kWh i na fakturze nie ma depozytu prosumenckiego.",
+  );
+  assert.equal(TEKSTY.faktura_legenda.length, 12);
+});
+
+test("wersja 0.3.2: żaden tekst w teksty.js nie zawiera „ceny RCEm”", () => {
+  const wszystkie = readFileSync(join(fileURLToPath(new URL("../app", import.meta.url)), "teksty.js"), "utf8");
+  assert.ok(!wszystkie.includes("ceny RCEm"));
+});
