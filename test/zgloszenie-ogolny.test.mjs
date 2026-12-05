@@ -11,7 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { odczytajPlik, widok, zmienKolumny, zmienRole } from "../app/lib/ogolny.js";
-import { przygotujZestaw, zlozZestaw } from "../app/lib/ogolny-zestaw.js";
+import { przygotujZestaw, zestawZImportemWSilniku, zlozZestaw } from "../app/lib/ogolny-zestaw.js";
 import { doJson } from "../app/lib/json.js";
 import { utworzZipZgloszenia, WERSJA } from "../app/lib/zgloszenie.js";
 import { przygotujZgloszenieZestawu, zlozZgloszenieKomentarz, zlozZgloszenieOgolne, zlozZgloszenieZestawu } from "../app/lib/zgloszenie-ogolny.js";
@@ -611,4 +611,78 @@ test("tryb ogólny: plik z etykietami G13 i grupa G11 bez błędu niezgodności 
   const w = zlozZgloszenieZestawu({ zestaw, formularz: { faktura: { taryfa: "g11" } }, ...ZESTAW_OPCJE });
   assert.equal(zestaw.tryb, "ogolny");
   assert.equal(w.bledyPol.some((b) => b.kod === "faktura_taryfa_niezgodna"), false, JSON.stringify(w.bledyPol));
+});
+
+// --- Zestaw z układem, którego import jest w silniku -----------------------------------------------------
+// Układ pge_ebok i enea_portal ma importer i raport, więc zgłoszenie z takim plikiem dostaje teksty jak w
+// trybie Taurona (bez zdania o przygotowywaniu obsługi). Pytanie zadaje jedna funkcja: zestawZImportemWSilniku.
+// Układ nieznany i elicznik_dane importu nie mają, a zestaw w trybie Taurona nie ma układu trybu ogólnego.
+
+test("zestawZImportemWSilniku: pge_ebok i enea_portal tak, nieznany, elicznik_dane, tryb Taurona i pusty zestaw nie", async () => {
+  const pge = await przygotujZestaw([generujPgeEbok({ od: "2026-10-01", do: "2026-10-31" }).bajty]);
+  const enea = await przygotujZestaw([(await generujEneaPortal({ od: "2026-10-01", do: "2026-10-31" })).xlsx]);
+  const elicznik = await przygotujZestaw([generujElicznikDane({ od: "2026-10-01", do: "2026-10-31" }).bajty]);
+  const mala = ukladNieznany({ od: "2026-10-01", do: "2026-10-02" });
+  const nieznanyPlik = generujTabele({ naglowki: mala.naglowki, wiersze: mala.wiersze });
+  const nieznany = await przygotujZestaw([nieznanyPlik], { operator: "inny" });
+  const tauron = await przygotujZestaw([generuj({ od: "2025-06-06", do: "2025-06-07", taryfa: "G13", ziarno: 1 }).surowy]);
+  const pusty = await przygotujZestaw([]);
+  assert.deepEqual([pge.uklad, enea.uklad, elicznik.uklad, nieznany.uklad, tauron.tryb, pusty.tryb], ["pge_ebok", "enea_portal", "elicznik_dane", "nieznany", "tauron", null]);
+  assert.equal(zestawZImportemWSilniku(pge), true);
+  assert.equal(zestawZImportemWSilniku(enea), true);
+  assert.equal(zestawZImportemWSilniku(elicznik), false);
+  assert.equal(zestawZImportemWSilniku(nieznany), false);
+  assert.equal(zestawZImportemWSilniku(tauron), false);
+  assert.equal(zestawZImportemWSilniku(pusty), false);
+  for (const brak of [null, undefined, {}]) assert.equal(zestawZImportemWSilniku(brak), false);
+});
+
+test("zestawZImportemWSilniku: mieszanka układów nie zmienia odpowiedzi, bo plik innego układu jest odrzucony, a zestaw ma układ pierwszego", async () => {
+  const pge = generujPgeEbok({ od: "2026-10-01", do: "2026-10-31" }).bajty;
+  const mala = ukladNieznany({ od: "2026-10-01", do: "2026-10-02" });
+  const nieznany = generujTabele({ naglowki: mala.naglowki, wiersze: mala.wiersze });
+  const enea = (await generujEneaPortal({ od: "2026-10-01", do: "2026-10-31" })).xlsx;
+  const elicznik = generujElicznikDane({ od: "2026-10-01", do: "2026-10-31" }).bajty;
+  const zPge = await przygotujZestaw([pge, nieznany], { operator: "inny" });
+  assert.equal(zPge.pliki.filter((p) => p.stan === "odrzucony").length, 1);
+  assert.equal(zestawZImportemWSilniku(zPge), true, "układ zestawu to układ pierwszego pliku");
+  const zNieznanego = await przygotujZestaw([nieznany, pge], { operator: "inny" });
+  assert.equal(zNieznanego.pliki.filter((p) => p.stan === "odrzucony").length, 1);
+  assert.equal(zestawZImportemWSilniku(zNieznanego), false);
+  const zEliczni = await przygotujZestaw([elicznik, pge]);
+  assert.equal(zestawZImportemWSilniku(zEliczni), false);
+  const pgeIEnea = await przygotujZestaw([pge, enea]);
+  assert.equal(pgeIEnea.pliki.filter((p) => p.stan === "odrzucony").length, 1, "dwa układy z importem też się nie mieszają");
+  assert.equal(zestawZImportemWSilniku(pgeIEnea), true);
+});
+
+test("zestawZImportemWSilniku: dwa pliki pge_ebok i dwa enea_portal są jednym zestawem z importem", async () => {
+  const dwaPge = await przygotujZestaw([generujPgeEbok({ od: "2026-09-01", do: "2026-09-30" }).bajty, generujPgeEbok({ od: "2026-10-01", do: "2026-10-31" }).bajty]);
+  assert.equal(dwaPge.przyjete.length, 2);
+  assert.equal(zestawZImportemWSilniku(dwaPge), true);
+  const dwaEnea = await przygotujZestaw([(await generujEneaPortal({ od: "2026-09-01", do: "2026-09-30" })).xlsx, (await generujEneaPortal({ od: "2026-10-01", do: "2026-10-31" })).xlsx]);
+  assert.equal(dwaEnea.przyjete.length, 2);
+  assert.equal(zestawZImportemWSilniku(dwaEnea), true);
+});
+
+// Format zgloszenie.json nie zależy od tego, czy układ ma import w silniku: ten sam kształt co dotąd (klucze i ich kolejność,
+// wersja formatu 1, tryb ogólny).
+test("zgloszenie.json dla pge_ebok i enea_portal: format bez zmian (klucze, ich kolejność, wersja formatu, tryb ogólny)", async () => {
+  const KLUCZE_GLOWNE = [
+    "format", "wersja_formatu", "narzedzie", "numer", "utworzono", "zgoda_przypadek_testowy", "tryb", "operator", "ppe_porownane", "pliki", "zakres", "uwagi",
+  ];
+  for (const [uklad, bajty, kluczePliku] of [
+    ["pge_ebok", generujPgeEbok({ od: "2026-10-01", do: "2026-10-31" }).bajty,
+      ["nazwa", "wariant_wejscia", "uklad", "kodowanie_wejscia", "separator", "odrzucone_wiersze_przed_naglowkiem", "odrzucone_wiersze_po_tabeli", "wiersze_danych", "opis_ukladu", "kolumny"]],
+    ["enea_portal", (await generujEneaPortal({ od: "2026-10-01", do: "2026-10-31" })).xlsx,
+      ["nazwa", "wariant_wejscia", "uklad", "arkusz", "odrzucone_wiersze_przed_naglowkiem", "odrzucone_wiersze_po_tabeli", "wiersze_danych", "opis_ukladu", "kolumny"]],
+  ]) {
+    const { zestaw, w } = await skladaj([bajty]);
+    assert.equal(zestawZImportemWSilniku(zestaw), true, uklad);
+    const z = jsonPliku(w, "zgloszenie.json");
+    assert.deepEqual(Object.keys(z), KLUCZE_GLOWNE, uklad);
+    assert.deepEqual([z.format, z.wersja_formatu, z.narzedzie, z.tryb, z.pliki[0].uklad, z.pliki[0].wariant_wejscia], ["prosumentlab/zgloszenie", 1, WERSJA, "ogolny", uklad, "ogolny"], uklad);
+    assert.deepEqual(Object.keys(z.pliki[0]), kluczePliku, uklad);
+    assert.deepEqual(nazwy(w), ["zgloszenie.json", "pomiary_1.csv"], uklad);
+  }
 });

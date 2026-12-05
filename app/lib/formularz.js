@@ -6,7 +6,8 @@
 //   klucza, pusta lista też;
 // - bledy: pola, których nie da się odczytać albo nie przechodzą kontroli; takie pole nie trafia
 //   do danych i blokuje zapis, dopóki klient go nie poprawi albo nie wyczyści;
-// - brakujace: puste pola obowiązkowe grupy R; to tylko informacja, bez blokady;
+// - brakujace: puste pola obowiązkowe grupy R; strona zatrzymuje „Dalej” w kroku, w którym leży brakujące pole
+//   (brakiKroku), a zgłoszenie z brakami nie jest gotowe do zapisu ani wysyłki (zlozZgloszenieZestawu);
 // - uwagi: nietypowe wartości (cena energii, kolejność cen w strefach, długość okresu); tylko
 //   informacja, bez blokady;
 // - ostrzezenia: nietypowe odpowiedzi o instalacji, które strona pokazuje przy polu (`pole`, `kod`):
@@ -56,13 +57,30 @@ export const OBOWIAZKOWE_R = [
 
 // Podział pól obowiązkowych na kroki kreatora: sposób wyceny energii oddanej, sprzedawca z nazwą i
 // okres faktury klient wypełnia w kroku 2, resztę (grupa taryfowa z nazwą, rodzaj i cena energii)
-// w kroku 3. Ostrzeżenie o brakujących polach stoi pod ostatnim polem obu kroków; krok 2 pokazuje
-// tylko swoje pola, krok 3 pełną listę. Lista wynika z OBOWIAZKOWE_R, a nie z kodu strony.
+// w kroku 3. „Dalej” w każdym z tych kroków stoi, dopóki brakuje pola obowiązkowego tego kroku, a
+// ostrzeżenie pod ostatnim polem kroku wymienia tylko jego własne pola (krok 3 nie może mieć braków
+// z kroku 2, bo klient nie przeszedłby kroku 2). Lista wynika z OBOWIAZKOWE_R, a nie z kodu strony.
 export const POLA_KROKU_2 = ["system_rozliczenia", "sprzedawca", "sprzedawca_nazwa", "okres_od", "okres_do"];
 
 /** Z listy brakujących pól (`brakujace` z czytajFormularz) zostają pola kroku 2, w tej samej kolejności. */
 export function brakujaceKroku2(brakujace) {
   return brakujace.filter((p) => POLA_KROKU_2.includes(p));
+}
+
+/** Z listy brakujących pól zostają pola spoza kroku 2 (krok 3), w tej samej kolejności. */
+export function brakujaceKroku3(brakujace) {
+  return brakujace.filter((p) => !POLA_KROKU_2.includes(p));
+}
+
+/**
+ * Brakujące pola obowiązkowe, które zatrzymują „Dalej” w kroku `krok` (2 albo 3), w kolejności listy.
+ * Pozostałe kroki żadnych braków z faktury nie sprawdzają. Lista `brakujace` pochodzi z czytajFormularz,
+ * więc przy systemie opustów (mniej pól obowiązkowych) jest odpowiednio krótsza.
+ */
+export function brakiKroku(brakujace, krok) {
+  if (krok === 2) return brakujaceKroku2(brakujace);
+  if (krok === 3) return brakujaceKroku3(brakujace);
+  return [];
 }
 
 // Kolejność kluczy grupy R w faktury.json (format bez zmian, niezależnie od kolejności pól).
@@ -73,20 +91,26 @@ const KOLEJNOSC_R = [
 ];
 
 // Typowa cena energii netto w zł/kWh, w milionowych częściach złotego (cena ma najwyżej
-// 6 miejsc po przecinku). Cena spoza przedziału daje tylko uwagę.
+// 6 miejsc po przecinku). Cena spoza przedziału daje tylko uwagę. Przedział ceny stałej to od 0,20
+// do 2,00; ceny dynamicznej, która bywa ujemna, od -2 do 3 (końce włącznie).
 const CENA_TYPOWA_OD = 200000;
 const CENA_TYPOWA_DO = 2000000;
+const CENA_DYNAMICZNA_OD = -2000000;
+const CENA_DYNAMICZNA_DO = 3000000;
 const OKRES_DLUGI_DNI = 62;
 
-// Cena z czytajCene ("0.51234") jako liczba milionowych części złotego, na samych cyfrach.
+// Cena z czytajCene ("0.51234", przy cenie dynamicznej też "-0.351") jako liczba milionowych części
+// złotego, na samych cyfrach; minus zmienia tylko znak wyniku.
 function cenaWMilionowych(cena) {
-  const [calkowite, ulamek] = cena.split(".");
-  return liczbaZCyfr(calkowite + ulamek.padEnd(6, "0"));
+  const minus = cena.startsWith("-");
+  const [calkowite, ulamek] = (minus ? cena.slice(1) : cena).split(".");
+  const c = liczbaZCyfr(calkowite + ulamek.padEnd(6, "0"));
+  return minus ? -c : c;
 }
 
-const nietypowaCena = (cena) => {
+const nietypowaCena = (cena, dynamiczna) => {
   const c = cenaWMilionowych(cena);
-  return c < CENA_TYPOWA_OD || c > CENA_TYPOWA_DO;
+  return dynamiczna ? c < CENA_DYNAMICZNA_OD || c > CENA_DYNAMICZNA_DO : c < CENA_TYPOWA_OD || c > CENA_TYPOWA_DO;
 };
 
 // Kolejność cen w strefach przy cenie stałej, z taryf grup G: w G12 strefa dzienna, a w G12w
@@ -149,11 +173,35 @@ export function okresMiesiaca(tekst) {
 // Sprzedawca z listy wpisany w polu „inny”: nazwa po ujednoliceniu (małe litery, bez polskich
 // znaków, znaki inne niż litery i cyfry jako spacje) zawiera jako osobne słowo albo frazę jedną
 // z nazw. Tylko podpowiedź na stronie: bez błędu, bez uwagi w zgłoszeniu.
-const NAZWY_Z_LISTY = ["tauron", "pge", "enea", "energa", "eon", "e on", "pstryk"];
+const NAZWY_Z_LISTY = ["tauron", "pge", "enea", "energa", "eon", "e on", "pstryk", "bankilo"];
 export function sprzedawcaZListy(tekst) {
   if (typeof tekst !== "string" || tekst.length > 120) return false;
   const t = tekst.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/ł/g, "l").replace(/[^a-z0-9]+/g, " ");
   return NAZWY_Z_LISTY.some((nazwa) => ` ${t} `.includes(` ${nazwa} `));
+}
+
+// Rysunek faktury pokazuje fakturę Tauron Sprzedaż w sieci Taurona, więc jest widoczny tylko wtedy, gdy
+// (1) zgłoszenie jest w trybie Taurona albo w trybie ogólnym z operatorem Tauron Dystrybucja i
+// (2) sprzedawca nie jest jeszcze wybrany („”) albo jest nim Tauron Sprzedaż. Faktura innego sprzedawcy
+// (Pstryk, PGE Obrót, Enea i pozostali) wygląda inaczej, więc numery pól i legenda opisywałyby cudzą
+// fakturę. Strona liczy ten warunek przy każdym przeliczeniu widoku; to jedyne miejsce z nim.
+export function rysunekFakturyWidoczny({ tryb, operator, sprzedawca }) {
+  const wSieciTaurona = tryb !== "ogolny" || operator === "tauron_dystrybucja";
+  return wSieciTaurona && (!sprzedawca || sprzedawca === "tauron_sprzedaz");
+}
+
+// Klucz tekstu dla elementu strony z atrybutami `data-tekst` (brzmienie podstawowe), `data-tekst-ogolny`
+// (brzmienie dla trybu ogólnego) i `data-tekst-bez-rysunku` (brzmienie bez odsyłacza do rysunku faktury).
+// Pierwszy argument to `dataset` elementu (tekst, tekstOgolny, tekstBezRysunku). Jeden wybór z obu
+// warunków, a nie dwie osobne pętle po atrybutach: druga pętla nadpisałaby pierwszą i tryb ogólny z
+// widocznym rysunkiem wróciłby do brzmienia podstawowego. Element z samym `data-tekst-ogolny` zależy
+// tylko od trybu, element z samym `data-tekst-bez-rysunku` tylko od rysunku, a element z obydwoma
+// (wstęp faktury, pomoc o systemie rozliczenia) bierze brzmienie ogólne, gdy tryb jest ogólny ALBO
+// rysunku nie ma. Przy różnych kluczach w obu atrybutach pierwszeństwo ma tryb ogólny.
+export function kluczBrzmienia(dataset, { ogolny, bezRysunku }) {
+  if (ogolny && dataset.tekstOgolny) return dataset.tekstOgolny;
+  if (bezRysunku && dataset.tekstBezRysunku) return dataset.tekstBezRysunku;
+  return dataset.tekst;
 }
 
 // Miesiąc faktury: okres od pierwszego do ostatniego dnia miesiąca (okresMiesiaca). Faktury za
@@ -272,7 +320,8 @@ function czytajFakture(f, bledy, brakujace, uwagi, wpisane, { operator, dzisiaj 
       }
     }
   } else {
-    pole("cena_energii_netto_zl_kwh", czytajCene, "faktura_cena_format");
+    // Minus przyjmuje tylko cena dynamiczna; przy cenie stałej albo bez wybranego rodzaju to błąd faktura_cena_ujemna.
+    pole("cena_energii_netto_zl_kwh", (c) => czytajCene(c, { dynamiczna: r.rodzaj_ceny === "dynamiczna" }), "faktura_cena_format");
   }
 
   for (const nazwa of ["oplata_mocowa_zl_mies", "oplata_abonamentowa_zl_mies", "oplata_stala_sieciowa_zl_mies", "oplata_przejsciowa_zl_mies"]) {
@@ -303,7 +352,7 @@ function czytajFakture(f, bledy, brakujace, uwagi, wpisane, { operator, dzisiaj 
     uwagi.push({ kod: "FAKTURA_OKRES_DLUGI" });
   }
   const ceny = r.cena_energii_netto_zl_kwh === undefined ? [] : [r.cena_energii_netto_zl_kwh].flat();
-  if (ceny.some(nietypowaCena)) uwagi.push({ kod: "FAKTURA_CENA_NIETYPOWA" });
+  if (ceny.some((c) => nietypowaCena(c, r.rodzaj_ceny === "dynamiczna"))) uwagi.push({ kod: "FAKTURA_CENA_NIETYPOWA" });
   // Ceny w strefach są w danych tylko przy cenie innej niż dynamiczna i tylko wtedy, gdy wszystkie
   // są poprawne, a ich liczba zgadza się z taryfą.
   const cenyStref = r.cena_energii_netto_zl_kwh;

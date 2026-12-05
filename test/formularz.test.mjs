@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { czytajFormularz as czytajFormularzZOpcjami, OBOWIAZKOWE_R, POLA_KROKU_2, brakujaceKroku2, STREFY_KOLEJNOSC, bladBudowyFormularza, okresMiesiaca, okresyProdukcji, sprzedawcaZListy } from "../app/lib/formularz.js";
+import { czytajFormularz as czytajFormularzZOpcjami, OBOWIAZKOWE_R, POLA_KROKU_2, brakujaceKroku2, brakujaceKroku3, STREFY_KOLEJNOSC, bladBudowyFormularza, okresMiesiaca, okresyProdukcji, sprzedawcaZListy, rysunekFakturyWidoczny, kluczBrzmienia } from "../app/lib/formularz.js";
 
 // Strona i wiersz poleceń podają operatora z trybu (Tauron) i dzień z zegara urządzenia.
 const OPCJE = { operator: "tauron_dystrybucja", dzisiaj: "2026-11-20" };
@@ -424,7 +424,8 @@ test("uwaga o nietypowej cenie: każda cena poniżej 0,20 albo powyżej 2,00 zł
   for (const cena of ["0,20", "0,200000", "1,50", "1,80", "2", "2,00", "0,51234", "1,99999"]) assert.deepEqual(uwagi(cena), [], cena);
   assert.deepEqual(uwagi(["0,60", "0,70", "0,15"]), NIETYPOWA, "jedna ze stref");
   assert.deepEqual(uwagi(["0,60", "0,70", "0,40"]), []);
-  assert.deepEqual(uwagi("2,10", { rodzaj_ceny: "dynamiczna" }), NIETYPOWA, "cena dynamiczna 2,1");
+  assert.deepEqual(uwagi("2,10", { rodzaj_ceny: "dynamiczna" }), [], "cena dynamiczna 2,1 mieści się w przedziale od -2 do 3");
+  assert.deepEqual(uwagi("0,19", { rodzaj_ceny: "stala" }), NIETYPOWA, "cena stała 0,19: przedział bez zmian");
   const w = czytajFormularz({ faktura: { ...FAKTURA, rodzaj_ceny: "dynamiczna", cena_energii_netto_zl_kwh: "2,10" } });
   assert.deepEqual(w.bledy, []);
   assert.equal(w.raport.cena_energii_netto_zl_kwh, "2.10");
@@ -620,10 +621,10 @@ test("okresMiesiaca: pierwszy i ostatni dzień miesiąca, ten sam co w faktury.j
 
 test("sprzedawca z listy wpisany jako „inny”: nazwa jako osobne słowo albo fraza", () => {
   for (const tak of ["Tauron Sprzedaż", "TAURON", "tauron sprzedaż gze", "E.ON Polska", "e-on", "EON", "E ON", "PGE Obrót", "pge",
-    "Pstryk", "Enea S.A.", "Energa-Obrót", "Energa", "Sprzedawca (Tauron)"]) {
+    "Pstryk", "Enea S.A.", "Energa-Obrót", "Energa", "Sprzedawca (Tauron)", "Bankilo Obrót S.A.", "BANKILO", "bankilo-obrot"]) {
     assert.equal(sprzedawcaZListy(tak), true, tak);
   }
-  for (const nie of ["", "   ", "Energetyka Lokalna", "Peonia", "Taurus", "Eneasz", "Pstrykacz", "Moja spółdzielnia", "Leon", "GEO N", "Tauron2"]) {
+  for (const nie of ["", "   ", "Energetyka Lokalna", "Peonia", "Taurus", "Eneasz", "Pstrykacz", "Moja spółdzielnia", "Leon", "GEO N", "Tauron2", "Bankilowo", "Bankiloo"]) {
     assert.equal(sprzedawcaZListy(nie), false, nie);
   }
   assert.equal(sprzedawcaZListy(42), false);
@@ -903,8 +904,122 @@ test("brakujaceKroku2: tylko pola kroku 2, w kolejności z formularza; krok 3 do
   assert.deepEqual(brakujaceKroku2(czytajFormularz({ faktura: FAKTURA }).brakujace), []);
 });
 
+test("brakujaceKroku3: pola spoza kroku 2, w kolejności z formularza; razem z brakujaceKroku2 dają pełną listę", () => {
+  const puste = czytajFormularz({});
+  assert.deepEqual(brakujaceKroku3(puste.brakujace), ["rodzaj_ceny", "taryfa", "cena_energii_netto_zl_kwh"]);
+  // Braki tylko w kroku 2: krok 3 nie ma własnych.
+  const { sprzedawca, ...bezSprzedawcy } = FAKTURA;
+  assert.deepEqual(brakujaceKroku3(czytajFormularz({ faktura: bezSprzedawcy }).brakujace), []);
+  // Braki tylko w kroku 3.
+  const w3 = czytajFormularz({ faktura: { sprzedawca: "tauron_sprzedaz", system_rozliczenia: "net_billing_rce", okres_od: "2025-04-01", okres_do: "2025-04-30" } });
+  assert.deepEqual(brakujaceKroku3(w3.brakujace), ["rodzaj_ceny", "taryfa", "cena_energii_netto_zl_kwh"]);
+  // Taryfa „inna” bez nazwy to pole kroku 3.
+  assert.deepEqual(brakujaceKroku3(czytajFormularz({ faktura: { ...FAKTURA, taryfa: "inna" } }).brakujace), ["taryfa_nazwa"]);
+  // Komplet pól.
+  assert.deepEqual(brakujaceKroku3(czytajFormularz({ faktura: FAKTURA }).brakujace), []);
+  // Oba kroki razem: każde brakujące pole jest w dokładnie jednej z list.
+  for (const b of [puste.brakujace, w3.brakujace]) {
+    assert.deepEqual([...brakujaceKroku2(b), ...brakujaceKroku3(b)].sort(), [...b].sort());
+  }
+});
+
 test("opusty bez sprzedawcy: żadnych brakujących pól, więc krok 2 bez ostrzeżenia", () => {
   const w = czytajFormularz({ faktura: { system_rozliczenia: "opusty" } });
   assert.deepEqual(w.brakujace, []);
   assert.deepEqual(brakujaceKroku2(w.brakujace), []);
+});
+
+// Wersja 0.3.3: ujemna cena dynamiczna. Minus ASCII albo „−” (U+2212), także z odstępem; w danych minus
+// ASCII, zero bez znaku. Przy cenie stałej minus to błąd pola faktura_cena_ujemna.
+test("ujemna cena dynamiczna: zapis z minusem ASCII, zero bez minusa, bez błędu pola", () => {
+  const dyn = (c) => czytajFormularz({ faktura: { ...FAKTURA, rodzaj_ceny: "dynamiczna", cena_energii_netto_zl_kwh: c } });
+  for (const wpis of ["-0,351", "−0,351", "- 0,351", "− 0,351"]) {
+    const w = dyn(wpis);
+    assert.deepEqual(w.bledy, [], wpis);
+    assert.deepEqual(w.brakujace, [], wpis);
+    assert.equal(w.raport.cena_energii_netto_zl_kwh, "-0.351", wpis);
+    assert.deepEqual(w.uwagi, [], `${wpis}: cena z przedziału bez uwagi`);
+  }
+  for (const zero of ["-0", "−0", "-0,00"]) assert.equal(dyn(zero).raport.cena_energii_netto_zl_kwh, "0.00", zero);
+  assert.deepEqual(dyn("-51").bledy, [{ pole: "cena_energii_netto_zl_kwh", kod: "faktura_cena_grosze" }]);
+  assert.deepEqual(dyn("-0,1234567").bledy, [{ pole: "cena_energii_netto_zl_kwh", kod: "faktura_cena_format" }]);
+});
+
+test("ujemna cena dynamiczna: uwaga o nietypowej cenie poza przedziałem od -2 do 3 zł/kWh włącznie", () => {
+  const uwagi = (c, faktura = {}) => czytajFormularz({ faktura: { ...FAKTURA, rodzaj_ceny: "dynamiczna", ...faktura, cena_energii_netto_zl_kwh: c } }).uwagi;
+  const NIETYPOWA = [{ kod: "FAKTURA_CENA_NIETYPOWA" }];
+  for (const c of ["-2,000001", "−2,000001", "3,000001", "-3", "-9,5", "3,5"]) assert.deepEqual(uwagi(c), NIETYPOWA, c);
+  for (const c of ["-2", "-2,000000", "−2", "3", "3,000000", "0", "-0,01", "0,05", "2,5", "-1,999999"]) assert.deepEqual(uwagi(c), [], c);
+  // Przy cenie stałej przedział zostaje od 0,20 do 2,00.
+  assert.deepEqual(uwagi("0,19", { rodzaj_ceny: "stala" }), NIETYPOWA);
+  assert.deepEqual(uwagi("2,5", { rodzaj_ceny: "stala" }), NIETYPOWA);
+  assert.deepEqual(uwagi("0,20", { rodzaj_ceny: "stala" }), []);
+});
+
+test("minus przy cenie stałej to błąd pola faktura_cena_ujemna, także bez wybranego rodzaju ceny i w strefach", () => {
+  const stala = (c, faktura = {}) => czytajFormularz({ faktura: { ...FAKTURA, rodzaj_ceny: "stala", ...faktura, cena_energii_netto_zl_kwh: c } });
+  for (const wpis of ["-0,351", "−0,351", "- 0,351", "-0"]) {
+    const w = stala(wpis);
+    assert.deepEqual(w.bledy, [{ pole: "cena_energii_netto_zl_kwh", kod: "faktura_cena_ujemna" }], wpis);
+    assert.equal("cena_energii_netto_zl_kwh" in w.raport, false, wpis);
+    assert.deepEqual(w.brakujace, [], wpis);
+    assert.deepEqual(w.uwagi, [], wpis);
+  }
+  const bezRodzaju = czytajFormularz({ faktura: { ...FAKTURA, rodzaj_ceny: undefined, cena_energii_netto_zl_kwh: "-0,351" } });
+  assert.deepEqual(bezRodzaju.bledy, [{ pole: "cena_energii_netto_zl_kwh", kod: "faktura_cena_ujemna" }]);
+  assert.deepEqual(
+    stala(["0,60", "-0,70"], { taryfa: "g12" }).bledy,
+    [{ pole: "cena_energii_netto_zl_kwh[1]", kod: "faktura_cena_ujemna" }],
+    "ceny w strefach tylko stałe, bez minusa",
+  );
+  // Zły format przy minusie to dalej błąd formatu, nie błąd ujemnej ceny.
+  assert.deepEqual(stala("-abc").bledy, [{ pole: "cena_energii_netto_zl_kwh", kod: "faktura_cena_format" }]);
+});
+
+test("ujemna cena dynamiczna nie wywołuje uwagi o kolejności cen ani nie zmienia ostrzeżenia o groszach", () => {
+  const w = czytajFormularz({ faktura: { ...FAKTURA, taryfa: "g12", rodzaj_ceny: "dynamiczna", cena_energii_netto_zl_kwh: "-0,351" } });
+  assert.deepEqual(w.uwagi, []);
+  assert.equal(w.raport.cena_energii_netto_zl_kwh, "-0.351");
+  // Ceny stałe w strefach: porównanie kolejności dalej na liczbach dodatnich.
+  assert.deepEqual(uwagiCen("g12", ["0,40", "0,70"]), [KOLEJNOSC]);
+});
+
+// Rysunek faktury Tauron Sprzedaż: widoczny tylko przy trybie Taurona albo operatorze Tauron Dystrybucja
+// i gdy sprzedawca nie jest wybrany albo jest nim Tauron Sprzedaż. Każdy inny sprzedawca ma inną fakturę.
+test("rysunekFakturyWidoczny: tryb albo operator oraz sprzedawca niewybrany albo Tauron Sprzedaż", () => {
+  const TRYBY = [
+    { tryb: "tauron" },
+    { tryb: "ogolny", operator: "tauron_dystrybucja" },
+  ];
+  for (const uklad of TRYBY) {
+    for (const sprzedawca of ["", "tauron_sprzedaz"]) assert.equal(rysunekFakturyWidoczny({ ...uklad, sprzedawca }), true, JSON.stringify({ ...uklad, sprzedawca }));
+    for (const sprzedawca of ["pstryk", "pge_obrot", "enea", "energa_obrot", "eon", "inny"]) {
+      assert.equal(rysunekFakturyWidoczny({ ...uklad, sprzedawca }), false, JSON.stringify({ ...uklad, sprzedawca }));
+    }
+  }
+  // Tryb ogólny przy innym operatorze albo bez operatora: schowany bez względu na sprzedawcę.
+  for (const operator of ["enea_operator", "inny", null, undefined]) {
+    for (const sprzedawca of ["", "tauron_sprzedaz", "pstryk"]) assert.equal(rysunekFakturyWidoczny({ tryb: "ogolny", operator, sprzedawca }), false, `${operator} ${sprzedawca}`);
+  }
+});
+
+// Brzmienie elementu strony z atrybutami data-tekst, data-tekst-ogolny i data-tekst-bez-rysunku: jeden wybór z dwóch warunków.
+test("kluczBrzmienia: _ogolny dla trybu ogólnego albo schowanego rysunku, bez nadpisywania jednego warunku drugim", () => {
+  const OBA = { tekst: "a", tekstOgolny: "a_ogolny", tekstBezRysunku: "a_ogolny" };
+  // faktura_wstep i pomoc_system: oba atrybuty, brzmienie _ogolny przy każdym z dwóch warunków, zwykłe tylko gdy żadnego.
+  assert.equal(kluczBrzmienia(OBA, { ogolny: false, bezRysunku: false }), "a");
+  assert.equal(kluczBrzmienia(OBA, { ogolny: false, bezRysunku: true }), "a_ogolny", "Pstryk w trybie Taurona");
+  assert.equal(kluczBrzmienia(OBA, { ogolny: true, bezRysunku: false }), "a_ogolny", "tryb ogólny, rysunek widoczny");
+  assert.equal(kluczBrzmienia(OBA, { ogolny: true, bezRysunku: true }), "a_ogolny");
+  // Tylko data-tekst-ogolny: rysunek nie ma znaczenia.
+  const OGOLNY = { tekst: "b", tekstOgolny: "b_ogolny" };
+  assert.equal(kluczBrzmienia(OGOLNY, { ogolny: false, bezRysunku: true }), "b");
+  assert.equal(kluczBrzmienia(OGOLNY, { ogolny: true, bezRysunku: false }), "b_ogolny");
+  // Tylko data-tekst-bez-rysunku: tryb nie ma znaczenia.
+  const BEZ = { tekst: "c", tekstBezRysunku: "c_ogolny" };
+  assert.equal(kluczBrzmienia(BEZ, { ogolny: true, bezRysunku: false }), "c");
+  assert.equal(kluczBrzmienia(BEZ, { ogolny: false, bezRysunku: true }), "c_ogolny");
+  // Różne brzmienia w obu atrybutach: tryb ogólny wygrywa, gdy oba warunki są spełnione.
+  assert.equal(kluczBrzmienia({ tekst: "d", tekstOgolny: "d_o", tekstBezRysunku: "d_b" }, { ogolny: true, bezRysunku: true }), "d_o");
+  assert.equal(kluczBrzmienia({ tekst: "d" }, { ogolny: true, bezRysunku: true }), "d");
 });

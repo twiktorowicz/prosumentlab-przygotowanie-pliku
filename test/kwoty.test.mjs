@@ -70,8 +70,31 @@ test("ceny: od 0 do 6 miejsc po przecinku, zapis z co najmniej dwoma miejscami",
     ["1.123456", "1.123456"], ["9,99", "9.99"], ["007,50", "7.50"], [" 0,62 ", "0.62"],
   ];
   for (const [wejscie, oczekiwane] of przypadki) assert.equal(wartosc(czytajCene(wejscie)), oczekiwane, wejscie);
-  for (const zle of ["0,1234567", "-0,50", "1,", ",5", "", "0,5a", "+1"]) {
+  for (const zle of ["0,1234567", "1,", ",5", "", "0,5a", "+1", "-", "-,5", "-0,1234567", "--0,5", "-0,5a", "- -0,5", "0,5-"]) {
     assert.deepEqual(czytajCene(zle), { ok: false }, JSON.stringify(zle));
+  }
+});
+
+test("ceny dynamiczne: minus ASCII albo „−” (U+2212), także z odstępem, zapis z minusem ASCII", () => {
+  const dyn = (t) => czytajCene(t, { dynamiczna: true });
+  const przypadki = [
+    ["-0,351", "-0.351"], ["\u22120,351", "-0.351"], ["- 0,351", "-0.351"], ["\u2212 0,351", "-0.351"], ["-\u00a00,351", "-0.351"],
+    [" -0,35 ", "-0.35"], ["-1", "-1.00"], ["-2,000000", "-2.000000"], ["-9,999999", "-9.999999"], ["-007,5", "-7.50"],
+    ["0,351", "0.351"], ["3", "3.00"],
+  ];
+  for (const [wejscie, oczekiwane] of przypadki) assert.equal(wartosc(dyn(wejscie)), oczekiwane, wejscie);
+  // Zero nie ma znaku: „-0” i „−0” to "0.00", a nie "-0.00".
+  for (const zero of ["-0", "\u22120", "-0,00"]) assert.equal(wartosc(dyn(zero)), "0.00", zero);
+  assert.equal(wartosc(dyn("- 0,000")), "0.000", "zera po przecinku zostają jak przy cenie dodatniej");
+  for (const zle of ["-", "\u2212", "-,5", "-0,1234567", "--0,5", "-0,5a", "+0,5", "0,5-", "\u2212-0,5"]) assert.deepEqual(dyn(zle), { ok: false }, zle);
+  // Cena w groszach i przy minusie: od 10 zł/kWh w wartości bezwzględnej.
+  for (const grosze of ["-10", "-51", "\u221299,5"]) assert.deepEqual(dyn(grosze), { ok: false, kod: "faktura_cena_grosze" }, grosze);
+});
+
+test("ceny stałe: minus przed poprawną liczbą to faktura_cena_ujemna, bez opcji jak z dynamiczna: false", () => {
+  for (const wejscie of ["-0,351", "\u22120,351", "- 0,351", "-1", "-0", "\u22120", "-10"]) {
+    assert.deepEqual(czytajCene(wejscie), { ok: false, kod: "faktura_cena_ujemna" }, wejscie);
+    assert.deepEqual(czytajCene(wejscie, { dynamiczna: false }), { ok: false, kod: "faktura_cena_ujemna" }, wejscie);
   }
 });
 
@@ -194,4 +217,27 @@ test("zero przed przecinkiem: wynik przechodzi przez odczyt ceny, kwoty i mocy, 
   assert.equal(wartosc(czytajCene(zeroPrzedPrzecinkiem(",3"))), "0.30");
   assert.equal(wartosc(czytajKwote(zeroPrzedPrzecinkiem(",5"))), "0.50");
   assert.equal(wartosc(czytajDziesietna(zeroPrzedPrzecinkiem(",75"), { calkowitych: 3, miejsc: 2, dodatnia: true })), "0.75");
+});
+
+// Pole ceny z klawiaturą tekstową (cena dynamiczna) przyjmuje minus, więc zero przed przecinkiem
+// działa też po nim: „-,5” -> „-0,5”. Znak „−” (U+2212) i odstęp po minusie wychodzą jako minus ASCII bez
+// odstępu, czyli tak, jak zapisuje cenę czytajCene. Bez opcji `minus` (pola kwot, mocy) minus zostaje jak dotąd.
+test("zero przed przecinkiem po minusie (opcja minus): „-,5” -> „-0,5”, U+2212 i odstęp znikają, bez opcji bez zmian", () => {
+  for (const [wejscie, wynik] of [
+    ["-,5", "-0,5"], ["−,5", "-0,5"], ["- ,5", "-0,5"], ["− ,5", "-0,5"], [" -,468 ", "-0,468"], ["-.5", "-0.5"], ["-,05", "-0,05"],
+    [",5", "0,5"], [" ,3 ", "0,3"],
+  ]) assert.equal(zeroPrzedPrzecinkiem(wejscie, { minus: true }), wynik, JSON.stringify(wejscie));
+  for (const [wejscie, wynik] of [["-,5", "-,5"], ["−,5", "−,5"], ["- ,5", "- ,5"]]) {
+    assert.equal(zeroPrzedPrzecinkiem(wejscie), wynik, `bez opcji: ${JSON.stringify(wejscie)}`);
+    assert.equal(zeroPrzedPrzecinkiem(wejscie, { minus: false }), wynik, `minus: false: ${JSON.stringify(wejscie)}`);
+  }
+  // Wpis, który po minusie nie jest liczbą od przecinka, zostaje co do znaku.
+  for (const bez of ["-", "-0,5", "-1,5", "--,5", "-,", "-,5a", "-,5,5", "+,5", ",", "-abc", "5-,5", "-\u00a0,5x", ""]) {
+    assert.equal(zeroPrzedPrzecinkiem(bez, { minus: true }), bez, JSON.stringify(bez));
+  }
+  for (const inne of [undefined, null, 3]) assert.equal(zeroPrzedPrzecinkiem(inne, { minus: true }), inne);
+  // Wynik przechodzi przez odczyt ceny dynamicznej; przy cenie stałej jest błędem ujemnej ceny, a nie błędem formatu.
+  assert.equal(wartosc(czytajCene(zeroPrzedPrzecinkiem("-,5", { minus: true }), { dynamiczna: true })), "-0.50");
+  assert.equal(wartosc(czytajCene(zeroPrzedPrzecinkiem("−,468", { minus: true }), { dynamiczna: true })), "-0.468");
+  assert.equal(czytajCene(zeroPrzedPrzecinkiem("-,5", { minus: true })).kod, "faktura_cena_ujemna");
 });

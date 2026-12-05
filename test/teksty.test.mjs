@@ -141,7 +141,6 @@ test("kolejność pytań o cenę i poprawki w wersji 0.1.4: teksty zatwierdzone 
     droga_zapis_krok2: "Krok 2. Napisz wiadomość i dołącz zapisany plik.",
     sprzedawca_na_liscie: "Ten sprzedawca jest na liście powyżej. Możesz go tam wybrać albo zostawić swój wpis.",
     faktura_cena_grosze: "Cena wygląda na podaną w groszach. Wpisz ją w złotych, na przykład 0,62.",
-    taryfa_przy_dynamicznej: "Przy cenie dynamicznej grupa taryfowa dotyczy tylko opłat za dystrybucję.",
     taryfa_przy_stalej: "Przy cenie stałej strefy grupy taryfowej dotyczą opłat za dystrybucję, a często też ceny energii.",
   };
   for (const [klucz, tekst] of Object.entries(ZATWIERDZONE)) assert.equal(TEKSTY[klucz], tekst, klucz);
@@ -156,7 +155,7 @@ test("pola stref i drobne poprawki w wersji 0.1.5: teksty zatwierdzone przez wł
     cena_strefy_jedna: "Jeśli faktura podaje jedną cenę dla wszystkich stref, wpisz ją w każde pole.",
     pomoc_cena_stala: "Cena netto za 1 kWh z części faktury o sprzedaży energii (punkt 6 na rysunku).",
     naglowek_marka: "ProsumentLab",
-    pomoc_cena_dynamiczna: "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Wpisz ją netto. Na fakturze Taurona znajdziesz ją w tabeli „Szczegóły kalkulacji ceny energii ważonej zużyciem”, w kolumnie „Cena netto”. Jeśli jej nie znajdziesz, zostaw pole puste.",
+    pomoc_cena_dynamiczna: "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Wpisz ją netto, a jeśli jest ujemna, z minusem. Na fakturze Taurona znajdziesz ją w tabeli „Szczegóły kalkulacji ceny energii ważonej zużyciem”, w kolumnie „Cena netto”. Jeśli jej nie znajdziesz, zostaw pole puste.",
   };
   for (const [klucz, tekst] of Object.entries(ZATWIERDZONE)) assert.equal(TEKSTY[klucz], tekst, klucz);
   // Nazwy stref z taryfy TAURON Dystrybucja: G12w ma własne, G12 i G13 bez zmian.
@@ -260,7 +259,7 @@ test("instrukcja pobrania pliku: strona robi odnośnik z frazy, która jest w te
 
 test("N22: każdy klucz użyty na stronie istnieje", () => {
   const uzyte = new Set();
-  for (const m of readFileSync(join(APP, "index.html"), "utf8").matchAll(/data-tekst(?:-ogolny|-bez-rysunku)?="([^"]+)"/g)) uzyte.add(m[1]);
+  for (const m of readFileSync(join(APP, "index.html"), "utf8").matchAll(/data-tekst(?:-ogolny|-bez-rysunku|-bez-raportu)?="([^"]+)"/g)) uzyte.add(m[1]);
   for (const m of readFileSync(join(APP, "main.js"), "utf8").matchAll(/\b(?:tekst|t)\(\s*"([a-z0-9_]+)"/g)) uzyte.add(m[1]);
   assert.ok(uzyte.size > 0, "znaleziono klucze na stronie");
   const brak = [...uzyte].filter((k) => !(k in TEKSTY));
@@ -272,11 +271,11 @@ test("N22: klucze tekstów w atrybutach strony i w tabelach main.js istnieją (d
   const main = readFileSync(join(APP, "main.js"), "utf8");
   // Teksty zastępujące brzmienie w trybie ogólnym.
   // Drugi atrybut, data-tekst-bez-rysunku, podmienia brzmienie, gdy rysunek faktury jest schowany.
-  const ogolne = [...html.matchAll(/data-tekst-(?:ogolny|bez-rysunku)="([^"]+)"/g)].map((m) => m[1]);
+  const ogolne = [...html.matchAll(/data-tekst-(?:ogolny|bez-rysunku|bez-raportu)="([^"]+)"/g)].map((m) => m[1]);
   assert.ok(ogolne.length >= 3, "są teksty zależne od trybu");
   assert.deepEqual(ogolne.filter((k) => !(k in TEKSTY)), []);
   // Każdy tekst z data-tekst-ogolny ma w tym samym elemencie tekst podstawowy (data-tekst).
-  for (const m of html.matchAll(/<[^>]*data-tekst-(?:ogolny|bez-rysunku)="[^"]+"[^>]*>/g)) assert.match(m[0], /data-tekst="[^"]+"/, m[0]);
+  for (const m of html.matchAll(/<[^>]*data-tekst-(?:ogolny|bez-rysunku|bez-raportu)="[^"]+"[^>]*>/g)) assert.match(m[0], /data-tekst="[^"]+"/, m[0]);
   // Dosłowne napisy w main.js, które wyglądają na klucze tekstów (tabele kluczy, wartości w obiektach,
   // argumenty zmiennych): każdy musi istnieć, także gdy nie stoi bezpośrednio w t("…").
   const PRZEDROSTKI = /^(?:ogolny|komentarz|wyslane|wysylka|arkusz|opcje|plik|blad|zakres|kreator|faktura|instalacja|zapis|zapasowa|uwaga|podglad|opis|pomoc|po|mailto|panel|krok|strefy|strefa|zip|taryfa|cena|korekta|tekst|sprawdzenie|droga|numer|wersja|zgoda|wstep|noscript|miesiace|co_to|pliki|pola|tryb|zgloszenie)_[a-z0-9_]+$/;
@@ -377,7 +376,7 @@ const TEKSTY_TRYB_OGOLNY = {
   "blad_kodowanie_ogolny": "Narzędzie nie odczytało znaków w tym pliku. Pobierz go jeszcze raz i dodaj bez otwierania w arkuszu kalkulacyjnym.",
   "plik_za_duzy": "Ten plik jest za duży, żeby dołączyć go do zgłoszenia. Pobierz dane w kilku plikach za krótsze okresy i dodaj je po kolei.",
   "ogolny_wstep": "Tego układu pliku narzędzie jeszcze nie zna. Niżej widzisz jego kolumny i pierwsze wiersze. Kolumny, które wyglądają na numery albo opisy, narzędzie zaznaczyło do usunięcia. Nazwiska ani adresu może nie rozpoznać, dlatego sprawdź, czy w pozostałych kolumnach są tylko daty, godziny i ilości energii.",
-  "ogolny_uklad_pge": "To plik z eBOK PGE. Narzędzie usunie z niego kolumnę z kodem punktu poboru, a daty, kierunki i wartości godzinowe zostawi bez zmian. Obejrzymy te dane i napiszemy, czy wystarczą do raportu.",
+  "ogolny_uklad_pge": "To plik z eBOK PGE. Narzędzie usunie z niego kolumnę z kodem punktu poboru, a daty, kierunki i wartości godzinowe zostawi bez zmian.",
   "ogolny_uklad_elicznik_dane": "To plik z przycisku „Pobierz dane” w eLiczniku. Narzędzie nie znalazło w nim numeru punktu poboru ani numeru płatnika, więc zostawia go bez zmian.",
   "ogolny_uklad_enea": "To wygląda na plik z danymi godzinowymi od Enei Operator. Narzędzie bierze z niego tylko tabelę z datami i ilościami energii. Wierszy nad tabelą, w których bywa numer punktu poboru, nie dołącza do zgłoszenia.",
   "ogolny_elicznik_raport": "Jeden plik za cały rok dostaniesz w eLiczniku w zakładce Raporty, w pozycji „Raport godzinowy”.",
@@ -492,14 +491,14 @@ const TEKSTY_KREATOR_0_3_0 = {
   "ogolny_grupa_pokaz": "Pokaż każdą kolumnę osobno",
   "ogolny_zakres_brak": "Pliki nie obejmują żadnego pełnego miesiąca. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. Te pliki możesz wysłać i tak. Obejrzymy je i napiszemy, czy przygotujemy z nich raport.",
   "ogolny_podglad_tytul": "Początek pliku, który trafi do zgłoszenia",
-  "ogolny_co_dalej": "Plików w tym układzie jeszcze nie umiemy przeliczyć. Najpierw je obejrzymy, a potem napiszemy, czy przygotujemy z nich raport i kiedy.",
+  "ogolny_co_dalej": "Obsługę plików w tym układzie dopiero przygotowujemy, dlatego najpierw je obejrzymy. Potem napiszemy, czy i kiedy przygotujemy z nich raport.",
   "ogolny_potwierdzenie": "Potwierdzam, że w podglądzie nie ma moich danych osobowych, na przykład nazwiska, adresu ani numeru licznika.",
   "ogolny_role_wstep": "Przy każdej kolumnie narzędzie napisało, co w niej rozpoznało. Popraw, jeśli coś się nie zgadza. Ten opis trafi do nas razem z plikiem, a samych danych narzędzie nie zmienia.",
   "ogolny_rola_etykieta": "Co jest w tej kolumnie?",
   "ogolny_jednostka": "W jakiej jednostce są ilości energii?",
   "faktura_wstep_ogolny": "Przepisz dane z najnowszej faktury rozliczeniowej, najlepiej za jeden miesiąc z okresu, który obejmuje plik z licznika. Faktura prognozowa się nie nadaje.",
   "pomoc_system_ogolny": "W net-billingu sprzedawca wycenia energię oddaną według rynkowej ceny energii: godzinowej (RCE) albo miesięcznej (RCEm). Kto zaczął rozliczać się w net-billingu przed 1 lipca 2024 r., ma zwykle RCEm, ale mógł przejść na RCE. W systemie opustów energię oddaną rozlicza się w kWh i na fakturze nie ma depozytu prosumenckiego.",
-  "pomoc_cena_dynamiczna_ogolny": "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Wpisz ją netto. Jeśli jej nie znajdziesz, zostaw pole puste.",
+  "pomoc_cena_dynamiczna_ogolny": "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Wpisz ją netto, a jeśli jest ujemna, z minusem. Jeśli jej nie znajdziesz, zostaw pole puste.",
   "wysylka_co_ogolny": "Do ProsumentLab trafią pliki przygotowane przez narzędzie (zgłoszenie {numer}), bez kolumn usuniętych w pierwszym kroku, oraz Twój adres e-mail. Plik pobrany od operatora i faktura zostają u Ciebie.",
   "wyslane_potwierdzenie_ogolny": "Potwierdzenie wysłaliśmy na adres {adres}. W ciągu 10 dni roboczych napiszemy na ten adres, czy z Twoich plików przygotujemy raport i kiedy.",
   "komentarz_etykieta": "Twoje uwagi (nieobowiązkowe)",
@@ -728,4 +727,181 @@ test("wersja 0.3.2: punkty 5, 6, 10 i 11 legendy faktury i pomoc o systemie sło
 test("wersja 0.3.2: żaden tekst w teksty.js nie zawiera „ceny RCEm”", () => {
   const wszystkie = readFileSync(join(fileURLToPath(new URL("../app", import.meta.url)), "teksty.js"), "utf8");
   assert.ok(!wszystkie.includes("ceny RCEm"));
+});
+
+// Wersja 0.3.3, Pstryk i ujemna cena dynamiczna: teksty zatwierdzone przez właściciela, słowo w słowo.
+const TEKSTY_PSTRYK = {
+  pstryk_faktura: "Na fakturze Pstryka w polu „Sprzedawca” jest Bankilo Obrót S.A., a miesiąc znajdziesz w polu „Za okres”. Faktury Pstryka mają tytuł „Faktura prognozowana”. Mimo to przepisz dane z najnowszej z nich.",
+  pstryk_system: "Pstryk wycenia energię oddaną według godzinowych cen z giełdy energii, więc wybierz „net-billing, cena godzinowa (RCE)”.",
+  pstryk_taryfa: "Na fakturach Pstryka, które widzieliśmy, nie ma grupy taryfowej. Znajdziesz ją na fakturze od poprzedniego sprzedawcy, przy danych punktu poboru.",
+  pstryk_cena: "Na fakturze Pstryka średnią cenę znajdziesz w tabeli „Pobrana energia”, w wierszu „Pobrana energia”, w kolumnie „Cena netto”. Jeśli jest ujemna, wpisz ją z minusem. Nie wpisuj „średnioważonego kosztu energii” z osobnej ramki, bo to cena brutto razem z opłatą za obsługę.",
+  pstryk_oplaty: "Opłat stałych z faktury Pstryka nie przepisuj. Opłaty za dystrybucję są tam jedną kwotą, opłata za obsługę zależy od ilości pobranej energii, a opłata aktywacyjna jest jednorazowa.",
+};
+
+test("wersja 0.3.3: pięć podpowiedzi Pstryka, błąd ujemnej ceny stałej i dwie pomoce o cenie dynamicznej słowo w słowo", () => {
+  for (const [klucz, tekst] of Object.entries(TEKSTY_PSTRYK)) assert.equal(TEKSTY[klucz], tekst, klucz);
+  assert.equal(TEKSTY.faktura_cena_ujemna, "Ujemna może być tylko cena dynamiczna. Jeśli płacisz według ceny dynamicznej, zmień odpowiedź w pytaniu o rodzaj ceny.");
+  assert.equal(
+    TEKSTY.pomoc_cena_dynamiczna,
+    "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Wpisz ją netto, a jeśli jest ujemna, z minusem. Na fakturze Taurona znajdziesz ją w tabeli „Szczegóły kalkulacji ceny energii ważonej zużyciem”, w kolumnie „Cena netto”. Jeśli jej nie znajdziesz, zostaw pole puste.",
+  );
+  assert.equal(
+    TEKSTY.pomoc_cena_dynamiczna_ogolny,
+    "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Wpisz ją netto, a jeśli jest ujemna, z minusem. Jeśli jej nie znajdziesz, zostaw pole puste.",
+  );
+});
+
+test("wersja 0.3.3: każda podpowiedź Pstryka stoi na stronie raz, jako podpowiedź z warunkiem sprzedawca=pstryk", () => {
+  const html = readFileSync(join(APP, "index.html"), "utf8");
+  for (const klucz of Object.keys(TEKSTY_PSTRYK)) {
+    const wystapienia = html.match(new RegExp(`data-tekst="${klucz}"`, "g")) ?? [];
+    assert.equal(wystapienia.length, 1, klucz);
+    assert.match(html, new RegExp(`<p class="podpowiedz" data-tekst="${klucz}" data-warunek="sprzedawca=pstryk" hidden></p>`), klucz);
+  }
+  // Podpowiedzi Pstryka nie odsyłają do rysunku faktury Taurona, bo przy Pstryku rysunku nie ma.
+  for (const tekst of Object.values(TEKSTY_PSTRYK)) assert.doesNotMatch(tekst, /rysunk/);
+});
+
+// Wersja 0.3.3, PGE Obrót i Enea: osiem podpowiedzi zatwierdzonych przez właściciela, słowo w słowo.
+// Klucz, miejsce (krok i warunek sprzedawcy) i brzmienie. Podpowiedzi stoją po podpowiedziach Pstryka.
+const TEKSTY_PGE_ENEA = {
+  pge_faktura: "Faktura PGE często obejmuje kilka miesięcy. Jeśli w kolumnie z okresem każdy miesiąc ma osobne wiersze, wybierz niżej jeden miesiąc i przepisuj liczby tylko z jego wierszy. Jeśli cena energii ma jeden wiersz za cały okres, zaznacz „Faktura obejmuje inny okres niż jeden miesiąc” i wpisz daty z tej kolumny.",
+  pge_taryfa: "Jeśli faktura PGE ma kolumnę „taryfa”, grupę taryfową znajdziesz w tej kolumnie, przy każdym wierszu opłat.",
+  pge_cena: "Na fakturze PGE cenę energii znajdziesz w kolumnie „Cena jedn.”, w wierszach „Energia całodobowa”, „Energia dzienna” i „Energia nocna” albo „Energia elektryczna dzień” i „Energia elektryczna noc”.",
+  pge_oplaty: "Opłaty stałe na fakturze PGE są w tej samej kolumnie „Cena jedn.”. Stała przesyłowa to wiersz „Opłata sieciowa stała” albo „Składnik stały stawki sieciowej”, a opłata abonamentowa to „Abonament” albo „Opłata abonamentowa”. Opłatę mocową znajdziesz w wierszu, który zaczyna się od słów „Opłata mocowa”. Opłatę handlową, jeśli jest, wpisz jako inną stałą opłatę.",
+  enea_faktura: "Na fakturze Enei okres znajdziesz w prawym górnym rogu części „Miejsce poboru energii”, w polu „Za okres”. Faktura często obejmuje kilka miesięcy, ale ceny i opłaty podaje osobno dla każdego miesiąca. Wybierz niżej jeden miesiąc i przepisuj liczby tylko z jego wierszy.",
+  enea_taryfa: "Na fakturze Enei grupę taryfową znajdziesz w prawym górnym rogu części „Miejsce poboru energii”, pod okresem, w polu „Grupa taryfowa”.",
+  enea_cena: "Na fakturze Enei cenę energii znajdziesz w części „ROZLICZENIE - SPRZEDAŻ ENERGII”, w wierszach pod napisem „Energia elektryczna czynna”, w kolumnie „Cena jedn. netto (zł)”. Wiersze miesięcy idą po kolei, od pierwszego miesiąca okresu.",
+  enea_oplaty: "Opłaty stałe na fakturze Enei są w części „ROZLICZENIE - USŁUGA DYSTRYBUCJI ENERGII”, w kolumnie „Cena jedn. netto (zł)”, a kolumna „Data” podaje koniec miesiąca. Stała przesyłowa to wiersz „Opłata stała sieciowa”, a opłata abonamentowa to „Opłata abonamentowa”. Opłatę mocową i przejściową znajdziesz w wierszach, które zaczynają się od tych nazw. Opłata handlowa jest w części „ROZLICZENIE - SPRZEDAŻ ENERGII”.",
+};
+
+test("wersja 0.3.3: osiem podpowiedzi PGE Obrót i Enei słowo w słowo", () => {
+  for (const [klucz, tekst] of Object.entries(TEKSTY_PGE_ENEA)) assert.equal(TEKSTY[klucz], tekst, klucz);
+});
+
+test("wersja 0.3.3: ogolny_co_dalej, ogolny_uklad_pge i faktura_opusty słowo w słowo", () => {
+  assert.equal(
+    TEKSTY.ogolny_co_dalej,
+    "Obsługę plików w tym układzie dopiero przygotowujemy, dlatego najpierw je obejrzymy. Potem napiszemy, czy i kiedy przygotujemy z nich raport.",
+  );
+  assert.equal(
+    TEKSTY.ogolny_uklad_pge,
+    "To plik z eBOK PGE. Narzędzie usunie z niego kolumnę z kodem punktu poboru, a daty, kierunki i wartości godzinowe zostawi bez zmian.",
+  );
+  assert.equal(
+    TEKSTY.faktura_opusty,
+    "W systemie opustów raport pokaże bilans energii w kWh i to, co zmieniłby magazyn, bez kwot w złotych. Dlatego pozostałych danych z faktury nie wpisuj. W kroku „Dodatkowe dane” podaj moc instalacji, bo od niej zależy, ile energii możesz odebrać z sieci.",
+  );
+});
+
+// Każda podpowiedź stoi na stronie raz, z warunkiem sprzedawcy, w miejscu z tabeli tekstów: pole sprzedawcy
+// w kroku 2 (faktura), grupa taryfowa, cena i opłaty stałe w kroku 3. Kolejność: po podpowiedzi Pstryka.
+test("wersja 0.3.3: każda podpowiedź PGE i Enei stoi na stronie raz, z warunkiem sprzedawcy, po podpowiedzi Pstryka", () => {
+  const html = readFileSync(join(APP, "index.html"), "utf8");
+  for (const klucz of Object.keys(TEKSTY_PGE_ENEA)) {
+    const sprzedawca = klucz.startsWith("pge_") ? "pge_obrot" : "enea";
+    const wystapienia = html.match(new RegExp(`data-tekst="${klucz}"`, "g")) ?? [];
+    assert.equal(wystapienia.length, 1, klucz);
+    assert.match(html, new RegExp(`<p class="podpowiedz" data-tekst="${klucz}" data-warunek="sprzedawca=${sprzedawca}" hidden></p>`), klucz);
+  }
+  const miejsce = (klucz) => html.indexOf(`data-tekst="${klucz}"`);
+  for (const rodzaj of ["faktura", "taryfa", "cena", "oplaty"]) {
+    assert.ok(miejsce(`pstryk_${rodzaj}`) < miejsce(`pge_${rodzaj}`), `pge_${rodzaj} po pstryk_${rodzaj}`);
+    assert.ok(miejsce(`pge_${rodzaj}`) < miejsce(`enea_${rodzaj}`), `enea_${rodzaj} po pge_${rodzaj}`);
+  }
+  // Krok 2 przed krokiem 3.
+  assert.ok(miejsce("enea_faktura") < miejsce("pge_taryfa"));
+  assert.ok(miejsce("pge_taryfa") < miejsce("pge_cena") && miejsce("pge_cena") < miejsce("pge_oplaty"));
+  // Podpowiedzi opisują faktury słowami, a rysunek faktury Taurona jest schowany tylko przy Pstryku,
+  // więc przy PGE i Enei podpowiedzi nie odsyłają do rysunku.
+  for (const tekst of Object.values(TEKSTY_PGE_ENEA)) assert.doesNotMatch(tekst, /rysunk/);
+});
+
+// Wersja 0.3.3 po odbiorze: uwaga przy Pstryku z ceną stałą i nazwa pola grupy taryfowej przy cenie dynamicznej.
+test("wersja 0.3.3: pstryk_cena_stala i faktura_taryfa_dynamiczna słowo w słowo, bez zdania taryfa_przy_dynamicznej", () => {
+  assert.equal(
+    TEKSTY.pstryk_cena_stala,
+    "Pstryk liczy jedną cenę za całą dobę tylko wtedy, gdy licznik nie przesyła odczytów godzinowych. Skoro masz plik godzinowy z licznika, Twoja faktura ma zwykle cenę dynamiczną. Cenę stałą zaznacz tylko wtedy, gdy na fakturze jest jedna cena za całą dobę.",
+  );
+  assert.equal(TEKSTY.faktura_taryfa_dynamiczna, "Grupa taryfowa (tylko do opłat za dystrybucję)");
+  assert.equal(TEKSTY.faktura_taryfa, "Grupa taryfowa");
+  assert.ok(!("taryfa_przy_dynamicznej" in TEKSTY), "zdanie taryfa_przy_dynamicznej usunięte");
+  assert.ok("taryfa_przy_stalej" in TEKSTY, "zdanie przy cenie stałej zostaje");
+});
+
+// Wersja 0.3.3, zgłoszenia bez raportu: braki z faktury i brak pełnego miesiąca zatrzymują „Dalej”, a krótkie dane z fakturą
+// idą z tekstami „bez raportu” od kroku 4 do ekranu po wysłaniu. Zdanie o brakach z kroku „Faktura” znika.
+test("wersja 0.3.3 (zgłoszenia bez raportu): zmienione teksty słowo w słowo, zdanie faktura_brak_w_kroku_faktura nie istnieje", () => {
+  assert.equal(TEKSTY.faktura_brak_obowiazkowych, "Bez tych danych nie przygotujemy raportu: {pola}. Uzupełnij je, żeby przejść dalej.");
+  assert.equal(
+    TEKSTY.zakres_brak,
+    "Dane nie obejmują żadnego pełnego miesiąca, więc nie przygotujemy z nich raportu ani nie sprawdzimy na nich obliczeń. Dodaj plik, który obejmuje co najmniej jeden pełny miesiąc.",
+  );
+  const OSTATNIE = "Te dane możesz wysłać i tak, razem z fakturą za jeden z tych miesięcy, bo pomogą nam sprawdzić obliczenia.";
+  assert.deepEqual(TEKSTY.zakres_za_krotki, {
+    jeden: `Dane obejmują tylko {n} pełny miesiąc. Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. ${OSTATNIE}`,
+    kilka: `Dane obejmują tylko {n} pełne miesiące z rzędu. Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. ${OSTATNIE}`,
+    wiele: `Dane obejmują tylko {n} pełnych miesięcy z rzędu. Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. ${OSTATNIE}`,
+  });
+  assert.ok(!("faktura_brak_w_kroku_faktura" in TEKSTY), "zdanie o brakach z kroku „Faktura” usunięte");
+});
+
+test("wersja 0.3.3 (zgłoszenia bez raportu): sześć nowych tekstów „bez raportu” słowo w słowo", () => {
+  assert.equal(TEKSTY.instalacja_wstep_bez_raportu, "Z danych za tak krótki okres nie przygotujemy raportu, więc tych odpowiedzi nie potrzebujemy. Przejdź dalej.");
+  assert.equal(
+    TEKSTY.sprawdzenie_bez_raportu,
+    "Z tego zgłoszenia nie przygotujemy raportu, bo dane obejmują za krótki okres. Plik razem z danymi z faktury pomoże nam sprawdzić obliczenia. Jeśli masz dane za dłuższy okres, wróć do kroku „Plik z licznika” i dodaj kolejny plik.",
+  );
+  assert.equal(
+    TEKSTY.zgoda_bez_bez_raportu,
+    "Bez tej zgody też nam pomagasz, bo porównamy obliczenia z danymi z faktury. Bez zgody plik i liczby z faktury usuniemy najpóźniej 3 miesiące po zgłoszeniu.",
+  );
+  assert.equal(TEKSTY.wysylka_adres_pomoc_bez_raportu, "Na ten adres wyślemy potwierdzenie. Sprawdź go dokładnie.");
+  assert.equal(
+    TEKSTY.wyslane_potwierdzenie_bez_raportu,
+    "Potwierdzenie wysłaliśmy na adres {adres}. Z tego zgłoszenia nie przygotujemy raportu, ale porównamy z nim nasze obliczenia. Dziękujemy.",
+  );
+  assert.equal(
+    TEKSTY.wyslane_bez_potwierdzenia_bez_raportu,
+    "Zgłoszenie do nas dotarło, ale nie udało się wysłać potwierdzenia na adres {adres}. Z tego zgłoszenia nie przygotujemy raportu, ale porównamy z nim nasze obliczenia. Jeśli adres jest błędny, popraw go i wyślij zgłoszenie jeszcze raz.",
+  );
+  // Teksty podstawowe, które „bez raportu” zastępuje, zostają bez zmian.
+  assert.equal(TEKSTY.instalacja_wstep, "Te dane pomogą nam dokładniej opisać wyniki w raporcie. Jeśli nie chcesz ich podawać, przejdź dalej.");
+  assert.equal(TEKSTY.wysylka_adres_pomoc, "Na ten adres wyślemy potwierdzenie i raport. Sprawdź go dokładnie: bez poprawnego adresu nie odpiszemy.");
+  // Wstawka {adres} stoi raz w obu tekstach ekranu po wysłaniu (strona dzieli tekst w tym miejscu).
+  for (const k of ["wyslane_potwierdzenie_bez_raportu", "wyslane_bez_potwierdzenia_bez_raportu"]) assert.equal(TEKSTY[k].split("{adres}").length, 2, k);
+});
+
+test("wersja 0.3.3 (zgłoszenia bez raportu): każdy tekst „bez raportu” stoi na stronie w elemencie ze swoim tekstem podstawowym albo w ramce kroku 5", () => {
+  const html = readFileSync(join(APP, "index.html"), "utf8");
+  const main = readFileSync(join(APP, "main.js"), "utf8");
+  for (const [podstawowy, bez] of [["instalacja_wstep", "instalacja_wstep_bez_raportu"], ["zgoda_bez", "zgoda_bez_bez_raportu"], ["wysylka_adres_pomoc", "wysylka_adres_pomoc_bez_raportu"]]) {
+    const el = html.match(new RegExp(`<[^>]*data-tekst="${podstawowy}"[^>]*>`, "g"));
+    assert.equal(el?.length, 1, podstawowy);
+    assert.match(el[0], new RegExp(`data-tekst-bez-raportu="${bez}"`), podstawowy);
+  }
+  const ramki = html.match(/<[^>]*data-tekst="sprawdzenie_bez_raportu"[^>]*>/g);
+  assert.equal(ramki?.length, 1, "ramka kroku 5 jest raz");
+  assert.match(ramki[0], /class="uwaga"/);
+  assert.match(ramki[0], /hidden/);
+  // Strona wybiera ekran po wysłaniu z dwóch par kluczy; klucze stoją w main.js dosłownie.
+  for (const k of ["wyslane_potwierdzenie_bez_raportu", "wyslane_bez_potwierdzenia_bez_raportu"]) assert.ok(main.includes(`"${k}"`), k);
+});
+
+test("wersja 0.3.3 (opusty przy krótkich danych): faktura_opusty_za_krotko słowo w słowo, stoi na stronie raz, w elemencie faktura_opusty", () => {
+  assert.equal(
+    TEKSTY.faktura_opusty_za_krotko,
+    "W systemie opustów z danych za tak krótki okres nie przygotujemy raportu ani nie sprawdzimy obliczeń. Dodaj w kroku „Plik z licznika” plik, który obejmuje dłuższy okres.",
+  );
+  const html = readFileSync(join(APP, "index.html"), "utf8");
+  const el = html.match(/<[^>]*data-tekst="faktura_opusty"[^>]*>/g);
+  assert.equal(el?.length, 1, "faktura_opusty stoi raz");
+  assert.match(el[0], /data-warunek="system_rozliczenia=opusty"/);
+  assert.match(el[0], /data-tekst-bez-raportu="faktura_opusty_za_krotko"/);
+  assert.equal(html.split("faktura_opusty_za_krotko").length - 1, 1, "tekst za krótki okres stoi tylko jako zamiennik tego elementu");
+});
+
+test("wersja 0.3.3: faktura_opusty nie obiecuje już raportu, którego nie ma, i nie zostaje stary tekst o braku raportu", () => {
+  assert.doesNotMatch(TEKSTY.faktura_opusty, /jeszcze nie mamy/);
+  assert.doesNotMatch(TEKSTY.ogolny_co_dalej, /jeszcze nie umiemy/);
 });

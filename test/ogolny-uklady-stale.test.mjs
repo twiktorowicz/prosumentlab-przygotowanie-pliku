@@ -95,7 +95,7 @@ test("N110: zakres układu rozpoznanego nie zależy od decyzji klienta: usunięc
   const bez = zlozZestaw([{ ...w, stan: zmienKolumny(w.stan, [1, 2], { zostaje: false }) }]);
   assert.equal(bez.uklad, "pge_ebok");
   assert.equal(bez.zakres.pelne_miesiace, 1);
-  assert.equal(bez.zakresKlucz, "ogolny_zakres_miesiace");
+  assert.equal(bez.zakresKlucz, "zakres_za_krotki", "jeden pełny miesiąc: tekst zakresu jak w trybie Taurona");
   assert.deepEqual(bez.zatrzymania, []);
 });
 

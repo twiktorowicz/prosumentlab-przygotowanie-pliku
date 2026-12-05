@@ -7,11 +7,16 @@
 // - spacja (także twarda i wąska twarda) może rozdzielać tylko grupy po trzy cyfry w części
 //   całkowitej: „1 234,5” tak, „12 34” nie;
 // - przecinek albo kropka dziesiętna, dokładnie jeden znak, po nim co najmniej jedna cyfra;
-// - bez znaku minus i plus.
+// - bez znaku plus; minus przyjmuje tylko czytajCene przy cenie dynamicznej (ujemna cena energii) i zeroPrzedPrzecinkiem
+//   z opcją `minus` (pole tej ceny: „-,5” -> „-0,5”).
 
 const SPACJA = "[ \\u00a0\\u202f\\u2007]";
 const LICZBA = new RegExp(`^(\\d+|\\d{1,3}(?:${SPACJA}\\d{3})+)(?:[.,](\\d+))?$`);
 const SPACJE = new RegExp(SPACJA, "g");
+// Minus przed liczbą: minus ASCII albo znak „−” (U+2212, kopiowany z PDF-ów), po nim opcjonalny odstęp.
+const MINUS = new RegExp(`^[-\\u2212]${SPACJA}*`);
+// Liczba zaczynająca się od przecinka albo kropki („,3”), bez cyfry przed nim; używa jej zeroPrzedPrzecinkiem.
+const OD_PRZECINKA = /^[.,]\d+$/;
 
 // Liczba całkowita z samych cyfr, liczona cyfra po cyfrze. Zwraca null dla innego tekstu.
 export function liczbaZCyfr(tekst) {
@@ -44,12 +49,20 @@ export function czytajKwote(tekst) {
 // Cena za kWh: od 0 do 6 miejsc po przecinku, zapis z co najmniej dwoma miejscami („1” -> "1.00",
 // „0,6” -> "0.60", „0,51234” -> "0.51234"). Cena od 10 zł/kWh w górę (część całkowita bez zer
 // wiodących ma więcej niż jedną cyfrę) to prawie na pewno cena w groszach: osobny kod błędu.
-export function czytajCene(tekst) {
-  const c = rozbierz(tekst);
+// Ujemna może być tylko cena dynamiczna (`dynamiczna: true`): minus ASCII albo „−” (U+2212) przed
+// cyframi, także z odstępem po nim; zapis zaczyna się minusem ASCII („- 0,351” -> "-0.351"), a zero
+// nie ma znaku („-0” -> "0.00"). Przy cenie stałej (domyślnie) minus przed poprawną liczbą to błąd
+// faktura_cena_ujemna; minus przed tekstem, który nie jest liczbą, to zwykły błąd formatu.
+export function czytajCene(tekst, { dynamiczna = false } = {}) {
+  const wpis = typeof tekst === "string" ? tekst.trim() : tekst;
+  const minus = typeof wpis === "string" && MINUS.test(wpis);
+  const c = rozbierz(minus ? wpis.replace(MINUS, "") : wpis);
   const ulamek = c?.ulamek ?? "";
   if (!c || ulamek.length > 6) return blad;
+  if (minus && !dynamiczna) return { ok: false, kod: "faktura_cena_ujemna" };
   if (c.calkowite.length > 1) return { ok: false, kod: "faktura_cena_grosze" };
-  return { ok: true, wartosc: `${c.calkowite}.${ulamek.padEnd(2, "0")}` };
+  const wartosc = `${c.calkowite}.${ulamek.padEnd(2, "0")}`;
+  return { ok: true, wartosc: minus && /[1-9]/.test(wartosc) ? `-${wartosc}` : wartosc };
 }
 
 // Liczba dziesiętna z najwyżej `miejsc` miejscami po przecinku, zapis uzupełniony do `miejsc`.
@@ -69,11 +82,18 @@ export function czytajDziesietna(tekst, { miejsc, calkowitych = 15, dodatnia = f
 // Liczba wpisana od przecinka albo kropki („,3”) z zerem na początku („0,3”). Tylko dla strony:
 // po wyjściu z pola z liczbą wpisuje w pole tę postać, a klient ją widzi. Funkcje odczytu wyżej
 // zostają ścisłe i „,3” dalej odrzucają. Inny tekst (także pusty i z niewidocznymi znakami)
-// zostaje bez zmian, co do znaku.
-export function zeroPrzedPrzecinkiem(tekst) {
+// zostaje bez zmian, co do znaku. Z opcją `minus` (pole ceny, które przyjmuje minus) zero dostaje też
+// liczba po minusie: „-,5” -> „-0,5”. Minus „−” (U+2212) i odstęp po minusie wychodzą jako minus ASCII
+// bez odstępu, tak jak zapisuje cenę czytajCene; liczba, która ma już cyfrę przed przecinkiem, zostaje.
+export function zeroPrzedPrzecinkiem(tekst, { minus = false } = {}) {
   if (typeof tekst !== "string") return tekst;
   const t = tekst.trim();
-  return /^[.,]\d+$/.test(t) ? `0${t}` : tekst;
+  if (OD_PRZECINKA.test(t)) return `0${t}`;
+  if (minus && MINUS.test(t)) {
+    const reszta = t.replace(MINUS, "");
+    if (OD_PRZECINKA.test(reszta)) return `-0${reszta}`;
+  }
+  return tekst;
 }
 
 // Pole na dowolny tekst (nazwa sprzedawcy, taryfy, opłaty): najwyżej 60 znaków. Dozwolone są

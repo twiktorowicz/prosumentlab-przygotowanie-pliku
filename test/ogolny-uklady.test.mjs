@@ -62,7 +62,7 @@ test("N39: pge-ebok z generatora, 12 miesięcy, trzy kierunki, średnik na końc
   assert.deepEqual(z.analiza.zakres, {
     podstawa: "dni", pelne_miesiace: 12, ciag_od: "2025-12", ciag_do: "2026-11", ciag_miesiace: 12, klasyfikacja: "raport",
   });
-  assert.equal(z.zakresKlucz, "ogolny_zakres_miesiace");
+  assert.equal(z.zakresKlucz, "zakres_raport", "plik z eBOK PGE ma w kroku 1 tekst zakresu jak w trybie Taurona");
   assert.ok(w.komunikaty.some((k) => k.klucz === "ogolny_uklad_pge"));
   assert.equal(z.ppePorownane, true);
 });
@@ -274,7 +274,7 @@ test("N95: enea-portal z jedną kolumną; pobór i oddanie w osobnych plikach; d
   const dwa = await przygotujZestaw([(await generujEneaPortal({ kolumny: ["pobor"] })).csv, (await generujEneaPortal({ kolumny: ["oddanie"] })).csv]);
   assert.equal(dwa.uklad, "enea_portal");
   assert.equal(dwa.analiza.zakres.pelne_miesiace, 1);
-  assert.equal(dwa.zakresKlucz, "ogolny_zakres_miesiace");
+  assert.equal(dwa.zakresKlucz, "zakres_za_krotki", "jeden pełny miesiąc w pliku Enei: tekst zakresu jak w trybie Taurona");
   assert.deepEqual(dwa.uwagi, []);
 
   for (const opcje of [{ krokMinut: 15 }, { przedBilansowaniem: true }]) {
@@ -544,17 +544,17 @@ test("zestaw: plik nieznany z kolumną punktu poboru bierze udział w porównani
   assert.ok(rozne.blokady.some((b) => b.kod === "blad_rozne_ppe"));
 });
 
-test("zakres bez żadnego pełnego miesiąca w układzie rozpoznanym: tekst ogolny_zakres_brak zamiast zakres_brak", async () => {
-  for (const [nazwa, bajty] of [
-    ["pge_ebok", generujPgeEbok({ od: "2026-10-01", do: "2026-10-10" }).bajty],
-    ["elicznik_dane", generujElicznikDane({ od: "2026-10-01", do: "2026-10-03" }).bajty],
+test("zakres bez żadnego pełnego miesiąca: układy z importem w silniku mają zakres_brak jak tryb Taurona, eLicznik „Pobierz dane” zostaje przy ogolny_zakres_brak", async () => {
+  for (const [nazwa, bajty, klucz] of [
+    ["pge_ebok", generujPgeEbok({ od: "2026-10-01", do: "2026-10-10" }).bajty, "zakres_brak"],
+    ["enea_portal", (await generujEneaPortal({ od: "2026-10-01", do: "2026-10-10" })).xlsx, "zakres_brak"],
+    ["elicznik_dane", generujElicznikDane({ od: "2026-10-01", do: "2026-10-03" }).bajty, "ogolny_zakres_brak"],
   ]) {
     const z = await przygotujZestaw([bajty]);
     assert.equal(z.uklad, nazwa);
     assert.equal(z.zakres.pelne_miesiace, 0, nazwa);
-    assert.equal(z.zakresKlucz, "ogolny_zakres_brak", nazwa);
+    assert.equal(z.zakresKlucz, klucz, nazwa);
   }
-  // Tryb Taurona zostaje przy własnym tekście: zakresKlucz dotyczy tylko trybu ogólnego.
   assert.ok("ogolny_zakres_brak" in TEKSTY);
 });
 
@@ -606,11 +606,11 @@ test("tryb Taurona: raport odczytany raz (odczytajPliki) nie jest czytany ponown
   assert.equal(zestaw.tauron.wynik.pliki[0].odczyt, odczytane[0].odczyt);
 });
 
-test("wstawki tekstu zakresu: bez pełnego miesiąca (zakres za_krotki bez ciag_od i ciag_do) tekst ogolny_zakres_brak składa się bez wyjątku", async () => {
+test("wstawki tekstu zakresu: bez pełnego miesiąca (zakres za_krotki bez ciag_od i ciag_do) tekst zakresu składa się bez wyjątku", async () => {
   const zbior = [
-    ["pge_ebok", generujPgeEbok({ od: "2026-10-01", do: "2026-10-10" }).bajty, "ogolny_zakres_brak", {}],
+    ["pge_ebok", generujPgeEbok({ od: "2026-10-01", do: "2026-10-10" }).bajty, "zakres_brak", {}],
     ["elicznik_dane", generujElicznikDane({ od: "2026-10-01", do: "2026-10-03" }).bajty, "ogolny_zakres_brak", {}],
-    ["pge_ebok", generujPgeEbok({ od: "2025-12-01", do: "2026-11-30" }).bajty, "ogolny_zakres_miesiace", { n: 12, od: "grudnia 2025 r.", do: "listopada 2026 r." }],
+    ["pge_ebok", generujPgeEbok({ od: "2025-12-01", do: "2026-11-30" }).bajty, "zakres_raport", { n: 12, od: "grudnia 2025 r.", do: "listopada 2026 r." }],
     ["elicznik_dane", generujElicznikDane({ od: "2026-10-01", do: "2026-10-31" }).bajty, "ogolny_zakres_miesiace", { n: 1, od: "października 2026 r.", do: "października 2026 r." }],
   ];
   for (const [uklad, bajty, klucz, wstawki] of zbior) {

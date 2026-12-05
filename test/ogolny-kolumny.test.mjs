@@ -446,7 +446,7 @@ test("układ rozpoznany: decyzja klienta o kolumnie potrzebnej do zakresu niczeg
   const bezKierunku = zlozZestaw([{ ...w, stan: zmienKolumny(w.stan, [2], { zostaje: false }) }]);
   assert.equal(bezKierunku.uklad, "pge_ebok");
   assert.equal(bezKierunku.zakres.pelne_miesiace, 1);
-  assert.equal(bezKierunku.zakresKlucz, "ogolny_zakres_miesiace");
+  assert.equal(bezKierunku.zakresKlucz, "zakres_za_krotki", "jeden pełny miesiąc w pliku PGE: tekst zakresu jak w trybie Taurona");
   assert.deepEqual(bezKierunku.zatrzymania, []);
   // Plik nieznany ma zakres z dni, gdy ma kolumnę z datą i energię; bez kolumny z datą zakresu nie ma.
   const k = ukladNieznany({ od: "2026-10-01", do: "2026-10-31" });

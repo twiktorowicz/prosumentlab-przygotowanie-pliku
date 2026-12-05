@@ -176,10 +176,16 @@ nim napis „Krok 2 z 6” i pasek postępu.
    testowy i numer zgłoszenia.
 6. **Wysyłka:** adres e-mail i przycisk „Wyślij zgłoszenie” albo droga zapasowa.
 
-„Dalej” sprawdza tylko bieżący krok: zatrzymuje się przy błędzie w polu albo blokadzie, a brak
-danych z faktury tylko opisuje i pozwala iść dalej. „Wstecz” niczego nie sprawdza i niczego nie
-kasuje. Przycisk „wstecz” przeglądarki nie zmienia kroku. Dopóki są wczytane pliki, a zgłoszenie
-z aktualnymi danymi nie zostało wysłane ani zapisane, przeglądarka pyta przed opuszczeniem strony.
+Przy sprzedawcach Pstryk, PGE Obrót i Enea narzędzie pokazuje przy polach, gdzie szukać danych na
+fakturze tego sprzedawcy. Rysunek faktury Taurona pokazuje tylko wtedy, gdy sprzedawca nie jest
+jeszcze wybrany albo jest nim Tauron Sprzedaż. Przy innym sprzedawcy rysunku nie ma, a teksty pomocy
+nie odsyłają do jego numerów. Przy cenie dynamicznej przyjmuje cenę ujemną.
+
+„Dalej” sprawdza tylko bieżący krok: zatrzymuje się przy błędzie w polu, przy blokadzie i przy
+braku danych z faktury, bez których nie przygotujemy raportu. „Wstecz” niczego nie sprawdza
+i niczego nie kasuje. Przycisk „wstecz” przeglądarki nie zmienia kroku. Dopóki są wczytane pliki,
+a zgłoszenie z aktualnymi danymi nie zostało wysłane ani zapisane, przeglądarka pyta przed
+opuszczeniem strony.
 
 ## Wysyłka zgłoszenia
 
@@ -343,10 +349,10 @@ Lokalny serwer (`narzedzia/serwer.mjs`) wysyła te same nagłówki; `test/serwer
 z atrapą przyjmowania zgłoszeń, a potem przechodzi narzędzie na plikach z generatora, na szerokości
 1280 px i 390 px (z ekranem dotykowym):
 
-- kreator: sześć kroków, „Dalej” zatrzymane błędem i niezatrzymane brakiem danych, „Wstecz” bez
-  utraty danych, rozmiar ZIP-a po kompresji, wysyłka z każdą odpowiedzią atrapy (także odliczanie
-  przy braku odpowiedzi), droga zapasowa z zapisem ZIP-a, pytanie przed opuszczeniem strony,
-  blokady, pola formularza i kolejność pól, zdań i uwag na stronie;
+- kreator: sześć kroków, „Dalej” zatrzymane błędem, blokadą i brakiem danych z faktury, „Wstecz”
+  bez utraty danych, rozmiar ZIP-a po kompresji, wysyłka z każdą odpowiedzią atrapy (także
+  odliczanie przy braku odpowiedzi), droga zapasowa z zapisem ZIP-a, pytanie przed opuszczeniem
+  strony, blokady, pola formularza i kolejność pól, zdań i uwag na stronie;
 - tryb ogólny: pliki PGE, Enei (XLSX, także z kilkoma arkuszami) i „Pobierz dane” z eLicznika
   (karta bez listy kolumn, krok 5 bez potwierdzenia) oraz plik o nieznanym układzie (także
   z 24 kolumnami godzin i bez kolumny z datą): lista kolumn, usuwanie i przywracanie kolumn,
@@ -431,7 +437,9 @@ więc wysyłka przez stronę jest tam niedostępna, a krok 6 pokazuje od razu dr
    - dodaj `szesc_serii.csv`: plakietka „Przyjęty z uwagą” i tekst o innych rodzajach energii,
      które narzędzie usunęło z pliku, z ich czterema nazwami. Usuń ten plik, zanim przejdziesz
      dalej;
-   - kroki 2 i 3: wypełnij pola dowolnymi zmyślonymi liczbami; liczba wpisana od przecinka („,3”)
+   - kroki 2 i 3: zostaw pole obowiązkowe puste: „Dalej” zostaje w tym kroku i ustawia kursor
+     w pierwszym brakującym polu, a w kroku stoi tekst z nazwami braków; wypełnij pola
+     dowolnymi zmyślonymi liczbami; liczba wpisana od przecinka („,3”)
      po wyjściu z pola dostaje zero na początku; cena „1” zmienia się na „1,00”, a cena „51” daje
      komunikat o cenie w groszach i zatrzymuje „Dalej”; przy G13 cena w pozostałych godzinach
      wyższa niż w szczytach daje uwagę o zamienionych cenach, która niczego nie zatrzymuje;

@@ -11,8 +11,8 @@
 import { TEKSTY } from "./teksty.js";
 import { tekst, wypelnij, znacznikPolski, dataPolska, miesiacZRokiem, kwhDoWyswietlenia, rozmiarDoWyswietlenia } from "./lib/odmiana.js";
 import { utworzZipZgloszenia, odnosnikMailto, nazwaZip, WERSJA, ADRES, MAKS_PLIKOW } from "./lib/zgloszenie.js";
-import { wstawkiZakresu, zlozZestawPlikow } from "./lib/ogolny-zestaw.js";
-import { zlozZgloszenieZestawu, zlozZgloszenieKomentarz } from "./lib/zgloszenie-ogolny.js";
+import { bezPelnegoMiesiaca, jedenKierunekEnergii, wstawkiZakresu, zestawZImportemWSilniku, zlozZestawPlikow } from "./lib/ogolny-zestaw.js";
+import { zlozZgloszenieDoWyslania, zlozZgloszenieKomentarz } from "./lib/zgloszenie-ogolny.js";
 import { odczytajPlik, widok, podglad, zmienKolumny, zmienRole, zmienJednostke, KLUCZE_POSTACI, KLUCZE_UKLADOW, OPERATORZY, ROLE, JEDNOSTKI } from "./lib/ogolny.js";
 import { wierszeKolumn, przytnij } from "./lib/ogolny-lista.js";
 import { odciskPliku, MAKS_ODCISK } from "./lib/odcisk.js";
@@ -22,7 +22,7 @@ import { losowyNumer } from "./lib/numer.js";
 import { LIMIT_BAJTOW } from "./lib/dekodowanie.js";
 import { liczbaZCyfr, czytajCene, zeroPrzedPrzecinkiem } from "./lib/kwoty.js";
 import { ROK_MIN, dwie } from "./lib/kalendarz.js";
-import { brakujaceKroku2, okresMiesiaca, okresyProdukcji, sprzedawcaZListy, STREFY_KOLEJNOSC } from "./lib/formularz.js";
+import { brakiKroku, kluczBrzmienia, okresMiesiaca, okresyProdukcji, rysunekFakturyWidoczny, sprzedawcaZListy, STREFY_KOLEJNOSC } from "./lib/formularz.js";
 import { grupyOperatora, kluczNazwStref, polaCen } from "./lib/taryfy.js";
 import { KROKI, nastepnyKrok, poprzedniKrok } from "./lib/kroki.js";
 import { miesiaceFaktury } from "./lib/zakres.js";
@@ -400,8 +400,11 @@ function zbudujPolaCen() {
       return el("div", { klasa: "strefa" }, el("label", { for: id, tekst: nazwa }), pole);
     }));
   } else {
-    const etykieta = t(wybrane("rodzaj_ceny") === "dynamiczna" ? "faktura_cena_dynamiczna" : "faktura_cena");
-    const pole = el("input", { type: "text", id: "p-cena", inputmode: "decimal", autocomplete: "off", "aria-label": etykieta });
+    // Cena dynamiczna może być ujemna, a klawiatura numeryczna telefonu z iOS przy inputmode „decimal” nie ma minusa:
+    // przy tej cenie pole dostaje klawiaturę tekstową. Pole jest rysowane od nowa przy każdej zmianie rodzaju ceny.
+    const dynamiczna = wybrane("rodzaj_ceny") === "dynamiczna";
+    const etykieta = t(dynamiczna ? "faktura_cena_dynamiczna" : "faktura_cena");
+    const pole = el("input", { type: "text", id: "p-cena", inputmode: dynamiczna ? "text" : "decimal", autocomplete: "off", "aria-label": etykieta });
     pole.value = wartosciCen.jedna;
     kontener.replaceChildren(pole);
   }
@@ -903,10 +906,10 @@ const miesiacTekst = (rokMiesiac) => {
   return miesiacZRokiem(r, m, TEKSTY.miesiace_dopelniacz);
 };
 
-// Zakres w kroku 1. Tryb Taurona: raport, wynik wstępny albo za krótki zakres. Tryb ogólny: tekst
-// wskazany przez zestaw (pełne miesiące bez obietnicy raportu, brak pełnego miesiąca, jeden kierunek
-// energii albo zakres, którego narzędzie nie liczy); uwagi o niepełnym zakresie, przerwie i zmianie
-// taryfy są wspólne.
+// Zakres w kroku 1. Tryb Taurona: raport, wynik wstępny, za krótki zakres albo brak pełnego miesiąca. Tryb ogólny:
+// tekst wskazany przez zestaw: przy układzie z importem w silniku (pge_ebok, enea_portal) te same teksty co w trybie
+// Taurona, w pozostałych układach pełne miesiące bez obietnicy raportu, brak pełnego miesiąca, jeden kierunek
+// energii albo zakres, którego narzędzie nie liczy; uwagi o niepełnym zakresie, przerwie i zmianie taryfy są wspólne.
 function pokazZakres() {
   const kontener = $("#zakres");
   if (!jestPrzyjetyPlik()) {
@@ -1008,17 +1011,17 @@ function pokazPola() {
   pokaz($("#pojemnosc-brak"), wybrane("magazyn") === "tak" && !wartoscPola("magazyn_pojemnosc_kwh").trim());
   // Cena z oferty niepasująca do pojemności: tylko uwaga pod polem ceny, bez blokady; znika po poprawie.
   pokaz($("#oferta-nietypowa"), wynik.ostrzezeniaPol.some((o) => o.pole === "oferta_magazyn_cena_brutto_zl" && o.kod === "instalacja_oferta_nietypowa"));
-  // Uwaga o brakujących polach dopiero wtedy, gdy narzędzie przyjęło co najmniej jeden plik.
+  // Uwaga o brakujących polach dopiero wtedy, gdy narzędzie przyjęło co najmniej jeden plik. Ostrzeżenie pod
+  // ostatnim polem kroku wymienia tylko pola tego kroku, a „Dalej” w tym kroku stoi, dopóki któregoś brakuje
+  // (bladKroku). Krok 3 nie może mieć braków z kroku 2, bo klient nie przeszedłby kroku 2. Sprzedawca nie ma
+  // wartości domyślnej, więc brakujący zawsze jest wymieniony.
   const brak = jestPrzyjetyPlik() && wynik.uwagi.find((u) => u.kod === "FAKTURA_BRAK_OBOWIAZKOWYCH");
-  const brakEl = $("#faktura-brak");
-  brakEl.textContent = brak ? t("faktura_brak_obowiazkowych", { pola: brak.pola.map((p) => TEKSTY.pola_nazwy[p] ?? p).join(", ") }) : "";
-  pokaz(brakEl, Boolean(brak));
-  // To samo ostrzeżenie pod ostatnim polem kroku 2, z polami obowiązkowymi tylko z tego kroku.
-  // Sprzedawca nie ma wartości domyślnej, więc brakujący zawsze jest tu wymieniony.
-  const brakKroku2 = brak ? brakujaceKroku2(brak.pola) : [];
-  const brakEl2 = $("#faktura-brak-krok2");
-  brakEl2.textContent = brakKroku2.length > 0 ? t("faktura_brak_obowiazkowych", { pola: brakKroku2.map((p) => TEKSTY.pola_nazwy[p] ?? p).join(", ") }) : "";
-  pokaz(brakEl2, brakKroku2.length > 0);
+  for (const [krok, id] of [[2, "#faktura-brak-krok2"], [3, "#faktura-brak"]]) {
+    const pola = brak ? brakiKroku(brak.pola, krok) : [];
+    const e = $(id);
+    e.textContent = pola.length > 0 ? t("faktura_brak_obowiazkowych", { pola: nazwyBrakow(pola) }) : "";
+    pokaz(e, pola.length > 0);
+  }
 }
 
 function tabela(naglowki, wiersze, klasy = []) {
@@ -1113,6 +1116,9 @@ function pokazPodglad() {
 // Blokada z pól wpisanych ręcznie (bezpiecznik plików JSON).
 const BLOKADA_POL = "blad_bezpiecznik_formularz";
 
+// Nazwy brakujących pól obowiązkowych do tekstu faktura_brak_obowiazkowych (pola_nazwy), po przecinku.
+const nazwyBrakow = (pola) => pola.map((p) => TEKSTY.pola_nazwy[p] ?? p).join(", ");
+
 // Nazwa pola do komunikatów (pola_nazwy).
 function nazwyPol(bledy) {
   const pola = [...new Set(bledy.map((b) => b.pole.replace(/\[.*$/, "")))];
@@ -1204,15 +1210,22 @@ function tekstBlokady(b) {
   return tekstKodu(b.kod, { ...(b.wiersz !== undefined && { wiersz: b.wiersz }), ...(b.znacznik && { data: znacznikPolski(b.znacznik) }) });
 }
 
+// Pole, w którym stoi fokus przy braku: daty okresu faktury są widoczne tylko po zaznaczeniu „inny okres”,
+// a bez tego okres wybiera się z list miesiąca (okres_miesiac).
+const kontenerBraku = (pole) => ((pole === "okres_od" || pole === "okres_do") && !$("#p-okres-inny").checked ? "okres_miesiac" : pole);
+
 // Co zatrzymuje „Dalej” w kroku `n`: null albo { tekst, fokus }.
-// - krok 1: co najmniej jeden przyjęty plik, brak blokad plików, a w trybie ogólnym wybrany operator
-//   (plik o nieznanym układzie), co najmniej dwie pozostawione kolumny w każdym pliku i opis plików,
+// - krok 1: co najmniej jeden przyjęty plik, brak blokad plików, w trybie Taurona i przy układzie z importem
+//   w silniku co najmniej jeden pełny miesiąc (bez niego nie sprawdzimy obliczeń), przy układzie z importem oba
+//   kierunki energii (jedenKierunekEnergii), a w trybie ogólnym wybrany
+//   operator (plik o nieznanym układzie), co najmniej dwie pozostawione kolumny w każdym pliku i opis plików,
 //   który mieści się w zgłoszeniu;
 // - kroki 2–4: błąd w polu tego kroku (format, miesiąc bieżący, niepełny miesiąc, za duża moc przed
-//   rozbudową) albo pole tego kroku, które wywołało blokadę bezpiecznika plików JSON (tekst
-//   blokady). Pole blokady, którego nie ma w żadnym kroku, nie zatrzymuje: blokada stoi wtedy
-//   w kroku 6. Brak danych obowiązkowych z faktury nie zatrzymuje (pokazuje go uwaga pod ostatnim
-//   polem kroku 3);
+//   rozbudową, grupa taryfowa niezgodna ze strefami w pliku) albo pole tego kroku, które wywołało blokadę
+//   bezpiecznika plików JSON (tekst blokady). Pole blokady, którego nie ma w żadnym kroku, nie zatrzymuje:
+//   blokada stoi wtedy w kroku 6. W krokach 2 i 3 zatrzymuje też brak pola obowiązkowego z faktury, które leży
+//   w tym kroku (brakiKroku), w każdym trybie; fokus idzie na pierwsze takie pole. Krok 2 zatrzymuje też system
+//   opustów przy 1–5 pełnych miesiącach danych (wynik.opustyZaKrotko), z fokusem na pytaniu o system rozliczenia;
 // - krok 5: uwagi dłuższe niż limit i, w trybie ogólnym przy pliku o nieznanym układzie, brak potwierdzenia
 //   klienta; zgoda jest nieobowiązkowa.
 function bladKroku(n) {
@@ -1222,6 +1235,10 @@ function bladKroku(n) {
     const blokady = wynik.blokady.filter((b) => b.kod !== BLOKADA_POL);
     if (blokady.length > 0) return { tekst: [...new Set(blokady.map(tekstBlokady))].join(" "), fokus: komunikat };
     if (!jestPrzyjetyPlik()) return { tekst: t("kreator_pliki_brak"), fokus: komunikat };
+    // Bez pełnego miesiąca nie ma z czym porównać obliczeń: ten sam tekst co w zakresie.
+    if (bezPelnegoMiesiaca(zestaw, wynik.zakres)) return { tekst: t("zakres_brak"), fokus: komunikat };
+    // Plik układu z importem z jednym kierunkiem energii: raportu z niego nie będzie, tekst jak w opisie zakresu.
+    if (jedenKierunekEnergii(zestaw)) return { tekst: t("ogolny_zakres_kierunek"), fokus: komunikat };
     // Zatrzymania trybu ogólnego (za mało kolumn, brak operatora, za duży opis plików); potwierdzenie
     // klienta należy do kroku 5.
     const zatrzymania = (wynik.zatrzymania ?? []).filter((z) => z !== "ogolny_potwierdzenie_brak");
@@ -1237,13 +1254,19 @@ function bladKroku(n) {
     return { tekst: teksty.join(" "), fokus: brakPotwierdzenia ? $("#p-potwierdzenie") : $("#p-komentarz") };
   }
   if (n >= 2 && n <= 4) {
+    // Opusty przy 1–5 pełnych miesiącach: w opustach nie ma danych z faktury do porównania, a raport potrzebuje co
+    // najmniej 6 miesięcy. Przy opustach pola kroku 2 poza systemem rozliczenia nie są czytane, więc nic ich nie zasłania.
+    if (n === 2 && wynik?.opustyZaKrotko) return { tekst: t("faktura_opusty_za_krotko"), fokus: poleDoFokusu({ pole: "system_rozliczenia", kontener: kontenerPola("system_rozliczenia") }) };
     const bledne = wKroku(n, wynik?.bledyPol ?? []);
     const blokada = wKroku(n, (wynik?.polaBezpiecznika ?? []).map((pole) => ({ pole })));
-    if (bledne.length === 0 && blokada.length === 0) return null;
+    const brakujace = brakiKroku(wynik?.brakujace ?? [], n);
+    const braki = wKroku(n, brakujace.map((pole) => ({ pole: kontenerBraku(pole) })));
+    if (bledne.length === 0 && blokada.length === 0 && braki.length === 0) return null;
     const teksty = [];
     if (bledne.length > 0) teksty.push(t("kreator_popraw", { pola: nazwyPol(bledne).join(", ") }));
     if (blokada.length > 0) teksty.push(t(BLOKADA_POL));
-    return { tekst: teksty.join(" "), fokus: poleDoFokusu(wKolejnosci([...bledne, ...blokada])[0]) };
+    if (braki.length > 0) teksty.push(t("faktura_brak_obowiazkowych", { pola: nazwyBrakow(brakujace) }));
+    return { tekst: teksty.join(" "), fokus: poleDoFokusu(wKolejnosci([...bledne, ...blokada, ...braki])[0]) };
   }
   return null;
 }
@@ -1376,6 +1399,12 @@ function pokazWysylke() {
   else if (wynik.powod === "blokada") tresc = t("zapis_blokada");
   else if (wynik.powod === "bledy_pol" && wynik.bledyPol.some((b) => b.pole === "komentarz")) tresc = t("komentarz_za_dlugi");
   else if (wynik.powod === "bledy_pol") tresc = t("zapis_popraw", { pola: nazwyPol(wynik.bledyPol).join(", ") });
+  // Bez pełnego miesiąca, z jednym kierunkiem energii, z opustami przy krótkich danych albo bez pól obowiązkowych
+  // z faktury: te same teksty co w „Dalej” w krokach 1, 2 i 3.
+  else if (wynik.powod === "brak_zakresu") tresc = t("zakres_brak");
+  else if (wynik.powod === "brak_kierunku") tresc = t("ogolny_zakres_kierunek");
+  else if (wynik.powod === "opusty_za_krotko") tresc = t("faktura_opusty_za_krotko");
+  else if (wynik.powod === "brak_danych") tresc = t("faktura_brak_obowiazkowych", { pola: nazwyBrakow(wynik.brakujace) });
   // Tryb ogólny: za mało kolumn, brak operatora, za duży opis plików albo brak potwierdzenia klienta.
   else if (wynik.powod === "zatrzymanie") tresc = t(wynik.zatrzymania.find((z) => z !== "ogolny_potwierdzenie_brak") ?? "zapis_blokada");
   else if (wynik.powod === "brak_potwierdzenia") tresc = t("ogolny_potwierdzenie_brak");
@@ -1455,10 +1484,17 @@ function wrocDoWysylki() {
   $("#p-adres").focus();
 }
 
-function pokazWyslane() {
+// Ekran po wysłaniu: zgłoszenie z układem, który silnik czyta sam (zestawZImportemWSilniku), dostaje te same
+// teksty co zgłoszenie Taurona; w pozostałych zgłoszeniach trybu ogólnego klient dowie się później, czy raport powstanie.
+// Zgłoszenie „bez raportu” (od 1 do 5 pełnych miesięcy, wyslane.bezRaportu) ma własne teksty. Stan bierze z wyniku,
+// z którego powstał wysłany ZIP (`wyslane`), a nie z bieżącego `wynik`: gdy żądanie trwało, klient mógł zmienić dane,
+// a ekran ma opisywać to, co wysłano.
+function pokazWyslane(wyslane) {
   widok6 = "wyslane";
-  const ogolny = zestaw.tryb === "ogolny";
-  const klucz = wyslanePotwierdzenie ? (ogolny ? "wyslane_potwierdzenie_ogolny" : "wyslane_potwierdzenie") : (ogolny ? "wyslane_bez_potwierdzenia_ogolny" : "wyslane_bez_potwierdzenia");
+  const ogolny = zestaw.tryb === "ogolny" && !zestawZImportemWSilniku(zestaw);
+  const klucz = wyslane.bezRaportu
+    ? (wyslanePotwierdzenie ? "wyslane_potwierdzenie_bez_raportu" : "wyslane_bez_potwierdzenia_bez_raportu")
+    : wyslanePotwierdzenie ? (ogolny ? "wyslane_potwierdzenie_ogolny" : "wyslane_potwierdzenie") : (ogolny ? "wyslane_bez_potwierdzenia_ogolny" : "wyslane_bez_potwierdzenia");
   const [przed, po] = TEKSTY[klucz].split("{adres}");
   $("#wyslane-potwierdzenie").replaceChildren(przed, el("strong", { klasa: "adres", tekst: wyslanyAdres }), po);
   // Nad paskiem postępu zamiast numeru kroku napis „Gotowe”.
@@ -1549,7 +1585,7 @@ async function wyslij() {
       bezPotwierdzenia = t(w.klucz, { adres: adres.adres });
       pokazWysylke();
       $("#w-bez-potwierdzenia").focus();
-    } else pokazWyslane();
+    } else pokazWyslane(gotowy.wynik);
     return;
   }
   // Każda próba wysłania wiadomości ma nowy numer; ZIP z nowym numerem powstaje od razu.
@@ -1610,7 +1646,7 @@ function przelicz() {
   uniewaznijZip();
   try {
     if (bladZestawu) throw new Error("zestaw niedostepny");
-    wynik = zlozZgloszenieZestawu({
+    wynik = zlozZgloszenieDoWyslania({
       zestaw,
       formularz: zbierzFormularz(),
       numer: NUMER,
@@ -1637,6 +1673,7 @@ function przelicz() {
     console.error(blad);
     pokazBladLogiki();
   }
+  ustawTekstyBezRaportu();
   ustawBlokadeOdczytu();
   odswiezKomunikatKroku();
   if (aktualnyKrok >= 5) zbudujZip();
@@ -1652,6 +1689,16 @@ function pokazBladLogiki() {
   bladLogiki = true;
   $("#blokady").replaceChildren(komunikat("blad", t(kluczBleduNieznanego())));
   schowajPotwierdzenieZapisu();
+}
+
+// Teksty „bez raportu” (od 1 do 5 pełnych miesięcy w trybie Taurona albo przy układzie z importem w silniku): wstęp
+// kroku 4, zdanie przy zgodzie i pomoc pola adresu zamieniają brzmienie (data-tekst-bez-raportu), a ramka na górze
+// kroku 5 jest widoczna. Stan liczy wynik zgłoszenia (bezRaportu), przy każdym przeliczeniu od nowa, więc teksty idą
+// za zmianą plików w obie strony; bez wyniku (błąd logiki) wracają teksty podstawowe.
+function ustawTekstyBezRaportu() {
+  const bezRaportu = Boolean(wynik?.bezRaportu);
+  for (const e of $$("[data-tekst-bez-raportu]")) e.textContent = TEKSTY[bezRaportu ? e.dataset.tekstBezRaportu : e.dataset.tekst];
+  pokaz($("#sprawdzenie-bez-raportu"), bezRaportu);
 }
 
 // Zmiana pola przelicza zgłoszenie po 250 ms, ale ZIP i potwierdzenie zapisu tracą ważność od
@@ -1682,16 +1729,18 @@ function wpiszDatyZMiesiaca() {
 }
 
 // Liczba wpisana od przecinka („,3”) po wyjściu z pola dostaje zero na początku („0,3”); klient
-// widzi poprawioną wartość. Moduły dalej przyjmują tylko pełny zapis.
+// widzi poprawioną wartość. Moduły dalej przyjmują tylko pełny zapis. Pola cen przyjmują też minus
+// („-,5” -> „-0,5”): przy cenie stałej wpis dostaje zero i dopiero potem błąd ujemnej ceny, zamiast błędu formatu.
 function uzupelnijZero(pole) {
-  const z = zeroPrzedPrzecinkiem(pole.value);
+  const z = zeroPrzedPrzecinkiem(pole.value, { minus: pole.matches("#p-cena, [data-strefa]") });
   if (z !== pole.value) pole.value = z;
 }
 
 // Cena po wyjściu z pola: poprawna wartość w postaci z co najmniej dwoma miejscami i przecinkiem
-// („1” -> „1,00”); błędna zostaje tak, jak ją wpisano, przy niej stoi komunikat.
+// („1” -> „1,00”, przy cenie dynamicznej „− 0,3” -> „-0,30”); błędna zostaje tak, jak ją wpisano, przy
+// niej stoi komunikat.
 function uzupelnijCene(pole) {
-  const c = czytajCene(pole.value);
+  const c = czytajCene(pole.value, { dynamiczna: wybrane("rodzaj_ceny") === "dynamiczna" });
   if (c.ok) pole.value = c.wartosc.replace(".", ",");
 }
 
@@ -1708,7 +1757,8 @@ function zmianaPola(z) {
   // niczego nie kasuje.
   if (pole.name === "sprzedawca" && pole.value === "pstryk") $('input[name="rodzaj_ceny"][value="dynamiczna"]').checked = true;
   if (pole.id === "p-okres-inny" && pole.checked) wpiszDatyZMiesiaca();
-  if (pole.matches('input[inputmode="decimal"]')) uzupelnijZero(pole);
+  // Pole ceny dynamicznej ma inputmode „text” (minus na klawiaturze iOS), a zero przed przecinkiem dostaje jak pola z „decimal”.
+  if (pole.matches('input[inputmode="decimal"], #p-cena')) uzupelnijZero(pole);
   if (pole.matches("#p-cena, [data-strefa]")) uzupelnijCene(pole);
   if (["taryfa", "cena_tryb", "rodzaj_ceny", "sprzedawca"].includes(pole.name)) zbudujPolaCen();
   przelicz();
@@ -1759,26 +1809,32 @@ function pokazLicznik(pole, licznik) {
   licznik.textContent = t("komentarz_licznik", { n: przygotujKomentarz(pole.value).dlugosc });
 }
 
-// Rysunek faktury pokazuje fakturę Taurona, więc jest widoczny w trybie Taurona i w trybie ogólnym przy
-// operatorze Tauron Dystrybucja. To jedyne miejsce z tym warunkiem.
+// Rysunek faktury pokazuje fakturę Tauron Sprzedaż, więc jest widoczny w trybie Taurona i w trybie ogólnym przy
+// operatorze Tauron Dystrybucja, ale tylko gdy sprzedawca nie jest wybrany albo jest nim Tauron Sprzedaż: faktura
+// Pstryka, PGE Obrotu, Enei i innych sprzedawców wygląda inaczej, a podpowiedzi przy polach opisują ją słowami.
+// Wybór sprzedawcy jest czytany przy każdym przeliczeniu (przelicz wywołuje ustawTrybStrony), więc rysunek, numery
+// pól i teksty bez odsyłacza do rysunku idą za wyborem w obie strony. Sam warunek jest w rysunekFakturyWidoczny.
 function rysunekWidoczny() {
-  return zestaw.tryb !== "ogolny" || zestaw.operator === "tauron_dystrybucja";
+  return rysunekFakturyWidoczny({ tryb: zestaw.tryb, operator: zestaw.operator, sprzedawca: wybrane("sprzedawca") });
 }
 
 // Teksty i elementy, które zależą od trybu zgłoszenia albo od widoczności rysunku faktury. Od trybu:
-// brzmienia z końcówką _ogolny (data-tekst-ogolny), zdanie o plikach w kroku 6 i potwierdzenie klienta
-// w kroku 5. Od widoczności rysunku: sam rysunek, numery pól w krokach 2 i 3 (te same co na rysunku)
-// oraz trzy podpowiedzi, które odsyłają do numerów na rysunku (data-tekst-bez-rysunku: brzmienie
-// _ogolny, gdy rysunku nie ma).
+// brzmienia z końcówką _ogolny (data-tekst-ogolny), zdanie o plikach w kroku 6 i blok „co dalej” z potwierdzeniem
+// klienta w kroku 5. Ten blok jest tylko w trybie ogólnym i nie przy układzie z importem w silniku
+// (zestawZImportemWSilniku): takie zgłoszenie nie ma czego obiecywać ani potwierdzać. „ogolny &&” jest potrzebne,
+// bo zestawZImportemWSilniku w trybie Taurona zwraca false, a blok ma być wtedy schowany.
+// Od widoczności rysunku: sam rysunek, numery pól w krokach 2 i 3 (te same co na rysunku)
+// oraz podpowiedzi, które odsyłają do numerów na rysunku (data-tekst-bez-rysunku: brzmienie _ogolny, gdy rysunku
+// nie ma). Brzmienie elementu wybiera jedna pętla i jedna funkcja (kluczBrzmienia): wstęp faktury i pomoc o
+// systemie rozliczenia mają oba atrybuty i biorą brzmienie _ogolny, gdy tryb jest ogólny ALBO rysunku nie ma.
 function ustawTrybStrony() {
   const ogolny = zestaw.tryb === "ogolny";
   const bezRysunku = !rysunekWidoczny();
-  for (const e of $$("[data-tekst-ogolny]")) e.textContent = TEKSTY[ogolny ? e.dataset.tekstOgolny : e.dataset.tekst];
-  for (const e of $$("[data-tekst-bez-rysunku]")) e.textContent = TEKSTY[bezRysunku ? e.dataset.tekstBezRysunku : e.dataset.tekst];
+  for (const e of $$("[data-tekst-ogolny], [data-tekst-bez-rysunku]")) e.textContent = TEKSTY[kluczBrzmienia(e.dataset, { ogolny, bezRysunku })];
   $("#wysylka-co").replaceChildren(...zdanieZNumerem(ogolny ? "wysylka_co_ogolny" : "wysylka_co"));
-  pokaz($("#ogolny-potwierdzenie-blok"), ogolny);
+  pokaz($("#ogolny-potwierdzenie-blok"), ogolny && !zestawZImportemWSilniku(zestaw));
   // Pole potwierdzenia tylko przy pliku o nieznanym układzie: pliki układów rozpoznanych mają stałe kolumny
-  // i klient nie ma czego potwierdzać (tekst ogolny_co_dalej zostaje).
+  // i klient nie ma czego potwierdzać (przy eLiczniku zostaje sam tekst ogolny_co_dalej).
   pokaz($("#ogolny-potwierdzenie-pole"), ogolny && zestaw.uklad === "nieznany");
   // Rysunek jest w krokach 2 i 3 i ma w obu ten sam warunek; numery pól idą za nim.
   for (const r of $$("details.rysunek-pokaz")) pokaz(r, !bezRysunku);

@@ -86,6 +86,77 @@ export function wstawkiZakresu(zakres, nazwyMiesiecy) {
   return { n: zakres.ciag_miesiace, od: miesiac(zakres.ciag_od), do: miesiac(zakres.ciag_do) };
 }
 
+// Układy plików trybu ogólnego, które program po stronie ProsumentLab czyta sam i liczy z nich raport:
+// plik z eBOK PGE i arkusz z portalu Enei. Pozostałe układy (nieznany i plik z przycisku „Pobierz dane”
+// w eLiczniku) ktoś najpierw ogląda i dopiero wtedy mówi klientowi, czy raport powstanie.
+const UKLADY_Z_IMPORTEM = new Set(["pge_ebok", "enea_portal"]);
+
+/**
+ * Czy zestaw ma układ, którego import jest w silniku raportu. Prawda tylko dla zestawu trybu ogólnego,
+ * w którym układ to `pge_ebok` albo `enea_portal`. Wszystkie przyjęte pliki zestawu mają ten sam układ
+ * (plik innego układu jest odrzucony jako `tryb_mieszany`), więc wystarczy układ zestawu. Zestaw w trybie
+ * Taurona, pusty zestaw i brak zestawu to fałsz. Od tej odpowiedzi zależy, czy klient dostaje teksty
+ * „obsługa dopiero w przygotowaniu” trybu ogólnego, czy te same co w trybie Taurona.
+ */
+export function zestawZImportemWSilniku(zestaw) {
+  return zestaw?.tryb === "ogolny" && UKLADY_Z_IMPORTEM.has(zestaw.uklad);
+}
+
+/**
+ * Stan zakresu zgłoszenia, który zależy od liczby pełnych miesięcy. Obliczenia sprawdzamy, porównując wynik
+ * silnika z fakturą za miesiąc z pliku, więc dane bez pełnego miesiąca nic nie dają, a dane za 1–5 pełnych
+ * miesięcy dają tylko takie porównanie, bez raportu. Zakres liczy silnik tylko w trybie Taurona i przy
+ * układach z importem w silniku (zestawZImportemWSilniku). `zakres` to zakres zgłoszenia (`zakres` wyniku
+ * zlozZgloszenieZestawu albo zestawu). Zwraca:
+ * - "brak": żaden pełny miesiąc, „Dalej” w kroku 1 stoi, a zapisu i wysyłki nie ma;
+ * - "bez_raportu": od 1 do 5 pełnych miesięcy z rzędu (klasyfikacja `za_krotki`), wysyłka jest możliwa,
+ *   ale raportu z takich danych nie przygotujemy;
+ * - "raport": 6 i więcej pełnych miesięcy z rzędu (wynik wstępny albo raport);
+ * - null: zakresu nie liczy silnik albo go nie ma (układy `nieznany` i `elicznik_dane`, brak plików, jeden
+ *   kierunek energii), więc ta funkcja nic nie zmienia. Jeden kierunek energii w układzie z importem blokuje
+ *   osobna funkcja `jedenKierunekEnergii`.
+ */
+export function stanZakresu(zestaw, zakres) {
+  const liczony = zestaw?.tryb === "tauron" || zestawZImportemWSilniku(zestaw);
+  if (!liczony || !zakres) return null;
+  if (zakres.pelne_miesiace === 0) return "brak";
+  return zakres.klasyfikacja === "za_krotki" ? "bez_raportu" : "raport";
+}
+
+/** Prawda, gdy żaden pełny miesiąc nie wchodzi do zakresu, a zakres liczy silnik (stanZakresu: "brak"). */
+export function bezPelnegoMiesiaca(zestaw, zakres) {
+  return stanZakresu(zestaw, zakres) === "brak";
+}
+
+/**
+ * Stan „bez raportu”: od 1 do 5 pełnych miesięcy z rzędu w trybie Taurona albo przy układzie z importem
+ * w silniku (stanZakresu: "bez_raportu"). Od niego zależą teksty od kroku 4 do ekranu po wysłaniu. Wywołuje ją
+ * zlozZgloszenieDoWyslania i kładzie wynik w polu `bezRaportu` zgłoszenia; strona czyta to pole, więc stanu nie liczy
+ * drugi raz, a teksty idą za zmianą plików w obie strony (każda zmiana składa zgłoszenie od nowa).
+ */
+export function bezRaportu(zestaw, zakres) {
+  return stanZakresu(zestaw, zakres) === "bez_raportu";
+}
+
+/**
+ * Prawda, gdy zestaw ma układ z importem w silniku (pge_ebok, enea_portal), a zakresu nie da się policzyć, bo nie
+ * ma doby z energią pobraną i oddaną naraz (jeden kierunek energii; uwaga ZAKRES_BRAK_KIERUNKU). Raportu z takich
+ * plików nie przygotujemy, a obliczeń nie ma z czym porównać, więc krok 1 się zatrzymuje, a zapisu i wysyłki nie ma.
+ * Zakres bez wyniku ma przy tych układach tylko jeszcze jedną przyczynę, brak przyjętego pliku (wtedy zestaw nie ma
+ * uwag i zatrzymanie jest dużo wcześniej). Plik o układzie `nieznany` tej blokady nie ma: jego zakres i kierunki
+ * ocenia ktoś po wysłaniu.
+ */
+export function jedenKierunekEnergii(zestaw) {
+  return zestawZImportemWSilniku(zestaw) && !zestaw.zakres && zestaw.uwagi.some((u) => u.kod === "ZAKRES_BRAK_KIERUNKU");
+}
+
+// Klucz tekstu zakresu w kroku 1 dla układu z importem w silniku: te same teksty co w trybie Taurona (zakres_*),
+// z tymi samymi wstawkami {n}, {od} i {do}.
+function kluczZakresuSilnika(zakres) {
+  if (zakres.pelne_miesiace === 0) return "zakres_brak";
+  return { raport: "zakres_raport", wynik_wstepny: "zakres_wstepny", za_krotki: "zakres_za_krotki" }[zakres.klasyfikacja];
+}
+
 /**
  * Składa zestaw z odczytanych plików (wyniki odczytajPlik w kolejności wyboru). Opcja `operator`:
  * operator wybrany przez klienta dla pliku `nieznany`.
@@ -176,10 +247,15 @@ export function zlozZestaw(odczytane, { operator = null } = {}) {
 
   const uwagi = analiza.uwagi.map((u) => ({ ...u, gdzie: "zakres" }));
   let zakresKlucz = "ogolny_zakres";
-  // Bez pełnego miesiąca: własny tekst trybu ogólnego (zakres_brak obiecuje wynik z danych, a plików
-  // w tych układach jeszcze nie przeliczamy).
-  if (analiza.zakres) zakresKlucz = analiza.zakres.pelne_miesiace === 0 ? "ogolny_zakres_brak" : "ogolny_zakres_miesiace";
-  else if (uwagi.some((u) => u.kod === "ZAKRES_BRAK_KIERUNKU")) zakresKlucz = "ogolny_zakres_kierunek";
+  // Układ z importem w silniku (pge_ebok, enea_portal) ma w kroku 1 te same teksty zakresu co tryb Taurona (zakres_raport,
+  // zakres_wstepny, zakres_za_krotki, zakres_brak): zakres ma tę samą klasyfikację (zakres.js), a bez pełnego miesiąca
+  // zakres_brak mówi, że raportu z takich danych nie będzie, i krok 1 się zatrzymuje. Pozostałe układy zostają przy tekstach
+  // trybu ogólnego, które nie obiecują wyniku: ogolny_zakres_brak (bez pełnego miesiąca, pliki można wysłać i tak) i
+  // ogolny_zakres_miesiace (pełne miesiące bez obietnicy raportu).
+  if (analiza.zakres) {
+    if (UKLADY_Z_IMPORTEM.has(uklad)) zakresKlucz = kluczZakresuSilnika(analiza.zakres);
+    else zakresKlucz = analiza.zakres.pelne_miesiace === 0 ? "ogolny_zakres_brak" : "ogolny_zakres_miesiace";
+  } else if (uwagi.some((u) => u.kod === "ZAKRES_BRAK_KIERUNKU")) zakresKlucz = "ogolny_zakres_kierunek";
 
   const operatorZgloszenia = uklad === "nieznany" ? (OPERATORZY.includes(operator) ? operator : null) : OPERATOR_UKLADU[uklad];
   const zatrzymania = [];

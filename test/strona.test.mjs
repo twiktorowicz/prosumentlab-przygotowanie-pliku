@@ -143,19 +143,45 @@ test("nieaktualny ZIP: zbudujZip odrzuca wynik starszej budowy, aktualnyZip go n
 });
 
 // Tryb ogólny bez odwołań do rysunku faktury i błąd wyboru z listy (zachowanie w przeglądarce sprawdza próba).
-test("rysunek faktury: jeden warunek widoczności rysunku steruje rysunkiem, numerami pól (.nr) i trzema podpowiedziami", () => {
-  assert.match(funkcja("rysunekWidoczny"), /return zestaw\.tryb !== "ogolny" \|\| zestaw\.operator === "tauron_dystrybucja";/);
+test("rysunek faktury: jeden warunek widoczności rysunku steruje rysunkiem, numerami pól (.nr) i podpowiedziami", () => {
+  // Warunek (tryb albo operator, sprzedawca niewybrany albo Tauron Sprzedaż) jest w jednej funkcji z app/lib (test formularz.test.mjs);
+  // strona tylko podaje jej tryb, operatora i wybór sprzedawcy.
+  assert.match(funkcja("rysunekWidoczny"), /return rysunekFakturyWidoczny\(\{ tryb: zestaw\.tryb, operator: zestaw\.operator, sprzedawca: wybrane\("sprzedawca"\) \}\);/);
+  // Widok jest przeliczany po każdej zmianie pola (także sprzedawcy): zmianaPola kończy się przelicz, a ten wywołuje ustawTrybStrony.
+  assert.match(funkcja("przelicz"), /ustawTrybStrony\(\);/);
+  assert.match(funkcja("zmianaPola"), /\n  przelicz\(\);$/);
   const tryb = funkcja("ustawTrybStrony");
   assert.match(tryb, /const bezRysunku = !rysunekWidoczny\(\);/);
   assert.match(tryb, /for \(const r of \$\$\("details\.rysunek-pokaz"\)\) pokaz\(r, !bezRysunku\);/);
   assert.match(tryb, /for \(const n of \$\$\("\.nr"\)\) pokaz\(n, !bezRysunku\);/);
-  assert.match(tryb, /\$\$\("\[data-tekst-bez-rysunku\]"\)\) e\.textContent = TEKSTY\[bezRysunku \? e\.dataset\.tekstBezRysunku : e\.dataset\.tekst\]/);
-  // Warunek jest tylko w rysunekWidoczny: nigdzie indziej nie ma porównania z operatorem Tauron Dystrybucja przy rysunku.
-  assert.equal(MAIN.split('"tauron_dystrybucja"').length - 1, 2, "warunek rysunku w jednym miejscu (plus lista operatorów)");
+  // Brzmienia: jedna pętla po elementach z którymkolwiek z dwóch atrybutów i jeden wybór klucza (kluczBrzmienia),
+  // bez osobnych pętli po data-tekst-ogolny i data-tekst-bez-rysunku, z których druga nadpisałaby pierwszą.
+  assert.match(tryb, /for \(const e of \$\$\("\[data-tekst-ogolny\], \[data-tekst-bez-rysunku\]"\)\) e\.textContent = TEKSTY\[kluczBrzmienia\(e\.dataset, \{ ogolny, bezRysunku \}\)\];/);
+  assert.equal(tryb.split("tekstBezRysunku").length - 1, 0, "atrybuty czyta tylko kluczBrzmienia");
+  assert.equal(tryb.split("tekstOgolny").length - 1, 0, "atrybuty czyta tylko kluczBrzmienia");
+  // Wstęp faktury i pomoc o systemie rozliczenia mają oba atrybuty z tym samym brzmieniem _ogolny.
+  for (const klucz of ["faktura_wstep", "pomoc_system"]) {
+    assert.match(HTML, new RegExp(`<p data-tekst="${klucz}" data-tekst-ogolny="${klucz}_ogolny" data-tekst-bez-rysunku="${klucz}_ogolny"></p>`), klucz);
+  }
+  // Pomoc o cenie dynamicznej: oba atrybuty z tym samym brzmieniem _ogolny, obok warunku rodzaju ceny (przy innym
+  // sprzedawcy niż Tauron Sprzedaż zdanie o fakturze Taurona stałoby obok podpowiedzi o fakturze tego sprzedawcy).
+  assert.match(HTML, /<p data-tekst="pomoc_cena_dynamiczna" data-tekst-ogolny="pomoc_cena_dynamiczna_ogolny" data-tekst-bez-rysunku="pomoc_cena_dynamiczna_ogolny" data-warunek="rodzaj_ceny=dynamiczna" hidden><\/p>/);
+  // Warunek jest tylko w rysunekFakturyWidoczny: w main.js zostaje tylko lista operatorów z „tauron_dystrybucja”.
+  assert.equal(MAIN.split('"tauron_dystrybucja"').length - 1, 1, "operator Tauron Dystrybucja tylko na liście operatorów");
   // Wszystkie numery pól są w krokach 2 i 3, więc ten jeden przebieg obejmuje każdy z nich.
   const poza = HTML.replace(/<section class="krok" id="krok-(?:faktura|cena)"[\s\S]*?<\/section>/g, "");
   assert.notEqual(poza, HTML);
   assert.doesNotMatch(poza, /class="nr"/);
+});
+
+// Zgłoszenie z układem, który silnik czyta sam (pge_ebok, enea_portal), nie dostaje ani bloku „co dalej” z potwierdzeniem
+// w kroku 5, ani ekranu po wysłaniu z obietnicą raportu „później”: oba miejsca pytają tę samą funkcję (zachowanie w próbie).
+test("tryb ogólny z układem z importem w silniku: krok 5 i ekran po wysłaniu pytają zestawZImportemWSilniku", () => {
+  // „ogolny &&” zostaje: zestawZImportemWSilniku wymaga trybu ogólnego, więc w trybie Taurona zwraca false, a samo
+  // negowanie pokazałoby blok „co dalej” z potwierdzeniem też tam.
+  assert.match(funkcja("ustawTrybStrony"), /pokaz\(\$\("#ogolny-potwierdzenie-blok"\), ogolny && !zestawZImportemWSilniku\(zestaw\)\);/);
+  assert.match(funkcja("ustawTrybStrony"), /const ogolny = zestaw\.tryb === "ogolny";/);
+  assert.match(funkcja("pokazWyslane"), /const ogolny = zestaw\.tryb === "ogolny" && !zestawZImportemWSilniku\(zestaw\);/);
 });
 
 test("blad_nieznany: jedna funkcja wybiera tekst (poza trybem Taurona, także w trybie nieznanym, tekst ogólny) dla pliku, kroku 1 i błędu logiki", () => {
@@ -175,4 +201,78 @@ test("błąd wyboru okresu produkcji: lista okresów liczona od nowa w przelicz,
   const przelicz = funkcja("przelicz");
   assert.match(przelicz, /if \(bladWyboruOkresuProdukcji\(wynik\)\) zbudujListeOkresuProdukcji\(\);/);
   assert.ok(przelicz.indexOf("zbudujListeOkresuProdukcji()") < przelicz.indexOf("pokazPola()"));
+});
+
+test("wersja 0.3.3 po odbiorze: nazwa pola grupy taryfowej idzie za rodzajem ceny, a uwaga Pstryka z ceną stałą ma dwa warunki w dwóch elementach", () => {
+  // Legenda grupy taryfowej: dwa elementy z warunkami rodzaju ceny (jak legenda ceny), więc czytnik ekranu
+  // dostaje tylko widoczną, aktualną nazwę; schowany element nie wchodzi do nazwy pola.
+  assert.match(HTML, /<legend><span class="nr" aria-hidden="true">4<\/span><span data-tekst="faktura_taryfa" data-warunek="rodzaj_ceny!=dynamiczna"><\/span><span data-tekst="faktura_taryfa_dynamiczna" data-warunek="rodzaj_ceny=dynamiczna" hidden><\/span><\/legend>/);
+  assert.equal(HTML.split("taryfa_przy_dynamicznej").length - 1, 0, "zdanie przy cenie dynamicznej usunięte ze strony");
+  // Uwaga Pstryka: obwoluta z warunkiem sprzedawcy, w niej uwaga z warunkiem rodzaju ceny, pod pytaniem o rodzaj ceny.
+  const pytanie = HTML.match(/<fieldset class="pole" data-pole="rodzaj_ceny"[\s\S]*?<\/fieldset>/)[0];
+  assert.match(pytanie, /<div class="opcje"><\/div>\s*<div data-warunek="sprzedawca=pstryk" hidden>\s*<p class="uwaga" data-tekst="pstryk_cena_stala" data-warunek="rodzaj_ceny=stala" hidden><\/p>\s*<\/div>\s*<p class="blad" hidden><\/p>/);
+  assert.equal(HTML.split('data-tekst="pstryk_cena_stala"').length - 1, 1, "uwaga stoi na stronie raz");
+  // Uwaga niczego nie zatrzymuje: ma klasę uwaga (nie blad), a kod strony jej nie zna, więc nie trafia do plików zgłoszenia.
+  assert.equal(KOD.includes("pstryk_cena_stala"), false, "kod strony nie zna tej uwagi: steruje nią tylko data-warunek");
+});
+
+test("wersja 0.3.3, zgłoszenia bez raportu: krok 3 ma jedno ostrzeżenie o brakach (tylko pola kroku 3), krok 2 jedno (pola kroku 2), zdania o kroku „Faktura” nie ma", () => {
+  const krok3 = HTML.match(/<section class="krok" id="krok-cena"[\s\S]*?<\/section>/)[0];
+  assert.match(krok3, /<\/div>\s*<p class="uwaga" id="faktura-brak" hidden><\/p>\s*<\/section>$/);
+  const krok2 = HTML.match(/<section class="krok" id="krok-faktura"[\s\S]*?<\/section>/)[0];
+  assert.equal(krok2.split("faktura-brak").length - 1, 1, "krok 2 ma tylko ostrzeżenie faktura-brak-krok2");
+  assert.match(krok2, /id="faktura-brak-krok2"/);
+  assert.equal(HTML.includes("faktura-brak-w-kroku-faktura"), false, "element zdania o kroku „Faktura” usunięty");
+  assert.equal(MAIN.includes("faktura_brak_w_kroku_faktura") || MAIN.includes("brakWKrokuFaktura"), false, "logika zdania usunięta");
+  // Każde ostrzeżenie dostaje tylko pola swojego kroku (brakiKroku), nazwy pól z pola_nazwy.
+  assert.match(KOD, /const nazwyBrakow = \(pola\) => pola\.map\(\(p\) => TEKSTY\.pola_nazwy\[p\] \?\? p\)/);
+  assert.match(KOD, /\[\[2, "#faktura-brak-krok2"\], \[3, "#faktura-brak"\]\]/);
+  assert.match(KOD, /brakiKroku\(brak\.pola, krok\)/);
+});
+
+test("wersja 0.3.3, zgłoszenia bez raportu: „Dalej” w krokach 1, 2 i 3 sprawdza braki i brak pełnego miesiąca, a strona składa zgłoszenie funkcją z blokadami danych", () => {
+  const blad = funkcja("bladKroku");
+  assert.match(blad, /bezPelnegoMiesiaca\(zestaw, wynik\.zakres\)\) return \{ tekst: t\("zakres_brak"\), fokus: komunikat \}/);
+  assert.match(blad, /brakiKroku\(wynik\?\.brakujace \?\? \[\], n\)/);
+  assert.match(blad, /t\("faktura_brak_obowiazkowych", \{ pola: nazwyBrakow\(brakujace\) \}\)/);
+  // Zapis i wysyłka: zgłoszenie składa funkcja z blokadami zakresu i braków, nie sama funkcja formatu.
+  assert.match(funkcja("przelicz"), /wynik = zlozZgloszenieDoWyslania\(\{/);
+  assert.equal(KOD.includes("zlozZgloszenieZestawu"), false);
+  // Przyczyny blokad mają tekst przy zapisie i wysyłce w kroku 6.
+  const wysylka = funkcja("pokazWysylke");
+  assert.match(wysylka, /wynik\.powod === "brak_zakresu"\) tresc = t\("zakres_brak"\)/);
+  assert.match(wysylka, /wynik\.powod === "brak_danych"\) tresc = t\("faktura_brak_obowiazkowych"/);
+});
+
+test("wersja 0.3.3, zgłoszenia bez raportu: stan „bez raportu” liczy tylko wynik zgłoszenia, a ekran po wysłaniu i teksty kroków 4–6 idą za nim", () => {
+  assert.match(funkcja("ustawTekstyBezRaportu"), /Boolean\(wynik\?\.bezRaportu\)/);
+  assert.match(funkcja("ustawTekstyBezRaportu"), /TEKSTY\[bezRaportu \? e\.dataset\.tekstBezRaportu : e\.dataset\.tekst\]/);
+  assert.match(funkcja("przelicz"), /ustawTekstyBezRaportu\(\);/);
+  // Ekran po wysłaniu bierze stan z wyniku, z którego powstał wysłany ZIP (argument), a nie z bieżącego `wynik`: klient
+  // mógł zmienić dane, gdy żądanie trwało.
+  assert.ok(MAIN.includes("\nfunction pokazWyslane(wyslane) {"));
+  assert.match(funkcja("pokazWyslane"), /wyslane\.bezRaportu/);
+  assert.equal(funkcja("pokazWyslane").includes("wynik"), false, "ekran po wysłaniu nie czyta bieżącego wyniku");
+  assert.match(funkcja("wyslij"), /pokazWyslane\(gotowy\.wynik\)/);
+  // Warunek stanu nie jest powtórzony w kodzie strony (jedna funkcja w lib).
+  assert.equal(KOD.includes("bezRaportu("), false);
+  assert.equal(KOD.includes("stanZakresu"), false);
+  // Ramka kroku 5 stoi na górze kroku, tuż pod komunikatem kreatora, i ma wygląd uwagi.
+  const krok5 = HTML.match(/<section class="krok" id="krok-sprawdzenie"[\s\S]*?<\/section>/)[0];
+  assert.match(krok5, /<h1[^>]*><\/h1>\s*<p class="blad kreator-komunikat"[^>]*><\/p>\s*<p class="uwaga" id="sprawdzenie-bez-raportu" data-tekst="sprawdzenie_bez_raportu" hidden><\/p>/);
+});
+
+test("wersja 0.3.3, opusty przy krótkich danych i jeden kierunek: „Dalej” stoi w kroku 2 i w kroku 1, a powody mają tekst w kroku 6", () => {
+  const blad = funkcja("bladKroku");
+  // Krok 1: jeden kierunek energii w pliku układu z importem, tekst jak przy zakresie.
+  assert.match(blad, /jedenKierunekEnergii\(zestaw\)\) return \{ tekst: t\("ogolny_zakres_kierunek"\), fokus: komunikat \}/);
+  // Krok 2: opusty przy 1–5 pełnych miesiącach, tekst z 28.3a, fokus na pytaniu o system rozliczenia.
+  assert.match(blad, /wynik\?\.opustyZaKrotko\) return \{ tekst: t\("faktura_opusty_za_krotko"\), fokus: poleDoFokusu\(/);
+  // Krok 6: te same teksty przy zapisie i wysyłce.
+  const wysylka = funkcja("pokazWysylke");
+  assert.match(wysylka, /wynik\.powod === "brak_kierunku"\) tresc = t\("ogolny_zakres_kierunek"\)/);
+  assert.match(wysylka, /wynik\.powod === "opusty_za_krotko"\) tresc = t\("faktura_opusty_za_krotko"\)/);
+  // Warunków nie powtarza strona: stan i powód liczy zlozZgloszenieDoWyslania.
+  assert.equal(KOD.includes("stanZakresu"), false);
+  assert.equal(KOD.includes("opusty() &&"), false);
 });

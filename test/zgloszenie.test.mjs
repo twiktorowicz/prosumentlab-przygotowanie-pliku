@@ -362,7 +362,7 @@ test("system opustów: faktury.json tylko z operatorem i systemem, uwaga FAKTURA
 test("uwagi o nietypowej cenie i długim okresie trafiają do zgloszenie.json i nie blokują zapisu", async () => {
   const w = await przygotujZgloszenie({
     pliki: [generuj(N1).surowy],
-    formularz: { faktura: { ...FAKTURA, okres_od: "2025-04-01", okres_do: "2025-06-07", rodzaj_ceny: "dynamiczna", cena_energii_netto_zl_kwh: "2,10" } },
+    formularz: { faktura: { ...FAKTURA, okres_od: "2025-04-01", okres_do: "2025-06-07", rodzaj_ceny: "dynamiczna", cena_energii_netto_zl_kwh: "3,50" } },
     numer: NUMER,
     utworzono: DATA,
   });
@@ -373,6 +373,24 @@ test("uwagi o nietypowej cenie i długim okresie trafiają do zgloszenie.json i 
     { kod: "FAKTURA_OKRES_DLUGI", gdzie: "raport" },
     { kod: "FAKTURA_CENA_NIETYPOWA", gdzie: "raport" },
   ]);
+});
+
+// Ujemna cena dynamiczna: klucze faktury.json bez zmian, cena z minusem ASCII na początku; przy cenie stałej błąd pola.
+test("ujemna cena dynamiczna trafia do faktury.json z minusem ASCII, bez uwagi; przy cenie stałej blokuje zapis", async () => {
+  const wejscie = (rodzaj, cena) => ({
+    pliki: [generuj(N1).surowy],
+    formularz: { faktura: { ...FAKTURA, rodzaj_ceny: rodzaj, cena_energii_netto_zl_kwh: cena } },
+    numer: NUMER,
+    utworzono: DATA,
+  });
+  const ujemna = await przygotujZgloszenie(wejscie("dynamiczna", "\u2212 0,351"));
+  assert.equal(ujemna.moznaZapisac, true);
+  assert.deepEqual(ujemna.bledyPol, []);
+  assert.equal(jsonPliku(ujemna, "faktury.json").raport.cena_energii_netto_zl_kwh, "-0.351");
+  assert.ok(!jsonPliku(ujemna, "zgloszenie.json").uwagi.some((u) => u.kod === "FAKTURA_CENA_NIETYPOWA"));
+  const stala = await przygotujZgloszenie(wejscie("stala", "-0,351"));
+  assert.equal(stala.moznaZapisac, false);
+  assert.deepEqual(stala.bledyPol.map((b) => [b.pole, b.kod]), [["cena_energii_netto_zl_kwh", "faktura_cena_ujemna"]]);
 });
 
 test("uwaga o kolejności cen w strefach trafia do zgloszenie.json i nie blokuje zapisu", async () => {
@@ -408,7 +426,7 @@ const nieStarsza = (w, min) => {
   return true;
 };
 
-test("wersja narzędzia w zgloszenie.json: postać x.y.z, 0.3.2, nie starsza niż 0.2.0", async () => {
+test("wersja narzędzia w zgloszenie.json: postać x.y.z, 0.3.3, nie starsza niż 0.2.0", async () => {
   assert.equal(nieStarsza("0.2.0", "0.2.0"), true);
   assert.equal(nieStarsza("0.10.0", "0.2.0"), true, "liczby, nie tekst");
   assert.equal(nieStarsza("1.0.0", "0.2.0"), true);
@@ -418,7 +436,7 @@ test("wersja narzędzia w zgloszenie.json: postać x.y.z, 0.3.2, nie starsza ni�
   const narzedzie = jsonPliku(w, "zgloszenie.json").narzedzie;
   assert.equal(narzedzie, WERSJA);
   assert.ok(nieStarsza(narzedzie, "0.2.0"), `wersja ${narzedzie}`);
-  assert.equal(WERSJA, "0.3.2");
+  assert.equal(WERSJA, "0.3.3");
 });
 
 test("okres z przyszłości względem dnia utworzenia: błąd pola, zapis zablokowany", async () => {
@@ -489,11 +507,13 @@ test("podgląd: pierwsze 5 wierszy danych dokładnie jak w pliku wyjściowym, su
 // Przeliczony po zmianie wersji narzędzia na 0.3.2: znów różnią się tylko cyfry wersji w zgloszenie.json
 // i jego CRC w nagłówku lokalnym i we wpisie katalogu; sprawdzone cofnięciem wersji w kodzie, które dało
 // poprzedni skrót.
+// Przeliczony po zmianie wersji narzędzia na 0.3.3: tak samo; cofnięcie wersji w kodzie do 0.3.2 dało
+// poprzedni skrót (formularz scenariusza nie zawiera ceny ujemnej, więc ujemna cena nie zmienia ZIP-a).
 // Skrót jest zapisany w dwóch częściach, bo poprzedni miał 15 cyfr pod rząd, a straże repozytorium
 // (test/repo.test.mjs i gitleaks) nie przepuszczają ciągu 12 i więcej cyfr; podział zostaje.
 // Skrót ZIP-a bez kompresji dla scenariusza pełnego. Zmienił się tylko przez numery wersji formatu:
 // faktury.json 2 (było 1) i instalacja.json 3 (było 2); z dawnymi numerami wychodzi dawny skrót.
-const SKROT_SCENARIUSZA = "88a237683865" + "0e5d989c0fca52d9d4fb9bcab70a0151a9bab1af33d5307f8e72";
+const SKROT_SCENARIUSZA = "2c3991752a2c" + "be6b0a6fd695424a1ad15a51345bfa5c231fdb6b4fbe047c37d6";
 function scenariuszPelny() {
   return {
     pliki: [

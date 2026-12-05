@@ -29,7 +29,7 @@ import { doJson } from "./json.js";
 import { przygotujKomentarz } from "./komentarz.js";
 import { OPERATORZY } from "./ogolny.js";
 import { uwagiZestawu, zgloszenieOgolne } from "./ogolny-opis.js";
-import { przygotujZestaw } from "./ogolny-zestaw.js";
+import { bezRaportu, jedenKierunekEnergii, przygotujZestaw, stanZakresu } from "./ogolny-zestaw.js";
 import { okresWPelnychDobach } from "./zakres.js";
 import {
   blokadaPlikowJson, LIMIT_PLIKU_JSON, naglowekZgloszenia, nazwaZip, plikiFormularza, polaBezpiecznika, przygotujPliki, utworzZipZgloszenia,
@@ -171,7 +171,8 @@ export function zlozZgloszenieKomentarz({ komentarz, operator, odcisk, numer, ut
 
 /**
  * Zgłoszenie dla zestawu plików w dowolnym trybie: Taurona (zgloszenie.js), ogólnego albo bez
- * przyjętego pliku (zapis niemożliwy, powód brak_plikow).
+ * przyjętego pliku (zapis niemożliwy, powód brak_plikow). Składa zawartość ZIP-a i sprawdza ją pod względem
+ * formatu; to, czy zgłoszenie ma sens dla sprawdzenia obliczeń, ocenia zlozZgloszenieDoWyslania.
  */
 export function zlozZgloszenieZestawu({ zestaw, formularz, numer, utworzono, komentarz, potwierdzenie }) {
   if (zestaw.tryb === "ogolny") return zlozZgloszenieOgolne({ zestaw, formularz, numer, utworzono, komentarz, potwierdzenie });
@@ -183,6 +184,37 @@ export function zlozZgloszenieZestawu({ zestaw, formularz, numer, utworzono, kom
   const zOdczytu = zestaw.blokady.filter((b) => b.plik !== undefined);
   if (zOdczytu.length === 0) return { ...wynik, tryb: zestaw.tryb ?? null, zatrzymania: [] };
   return { ...wynik, tryb: zestaw.tryb ?? null, zatrzymania: [], blokady: [...zOdczytu, ...wynik.blokady], moznaZapisac: false, powod: "blokada" };
+}
+
+/**
+ * Zgłoszenie, które strona zapisuje i wysyła: zlozZgloszenieZestawu z blokadami danych więcej. Obliczenia
+ * sprawdzamy, porównując wynik silnika z fakturą za miesiąc z pliku, więc zgłoszenie bez danych z faktury albo
+ * bez pełnego miesiąca nic nie daje, a dane godzinowe to dane osobowe (minimalizacja). Gdy nie ma innej przyczyny,
+ * zapis i wysyłka są niemożliwe, jeśli:
+ * - w trybie Taurona albo przy układzie z importem w silniku żaden miesiąc nie jest pełny (powód `brak_zakresu`);
+ * - plik układu z importem ma tylko jeden kierunek energii (powód `brak_kierunku`);
+ * - system rozliczenia to opusty, a dane obejmują od 1 do 5 pełnych miesięcy (powód `opusty_za_krotko`): w opustach
+ *   nie ma danych z faktury do porównania, a raport potrzebuje co najmniej 6 miesięcy;
+ * - brakuje pola obowiązkowego z faktury, w każdym trybie (powód `brak_danych`). Lista `brakujace` pochodzi
+ *   z czytajFormularz, więc przy systemie opustów jest krótsza.
+ * To jest ostatnia bramka przed krokiem 6: „Dalej” zatrzymuje te same przyczyny już w kroku, w którym je
+ * widać, a ta funkcja pilnuje ich także wtedy, gdy klient dotarłby do kroku 6 inną drogą. Wynik niesie też
+ * `bezRaportu`: od 1 do 5 pełnych miesięcy (ogolny-zestaw.js, bezRaportu), od czego zależą teksty „bez raportu”
+ * od kroku 4 do ekranu po wysłaniu, i `opustyZaKrotko`: opusty przy takich danych (tekst pod pytaniem o system
+ * rozliczenia i zatrzymanie „Dalej” w kroku 2). Wiersz poleceń (narzedzia/przygotuj.mjs) składa ZIP bez tych blokad.
+ */
+export function zlozZgloszenieDoWyslania(opcje) {
+  const wynik = zlozZgloszenieZestawu(opcje);
+  const stan = stanZakresu(opcje.zestaw, wynik.zakres);
+  const bez = bezRaportu(opcje.zestaw, wynik.zakres);
+  const opusty = opcje.formularz?.faktura?.system_rozliczenia === "opusty";
+  const z = { ...wynik, bezRaportu: bez, opustyZaKrotko: bez && opusty };
+  if (!z.moznaZapisac) return z;
+  if (stan === "brak") return { ...z, moznaZapisac: false, powod: "brak_zakresu" };
+  if (jedenKierunekEnergii(opcje.zestaw)) return { ...z, moznaZapisac: false, powod: "brak_kierunku" };
+  if (z.opustyZaKrotko) return { ...z, moznaZapisac: false, powod: "opusty_za_krotko" };
+  if (z.brakujace.length > 0) return { ...z, moznaZapisac: false, powod: "brak_danych" };
+  return z;
 }
 
 /**

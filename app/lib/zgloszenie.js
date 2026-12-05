@@ -33,7 +33,7 @@ import { przygotujKomentarz } from "./komentarz.js";
 
 // Wersja narzędzia w zgloszenie.json, w tekście wersji i w adresie wydania na GitHubie. Skrypt
 // przyjmujący zgłoszenia odrzuca wersje starsze niż 0.2.0 (pierwsza z wysyłką przez stronę).
-export const WERSJA = "0.3.2";
+export const WERSJA = "0.3.3";
 export const ADRES = "raporty@prosumentlab.pl";
 // Najwięcej plików w jednym zgłoszeniu, w każdym trybie: miesięczny plik z portalu operatora daje
 // rok dopiero w dwunastu plikach. Skrypt przyjmujący ma ten sam limit (pomiary_1.csv … pomiary_12.csv).
