@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Czytnik arkusza XLSX: z bajtów pliku daje tabelę komórek-tekstów albo kod odrzucenia. Własny,
 // bez zależności; ZIP czyta odczyt-zip.js, XML xml.js, zapis liczb i dat arkusz-liczby.js.
 // Arkusz jest tylko innym źródłem tabeli: po odczycie obowiązują te same reguły co dla pliku

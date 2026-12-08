@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Obsługa strony narzędzia. Cała logika danych jest w app/lib/ (bez DOM); tu tylko:
 // odczyt plików wybranych przez klienta (raport z eLicznika, plik innego operatora, arkusz), lista
 // kolumn i decyzje klienta w trybie ogólnym, zebranie pól formularza, kreator z sześcioma krokami,
@@ -729,7 +730,7 @@ const UWAGI_ZAKRESU_Z_DATAMI = new Set(["ZAKRES_NIEPELNY", "ZAKRES_PRZERWA", "ZA
 // Teksty o pliku w trybie ogólnym, które moduły zwracają w `komunikaty` widoku pliku. Strona
 // ustawia je w kolejności z makiety: tekst o układzie na górze karty, zdanie o postaci pliku pod
 // listą kolumn, uwagi o kolumnach pod zdaniem i jednostką.
-const KLUCZE_UKLADU = [...Object.values(KLUCZE_UKLADOW), "ogolny_elicznik_raport"];
+const KLUCZE_UKLADU = Object.values(KLUCZE_UKLADOW);
 const KLUCZE_POSTACI_PLIKU = Object.values(KLUCZE_POSTACI);
 const KLUCZE_UWAG_KOLUMN = ["ogolny_naglowek_zastapiony", "ogolny_kod_pocztowy", "ogolny_brak_danych", "ogolny_brak_danych_usuniete", "ogolny_rola_powtorzona"];
 
@@ -907,7 +908,7 @@ const miesiacTekst = (rokMiesiac) => {
 };
 
 // Zakres w kroku 1. Tryb Taurona: raport, wynik wstępny, za krótki zakres albo brak pełnego miesiąca. Tryb ogólny:
-// tekst wskazany przez zestaw: przy układzie z importem w silniku (pge_ebok, enea_portal) te same teksty co w trybie
+// tekst wskazany przez zestaw: przy układzie z importem w silniku (pge_ebok, elicznik_dane, enea_portal) te same teksty co w trybie
 // Taurona, w pozostałych układach pełne miesiące bez obietnicy raportu, brak pełnego miesiąca, jeden kierunek
 // energii albo zakres, którego narzędzie nie liczy; uwagi o niepełnym zakresie, przerwie i zmianie taryfy są wspólne.
 function pokazZakres() {
@@ -1834,7 +1835,7 @@ function ustawTrybStrony() {
   $("#wysylka-co").replaceChildren(...zdanieZNumerem(ogolny ? "wysylka_co_ogolny" : "wysylka_co"));
   pokaz($("#ogolny-potwierdzenie-blok"), ogolny && !zestawZImportemWSilniku(zestaw));
   // Pole potwierdzenia tylko przy pliku o nieznanym układzie: pliki układów rozpoznanych mają stałe kolumny
-  // i klient nie ma czego potwierdzać (przy eLiczniku zostaje sam tekst ogolny_co_dalej).
+  // i klient nie ma czego potwierdzać (pliki układów z importem w silniku nie mają też tekstu ogolny_co_dalej).
   pokaz($("#ogolny-potwierdzenie-pole"), ogolny && zestaw.uklad === "nieznany");
   // Rysunek jest w krokach 2 i 3 i ma w obu ten sam warunek; numery pól idą za nim.
   for (const r of $$("details.rysunek-pokaz")) pokaz(r, !bezRysunku);

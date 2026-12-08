@@ -111,12 +111,12 @@ test("stanZakresu: brak pełnego miesiąca, bez raportu (1–5 miesięcy), rapor
   }
 });
 
-test("stanZakresu: układy nieznany i elicznik_dane, brak plików i brak zakresu bez zmian (null, bez blokady)", async () => {
+test("stanZakresu: plik „Pobierz dane” bez pełnego miesiąca to brak, układ nieznany, brak plików i brak zakresu bez zmian (null, bez blokady)", async () => {
   const eliczn = await przygotujZestaw([generujElicznikDane({ od: "2026-10-01", do: "2026-10-03" }).bajty]);
   assert.equal(eliczn.uklad, "elicznik_dane");
   assert.equal(eliczn.zakres.pelne_miesiace, 0);
-  assert.equal(stanZakresu(eliczn, eliczn.zakres), null);
-  assert.equal(bezPelnegoMiesiaca(eliczn, eliczn.zakres), false);
+  assert.equal(stanZakresu(eliczn, eliczn.zakres), "brak");
+  assert.equal(bezPelnegoMiesiaca(eliczn, eliczn.zakres), true);
   assert.equal(bezRaportu(eliczn, eliczn.zakres), false);
   const u = ukladNieznany({ od: "2026-10-01", do: "2026-10-03" });
   const nieznany = await przygotujZestaw([generujTabele({ naglowki: u.naglowki, wiersze: u.wiersze })], { operator: "inny" });
@@ -133,20 +133,22 @@ test("stanZakresu: układy nieznany i elicznik_dane, brak plików i brak zakresu
   assert.equal(bezRaportu(pge, pge.zakres), false);
 });
 
-test("zlozZgloszenieDoWyslania: żaden pełny miesiąc w trybie Taurona i w układach z importem wstrzymuje zapis, powód brak_zakresu", async () => {
+test("zlozZgloszenieDoWyslania: żaden pełny miesiąc w trybie Taurona i w układach z importem (PGE, Enea, „Pobierz dane”) wstrzymuje zapis, powód brak_zakresu", async () => {
   const e = await generujEneaPortal({ od: "2026-10-01", do: "2026-10-10" });
   for (const [nazwa, pliki] of [
     ["tauron", [rok("2026-10-01", "2026-10-10")]],
     ["pge_ebok", [generujPgeEbok({ od: "2026-10-01", do: "2026-10-10" }).bajty]],
     ["enea_portal", [e.xlsx]],
+    ["elicznik_dane", [generujElicznikDane({ od: "2026-10-01", do: "2026-10-03" }).bajty]],
   ]) {
     const { w } = await skladaj(pliki);
     assert.equal(w.moznaZapisac, false, nazwa);
     assert.equal(w.powod, "brak_zakresu", nazwa);
     assert.equal(w.bezRaportu, false, nazwa);
   }
-  // Układ eLicznik „Pobierz dane” bez pełnego miesiąca: bez zmian, zapis możliwy.
-  const { w } = await skladaj([generujElicznikDane({ od: "2026-10-01", do: "2026-10-03" }).bajty]);
+  // Plik o nieznanym układzie bez pełnego miesiąca: bez zmian, zapis możliwy (jego zakres ocenia ktoś po wysłaniu).
+  const k = ukladNieznany({ od: "2026-10-01", do: "2026-10-03" });
+  const { w } = await skladaj([generujTabele({ naglowki: k.naglowki, wiersze: k.wiersze })], KOMPLET, { operator: "inny" });
   assert.equal(w.moznaZapisac, true, w.powod);
 });
 
@@ -199,7 +201,7 @@ test("bezRaportu: pliki odczytane raz i złożone od nowa po zmianie listy dają
 
 // --- Punkt 4: tekst zakresu w kroku 1 ---------------------------------------------------------------------------
 
-test("zakresKlucz przy pge_ebok i enea_portal: teksty jak w trybie Taurona złożone przez tekst(), z formami liczby i wstawkami; nieznany i elicznik_dane bez zmian", async () => {
+test("zakresKlucz przy pge_ebok, enea_portal i elicznik_dane: teksty jak w trybie Taurona złożone przez tekst(), z formami liczby i wstawkami; nieznany bez zmian", async () => {
   const e = (od, doDnia) => generujEneaPortal({ od, do: doDnia }).then((x) => x.xlsx);
   const pge = (od, doDnia) => generujPgeEbok({ od, do: doDnia }).bajty;
   // Początek tekstu po złożeniu: forma liczby (pełny miesiąc, pełne miesiące, pełnych miesięcy) i wstawki {n}, {od}, {do}.
@@ -215,7 +217,8 @@ test("zakresKlucz przy pge_ebok i enea_portal: teksty jak w trybie Taurona zło�
     ["2026-05-01", "2026-10-31", "zakres_wstepny", WSTEPNY_6],
     ["2025-11-01", "2026-10-31", "zakres_raport", RAPORT_12],
   ];
-  for (const [uklad, generuj] of [["pge_ebok", async (od, doDnia) => pge(od, doDnia)], ["enea_portal", e]]) {
+  const elicznik = (od, doDnia) => generujElicznikDane({ od, do: doDnia }).bajty;
+  for (const [uklad, generuj] of [["pge_ebok", async (od, doDnia) => pge(od, doDnia)], ["enea_portal", e], ["elicznik_dane", async (od, doDnia) => elicznik(od, doDnia)]]) {
     for (const [od, doDnia, klucz, oczekiwany] of zakresy) {
       const z = await przygotujZestaw([await generuj(od, doDnia)]);
       const nazwa = `${uklad} ${od}..${doDnia}`;
@@ -230,9 +233,10 @@ test("zakresKlucz przy pge_ebok i enea_portal: teksty jak w trybie Taurona zło�
       else assert.ok(wstawki.n >= 1, nazwa);
     }
   }
-  const brak = await przygotujZestaw([generujElicznikDane({ od: "2026-10-01", do: "2026-10-03" }).bajty]);
+  const nieznanyPlik = (od, doDnia) => { const u = ukladNieznany({ od, do: doDnia }); return generujTabele({ naglowki: u.naglowki, wiersze: u.wiersze }); };
+  const brak = await przygotujZestaw([nieznanyPlik("2026-10-01", "2026-10-03")], { operator: "inny" });
   assert.equal(brak.zakresKlucz, "ogolny_zakres_brak");
-  const miesiac = await przygotujZestaw([generujElicznikDane({ od: "2026-10-01", do: "2026-10-31" }).bajty]);
+  const miesiac = await przygotujZestaw([nieznanyPlik("2026-10-01", "2026-10-31")], { operator: "inny" });
   assert.equal(miesiac.zakresKlucz, "ogolny_zakres_miesiace");
   assert.equal(tekst(TEKSTY, miesiac.zakresKlucz, wstawkiZakresu(miesiac.zakres, TEKSTY.miesiace_dopelniacz)).includes("{"), false);
 });
@@ -267,6 +271,7 @@ test("zlozZgloszenieDoWyslania: opusty przy 6 i więcej miesiącach, net-billing
     ["tauron 12", [rok("2025-11-01", "2026-10-31")]],
     ["pge 6", [generujPgeEbok({ od: "2026-05-01", do: "2026-10-31" }).bajty]],
     ["enea 6", [e6.xlsx]],
+    ["elicznik 6", [generujElicznikDane({ od: "2026-05-01", do: "2026-10-31" }).bajty]],
     ["tauron 6 z dwóch plików", [rok("2026-05-01", "2026-09-30"), rok("2026-10-01", "2026-10-31")]],
   ]) {
     const { w } = await skladaj(pliki, OPUSTY);
@@ -280,10 +285,11 @@ test("zlozZgloszenieDoWyslania: opusty przy 6 i więcej miesiącach, net-billing
     assert.equal(w.bezRaportu, true, system);
     assert.equal(w.opustyZaKrotko, false, system);
   }
-  // Układ eLicznik „Pobierz dane”: zakresu nie liczy silnik, opusty bez zmian.
-  const { w: elicznik } = await skladaj([generujElicznikDane({ od: "2026-10-01", do: "2026-10-31" }).bajty], OPUSTY);
-  assert.equal(elicznik.moznaZapisac, true, elicznik.powod);
-  assert.equal(elicznik.opustyZaKrotko, false);
+  // Plik o nieznanym układzie: zakresu nie liczy silnik, opusty bez zmian.
+  const u = ukladNieznany({ od: "2026-10-01", do: "2026-10-31" });
+  const { w: nieznany } = await skladaj([generujTabele({ naglowki: u.naglowki, wiersze: u.wiersze })], OPUSTY, { operator: "inny" });
+  assert.equal(nieznany.moznaZapisac, true, nieznany.powod);
+  assert.equal(nieznany.opustyZaKrotko, false);
   // Opusty bez pełnego miesiąca: ta sama blokada co przy net-billingu (brak_zakresu), nie opusty_za_krotko.
   const { w: brak } = await skladaj([rok("2026-10-01", "2026-10-10")], OPUSTY);
   assert.equal(brak.powod, "brak_zakresu");

@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Odczyt ZIP-a arkusza, bez zależności. Zapisem ZIP-ów zajmuje się zip.js; ten moduł tylko czyta
 // plik, który zapisał jakiś program, więc przyjmuje to, co programy zapisują, i odrzuca
 // to, czego czytnik nie obsługuje.

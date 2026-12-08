@@ -161,11 +161,13 @@ nim napis „Krok 2 z 6” i pasek postępu.
    z rysunkiem faktury z numerami pól.
 3. **Cena energii:** rodzaj ceny, rodzaj umowy (przy cenie stałej), grupa taryfowa z listą zależną
    od operatora, ceny z nazwami stref z taryfy i nieobowiązkowe opłaty stałe. System opustów
-   pomija ten krok. W trybie Taurona narzędzie porównuje wybraną grupę z etykietami stref w pliku
-   godzinowym (ostatni miesiąc ciągu pełnych miesięcy). Gdy nie pasują (np. etykiety G13 przy
+   pomija ten krok. W trybie Taurona i przy pliku z przycisku „Pobierz dane” w eLiczniku narzędzie
+   porównuje wybraną grupę z etykietami stref w pliku godzinowym (ostatni miesiąc ciągu pełnych
+   miesięcy; w pliku „Pobierz dane” po zamianie oznaczeń T1–T3 na nazwy stref, a sam plik w zgłoszeniu
+   zostaje bez zmian). Gdy nie pasują (np. etykiety G13 przy
    grupie G11), przy liście grup stoi błąd, „Dalej” zostaje w tym kroku, a zapis i wysyłka są
-   wstrzymane. Narzędzie nie zaznacza grupy samo i nie nazywa grupy z pliku. Tryb ogólny tego nie
-   sprawdza, bo etykiet innych operatorów nie zna.
+   wstrzymane. Narzędzie nie zaznacza grupy samo i nie nazywa grupy z pliku. Przy pozostałych
+   plikach trybu ogólnego tego nie sprawdza, bo etykiet innych operatorów nie zna.
 4. **Dodatkowe dane:** nieobowiązkowe odpowiedzi o instalacji, w tym roczna produkcja z okresem
    i oferta na magazyn energii. Gdy liczba ma za dużo cyfr przed przecinkiem, pod polem stoi
    osobny tekst błędu. Gdy cena z oferty wynosi mniej niż 500 zł albo więcej niż 10 000 zł za 1 kWh
@@ -495,4 +497,8 @@ Jak zgłosić lukę i którą wersję wspieramy, opisuje `SECURITY.md`.
 
 ## Licencja
 
-MIT, plik `LICENSE`.
+Od wersji 0.3.4 kod jest na licencji PolyForm Strict 1.0.0 (plik `LICENSE`). Możesz go czytać
+i uruchamiać w celach niekomercyjnych. Nie możesz go rozpowszechniać, zmieniać ani tworzyć na jego
+podstawie innych programów. Wersje od 0.1.0 do 0.3.3 zostają na licencji MIT. Z narzędzia na
+prosumentlab.pl może korzystać każdy, także firma, która przygotowuje swój plik. To streszczenie
+nie zastępuje tekstu licencji.

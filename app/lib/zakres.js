@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Kilka plików jednego zgłoszenia: ten sam punkt poboru, nakładanie się plików, pełne miesiące,
 // ciąg i klasyfikacja. Zakres tylko informuje; blokują wyłącznie różne punkty poboru
 // i sprzeczne wartości tej samej godziny.

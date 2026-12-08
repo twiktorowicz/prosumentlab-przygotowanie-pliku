@@ -207,19 +207,17 @@ test("20: bezpiecznik: opcja slowoPpe false wyłącza tylko regułę słowa, num
 
 // --- Punkt 21: elicznik_dane z jedną serią -------------------------------------------------------------
 
-test("21: elicznik_dane z jedną serią (tylko pobrana albo tylko oddana): brak klucza zakres, uwaga ZAKRES_BRAK_KIERUNKU, tekst ogolny_zakres_kierunek", async () => {
+test("21: elicznik_dane z jedną serią (tylko pobrana albo tylko oddana): plik odrzucony przy odczycie z blad_brak_serii_dane, bez trybu i układu zgłoszenia", async () => {
   const dane = generujElicznikDane({ od: "2026-10-01", do: "2026-10-31" });
   const linie = dane.tekst.split("\n");
   for (const seria of ["pobrana po", "oddana po"]) {
     const bajty = utf8(`${[linie[0], ...linie.slice(1).filter((l) => l.includes(seria))].join("\n")}\n`);
     const zestaw = await przygotujZestaw([bajty]);
-    assert.equal(zestaw.uklad, "elicznik_dane", seria);
-    assert.equal(zestaw.zakres, null, seria);
-    assert.equal(zestaw.zakresKlucz, "ogolny_zakres_kierunek", seria);
-    assert.deepEqual(zestaw.uwagi, [{ kod: "ZAKRES_BRAK_KIERUNKU", gdzie: "zakres" }], seria);
+    assert.deepEqual([zestaw.pliki[0].stan, zestaw.pliki[0].kod, zestaw.pliki[0].klucz], ["odrzucony", "blad_brak_serii_dane", "blad_brak_serii_dane"], seria);
+    assert.equal(zestaw.tryb, null, seria);
+    assert.equal(zestaw.uklad, null, seria);
+    assert.equal(zestaw.przyjete.length, 0, seria);
     const w = zlozZgloszenieZestawu({ zestaw, formularz: {}, numer: "K7M3-Q9TX", utworzono: "2026-12-01", potwierdzenie: true });
-    const z = JSON.parse(new TextDecoder().decode(w.zawartosc[0].bajty));
-    assert.equal("zakres" in z, false, seria);
-    assert.ok(z.uwagi.some((u) => u.kod === "ZAKRES_BRAK_KIERUNKU"), seria);
+    assert.equal(w.moznaZapisac, false, seria);
   }
 });

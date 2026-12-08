@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Zestaw plików jednego zgłoszenia w trybie ogólnym: tryb i układ zgłoszenia, odrzucenie plików
 // niepasujących (`tryb_mieszany`), duplikaty, plik wyjściowy każdego pliku, punkt poboru,
 // zakres, blokady i to, co zatrzymuje „Dalej”.
@@ -87,13 +88,13 @@ export function wstawkiZakresu(zakres, nazwyMiesiecy) {
 }
 
 // Układy plików trybu ogólnego, które program po stronie ProsumentLab czyta sam i liczy z nich raport:
-// plik z eBOK PGE i arkusz z portalu Enei. Pozostałe układy (nieznany i plik z przycisku „Pobierz dane”
-// w eLiczniku) ktoś najpierw ogląda i dopiero wtedy mówi klientowi, czy raport powstanie.
-const UKLADY_Z_IMPORTEM = new Set(["pge_ebok", "enea_portal"]);
+// plik z eBOK PGE, plik z przycisku „Pobierz dane” w eLiczniku i arkusz z portalu Enei. Plik o układzie
+// `nieznany` ktoś najpierw ogląda i dopiero wtedy mówi klientowi, czy raport powstanie.
+const UKLADY_Z_IMPORTEM = new Set(["pge_ebok", "elicznik_dane", "enea_portal"]);
 
 /**
  * Czy zestaw ma układ, którego import jest w silniku raportu. Prawda tylko dla zestawu trybu ogólnego,
- * w którym układ to `pge_ebok` albo `enea_portal`. Wszystkie przyjęte pliki zestawu mają ten sam układ
+ * w którym układ to `pge_ebok`, `elicznik_dane` albo `enea_portal`. Wszystkie przyjęte pliki zestawu mają ten sam układ
  * (plik innego układu jest odrzucony jako `tryb_mieszany`), więc wystarczy układ zestawu. Zestaw w trybie
  * Taurona, pusty zestaw i brak zestawu to fałsz. Od tej odpowiedzi zależy, czy klient dostaje teksty
  * „obsługa dopiero w przygotowaniu” trybu ogólnego, czy te same co w trybie Taurona.
@@ -112,7 +113,7 @@ export function zestawZImportemWSilniku(zestaw) {
  * - "bez_raportu": od 1 do 5 pełnych miesięcy z rzędu (klasyfikacja `za_krotki`), wysyłka jest możliwa,
  *   ale raportu z takich danych nie przygotujemy;
  * - "raport": 6 i więcej pełnych miesięcy z rzędu (wynik wstępny albo raport);
- * - null: zakresu nie liczy silnik albo go nie ma (układy `nieznany` i `elicznik_dane`, brak plików, jeden
+ * - null: zakresu nie liczy silnik albo go nie ma (układ `nieznany`, brak plików, jeden
  *   kierunek energii), więc ta funkcja nic nie zmienia. Jeden kierunek energii w układzie z importem blokuje
  *   osobna funkcja `jedenKierunekEnergii`.
  */
@@ -139,9 +140,10 @@ export function bezRaportu(zestaw, zakres) {
 }
 
 /**
- * Prawda, gdy zestaw ma układ z importem w silniku (pge_ebok, enea_portal), a zakresu nie da się policzyć, bo nie
- * ma doby z energią pobraną i oddaną naraz (jeden kierunek energii; uwaga ZAKRES_BRAK_KIERUNKU). Raportu z takich
- * plików nie przygotujemy, a obliczeń nie ma z czym porównać, więc krok 1 się zatrzymuje, a zapisu i wysyłki nie ma.
+ * Prawda, gdy zestaw ma układ z importem w silniku (pge_ebok, elicznik_dane, enea_portal), a zakresu nie da się policzyć, bo nie
+ * ma doby z energią pobraną i oddaną naraz (jeden kierunek energii; uwaga ZAKRES_BRAK_KIERUNKU). Plik „Pobierz dane” z jedną
+ * serią jest odrzucony już przy odczycie (blad_brak_serii_dane), więc przy tym układzie zostaje droga, w której obie serie są
+ * w pliku, ale w rozłącznych dobach. Raportu z takich plików nie przygotujemy, a obliczeń nie ma z czym porównać, więc krok 1 się zatrzymuje, a zapisu i wysyłki nie ma.
  * Zakres bez wyniku ma przy tych układach tylko jeszcze jedną przyczynę, brak przyjętego pliku (wtedy zestaw nie ma
  * uwag i zatrzymanie jest dużo wcześniej). Plik o układzie `nieznany` tej blokady nie ma: jego zakres i kierunki
  * ocenia ktoś po wysłaniu.
@@ -247,10 +249,10 @@ export function zlozZestaw(odczytane, { operator = null } = {}) {
 
   const uwagi = analiza.uwagi.map((u) => ({ ...u, gdzie: "zakres" }));
   let zakresKlucz = "ogolny_zakres";
-  // Układ z importem w silniku (pge_ebok, enea_portal) ma w kroku 1 te same teksty zakresu co tryb Taurona (zakres_raport,
+  // Układ z importem w silniku (pge_ebok, elicznik_dane, enea_portal) ma w kroku 1 te same teksty zakresu co tryb Taurona (zakres_raport,
   // zakres_wstepny, zakres_za_krotki, zakres_brak): zakres ma tę samą klasyfikację (zakres.js), a bez pełnego miesiąca
-  // zakres_brak mówi, że raportu z takich danych nie będzie, i krok 1 się zatrzymuje. Pozostałe układy zostają przy tekstach
-  // trybu ogólnego, które nie obiecują wyniku: ogolny_zakres_brak (bez pełnego miesiąca, pliki można wysłać i tak) i
+  // zakres_brak mówi, że raportu z takich danych nie będzie, i krok 1 się zatrzymuje. Plik o układzie `nieznany` zostaje przy
+  // tekstach trybu ogólnego, które nie obiecują wyniku: ogolny_zakres_brak (bez pełnego miesiąca, pliki można wysłać i tak) i
   // ogolny_zakres_miesiace (pełne miesiące bez obietnicy raportu).
   if (analiza.zakres) {
     if (UKLADY_Z_IMPORTEM.has(uklad)) zakresKlucz = kluczZakresuSilnika(analiza.zakres);

@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Liczby i daty z komórek arkusza XLSX. Wszystko na tekście i na liczbach całkowitych, bez liczb
 // zmiennoprzecinkowych (zasada 5 w AGENTS.md): arkusz trzyma liczbę jako wartość
 // zmiennoprzecinkową, często z szumem ostatnich cyfr (0,003 jako „3”, czternaście zer, „1E-3”;

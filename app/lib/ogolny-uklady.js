@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Układy rozpoznane w trybie ogólnym: plik z eBOK PGE (`pge_ebok`), plik z przycisku „Pobierz
 // dane” w eLiczniku (`elicznik_dane`) i arkusz albo plik z portalu Enei (`enea_portal`). Układ
 // rozpoznany to tryb ogólny z gotową propozycją kolumn, stałymi rolami i liczeniem zakresu.
@@ -18,7 +19,8 @@
 //   komórka kolumn Strefa i Status spełnia warunek rodzaju `etykieta` (najwyżej 12 różnych wartości
 //   itd.; to warunek komórek, nie wynik klasyfikacji kolumny, więc kolumna pusta i strefy „1”, „2”,
 //   „3” go spełniają). Wszystkie pięć kolumn zostaje, także stałe. Zakres z godzin: znacznik to
-//   koniec godziny, 24:00 kończy ostatnią godzinę tej samej doby.
+//   koniec godziny, 24:00 kończy ostatnią godzinę tej samej doby. Strefy T1–T3 z pliku zakres bierze
+//   po zamianie na nazwy z raportu godzinowego (etykiety-stref.js); sam plik zostaje bez zmian.
 // - enea_portal: Dzień i jedna albo dwie kolumny spośród „Energia czynna pobrana (1.8.0) po
 //   bilansowaniu” i „Energia czynna oddana (2.8.0) po bilansowaniu”; każda komórka kolumny Dzień
 //   to RRRR-MM-DD GG:00:00 z godziną 00–23, opcjonalnie z dopiskiem „ czasu zimowego” albo
@@ -34,7 +36,8 @@
 // Zakres układu rozpoznanego jest liczony zawsze (jego kolumny są stałe, więc są wszystkie potrzebne do zakresu).
 // Zakres godzinowy wymaga godziny z wartością poboru i wartością oddania (w jednym pliku albo w dwóch);
 // gdy żadna godzina nie ma obu (pliki z jedną kolumną albo jednym kierunkiem), zakresu nie ma, jest uwaga
-// ZAKRES_BRAK_KIERUNKU.
+// ZAKRES_BRAK_KIERUNKU. Plik elicznik_dane bez energii pobranej albo bez oddanej nie dochodzi do zakresu: jest odrzucany przy
+// odczycie (blad_brak_serii_dane), także gdy drugą serię ma inny plik zgłoszenia.
 //
 // Plik `nieznany` ma zakres liczony z dni (podstawa "dni", jak z dób pliku PGE), gdy każdy plik zgłoszenia
 // ma po decyzjach klienta kolumnę z rolą `data` albo `data_godzina` i energię w jednej z postaci: kolumny
@@ -49,6 +52,7 @@ import {
 } from "./kalendarz.js";
 import { liczbaZCyfr } from "./kwoty.js";
 import { przypiszWystapienia } from "./tauron.js";
+import { zamienEtykietyStref } from "./etykiety-stref.js";
 import { bezDiakrytykow, czyEtykieta, czyLiczba, dzienZCzasu, mikro, postacPorownywalna } from "./ogolny-wzorce.js";
 
 // Operator sieci wynikający z układu; plik `nieznany` nie ma operatora, wybiera go klient.
@@ -151,6 +155,17 @@ export function rozpoznajUklad(tabela) {
 }
 
 /**
+ * Czy w tabeli układu `elicznik_dane` brakuje energii pobranej albo oddanej: żaden wiersz nie ma rodzaju „pobrana po
+ * zbilansowaniu” albo żaden nie ma rodzaju „oddana po zbilansowaniu”. Plik z eLicznika ma obie serie w jednym pliku,
+ * a raport liczy się z obu, więc plik z jedną serią jest odrzucany przy odczycie (także gdy drugą serię ma inny plik).
+ * Tabela bez wierszy danych nie ma żadnej serii.
+ */
+export function brakSeriiDane(tabela) {
+  const serie = new Set(tabela.dane.map((w) => RODZAJE_DANE.get(w[3].trim())));
+  return !(serie.has("pobor") && serie.has("oddanie"));
+}
+
+/**
  * Propozycja kolumn układu rozpoznanego: dla każdej kolumny { zostaje, rola } (rola null dla
  * kolumny usuniętej). Role z tabeli układów: PGE: DataOdczytu data, Kierunek kierunek, H01–H24
  * godziny_doby; eLicznik: Data data_godzina, Strefa strefa, Wartość wartosc, Rodzaj kierunek,
@@ -200,16 +215,18 @@ function zbierz(wiersze, popraw = null) {
   return { typ: "godziny", wiersze, pierwszyPorzadek: pierwszy, ostatniPorzadek: ostatni };
 }
 
+// Strefa w wierszach zakresu to etykieta po zamianie oznaczeń T1–T3 na nazwy z raportu godzinowego (etykiety-stref.js):
+// ciąg miesięcy i kontrola grupy taryfowej liczą na tych samych etykietach co raport. Plik wyjściowy zostaje z T1–T3.
 function godzinoweEliczniku(tabela) {
-  const wiersze = [];
+  const odczytane = [];
   for (const w of tabela.dane) {
-    const seria = RODZAJE_DANE.get(w[3].trim());
     const wartosc = mikro(w[2]);
     if (wartosc === null) continue;
-    const z = znacznikDane(w[0]);
-    const { doba, godzina } = godzinaZZnacznika(z);
-    wiersze.push(wiersz(seria, wartosc, w[1].trim(), doba, godzina, znacznikKonca(doba, godzina)));
+    const { doba, godzina } = godzinaZZnacznika(znacznikDane(w[0]));
+    odczytane.push({ seria: RODZAJE_DANE.get(w[3].trim()), wartosc, strefa: w[1].trim(), doba, godzina });
   }
+  const etykiety = zamienEtykietyStref(odczytane);
+  const wiersze = odczytane.map((o, i) => wiersz(o.seria, o.wartosc, etykiety[i], o.doba, o.godzina, znacznikKonca(o.doba, o.godzina)));
   return zbierz(wiersze);
 }
 
@@ -412,7 +429,7 @@ const jestDobaZObomaKierunkami = ({ godziny }) => [...godziny.pobor.keys()].some
  * `uklad`: układ wszystkich plików; `pliki`: [{ ppe, dane }], gdzie `ppe` to numer punktu poboru
  * (tylko w pamięci) albo null, a `dane` to wynik daneZakresu (układy rozpoznane) albo daneZakresuNieznany
  * (plik `nieznany`; null, gdy plik nie spełnia warunków zakresu, a wtedy zakresu zestawu nie ma i `dane`
- * innych plików nie są czytane). Zwraca { blokady, ppePorownane, uwagi, zakres, pelneDoby, miesiacePelne, miesiacePlikow }:
+ * innych plików nie są czytane). Zwraca { blokady, ppePorownane, uwagi, zakres, pelneDoby, miesiacePelne, miesiacePlikow, etykietyCiagu }:
  * `zakres` to obiekt z kluczem `podstawa` albo null (zakresu nie liczymy, brak kierunku, brak danych);
  * `pelneDoby` to zbiór numerów dób z pełnymi danymi (dla pge_ebok i `nieznany` z dób liczonych do zakresu, dla
  * pozostałych z godzin) albo null, gdy zakresu nie ma.
@@ -456,5 +473,9 @@ export function analizujZestaw(uklad, pliki) {
     pelneDoby: analiza.pelneDoby,
     miesiacePelne: analiza.miesiacePelne,
     miesiacePlikow: analiza.miesiacePlikow,
+    // Etykiety stref ostatniego miesiąca ciągu (po zamianie T1–T3, etykiety-stref.js), do sprawdzenia grupy taryfowej
+    // z formularza. Tylko plik „Pobierz dane” ma etykiety stref, które znamy; PGE (zakres z dób), Enea (kolumny bez stref)
+    // i plik `nieznany` dają null, nie zbiór pustych etykiet. Null także bez ciągu pełnych miesięcy.
+    etykietyCiagu: uklad === "elicznik_dane" ? analiza.etykietyCiagu ?? null : null,
   };
 }

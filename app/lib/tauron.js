@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Plik godzinowy z eLicznika Taurona: rozpoznanie, sprawdzenia, usunięcie numerów i bezpiecznik.
 //
 // Dwa warianty nagłówka:

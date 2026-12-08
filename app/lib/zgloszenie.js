@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Składanie zgłoszenia: pliki z licznika, zakres, formularz, uwagi, zawartość ZIP-a.
 // Tę samą funkcję wywołuje strona (main.js) i wiersz poleceń (narzedzia/przygotuj.mjs), więc
 // oba dają ten sam ZIP co do bajtu dla tych samych danych, numeru i daty.
@@ -33,7 +34,7 @@ import { przygotujKomentarz } from "./komentarz.js";
 
 // Wersja narzędzia w zgloszenie.json, w tekście wersji i w adresie wydania na GitHubie. Skrypt
 // przyjmujący zgłoszenia odrzuca wersje starsze niż 0.2.0 (pierwsza z wysyłką przez stronę).
-export const WERSJA = "0.3.3";
+export const WERSJA = "0.3.4";
 export const ADRES = "raporty@prosumentlab.pl";
 // Najwięcej plików w jednym zgłoszeniu, w każdym trybie: miesięczny plik z portalu operatora daje
 // rok dopiero w dwunastu plikach. Skrypt przyjmujący ma ten sam limit (pomiary_1.csv … pomiary_12.csv).
@@ -273,7 +274,8 @@ export function zlozZgloszenie({ przygotowane, formularz, numer, utworzono, kome
   const kom = przygotujKomentarz(komentarz);
   if (kom.blad) form.bledy.push({ pole: "komentarz", kod: kom.blad });
   // Grupa taryfowa z formularza niezgodna ze strefami w pliku (etykiety ostatniego miesiąca ciągu): błąd pola
-  // taryfa, więc zapis i wysyłka są wstrzymane. Bez pełnego miesiąca nie ma czego porównać. Tylko tryb Taurona.
+  // taryfa, więc zapis i wysyłka są wstrzymane. Bez pełnego miesiąca nie ma czego porównać. Tę samą kontrolę ma tryb ogólny
+  // dla pliku z przycisku „Pobierz dane” w eLiczniku (zgloszenie-ogolny.js).
   if (taryfaNiezgodnaZEtykietami(form.raport.taryfa, analiza?.etykietyCiagu)) form.bledy.push({ pole: "taryfa", kod: "faktura_taryfa_niezgodna" });
 
   // Uwagi w kolejności: pliki, zakres, faktura, instalacja. Pola poza `kod` i `gdzie` służą

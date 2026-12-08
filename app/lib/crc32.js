@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // CRC-32 w wariancie z formatu ZIP (wielomian 0xEDB88320, wartość początkowa i końcowa
 // odwrócone), liczone z tablicy 256 wartości.
 

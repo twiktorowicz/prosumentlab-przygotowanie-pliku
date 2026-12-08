@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // `zgloszenie.json` w trybie ogólnym: opis plików z listą kolumn, uwagi i rozmiar. Wspólne dla
 // zestawu plików (który liczy rozmiar opisu już w kroku z plikami) i dla składania zgłoszenia.
 //

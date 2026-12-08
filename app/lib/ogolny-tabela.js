@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Odczyt tabeli z pliku tekstowego w trybie ogólnym: kodowanie, separator, cudzysłowy, najdłuższy
 // ciąg wierszy o tej samej liczbie kolumn, nagłówek, wiersze opisu przed tabelą i sumy pod nią,
 // znaki zabronione, limity. Arkusz daje tę samą tabelę z innego źródła (tabelaZArkusza), więc

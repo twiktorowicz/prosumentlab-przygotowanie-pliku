@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Składanie zgłoszenia w trybie ogólnym i zgłoszenia z samym komentarzem. Tryb Taurona składa
 // zgloszenie.js; tu jest też funkcja, która wybiera tryb zestawu plików (zlozZgloszenieZestawu).
 //
@@ -30,6 +31,7 @@ import { przygotujKomentarz } from "./komentarz.js";
 import { OPERATORZY } from "./ogolny.js";
 import { uwagiZestawu, zgloszenieOgolne } from "./ogolny-opis.js";
 import { bezRaportu, jedenKierunekEnergii, przygotujZestaw, stanZakresu } from "./ogolny-zestaw.js";
+import { taryfaNiezgodnaZEtykietami } from "./taryfy.js";
 import { okresWPelnychDobach } from "./zakres.js";
 import {
   blokadaPlikowJson, LIMIT_PLIKU_JSON, naglowekZgloszenia, nazwaZip, plikiFormularza, polaBezpiecznika, przygotujPliki, utworzZipZgloszenia,
@@ -55,6 +57,10 @@ export function zlozZgloszenieOgolne({ zestaw, formularz, numer, utworzono, kome
   const form = czytajFormularz(formularz, { operator: zestaw.operator ?? undefined, dzisiaj: utworzono });
   const kom = przygotujKomentarz(komentarz);
   if (kom.blad) form.bledy.push({ pole: "komentarz", kod: kom.blad });
+  // Grupa taryfowa z formularza niezgodna ze strefami w pliku: błąd pola taryfa, jak w trybie Taurona. Tylko plik z przycisku
+  // „Pobierz dane” w eLiczniku, bo tylko on ma etykiety stref, które znamy (po zamianie T1–T3 na nazwy z raportu godzinowego);
+  // pliki PGE i Enei stref nie mają, a etykiet pliku o nieznanym układzie nie znamy.
+  if (zestaw.uklad === "elicznik_dane" && taryfaNiezgodnaZEtykietami(form.raport.taryfa, zestaw.analiza?.etykietyCiagu)) form.bledy.push({ pole: "taryfa", kod: "faktura_taryfa_niezgodna" });
 
   // Faktura poza zakresem plików: tylko przy policzonym zakresie (pelneDoby): układ rozpoznany albo plik
   // o nieznanym układzie z zakresem z dni. Bez zakresu nie ma pełnych dób, więc uwagi też nie ma.
@@ -192,7 +198,8 @@ export function zlozZgloszenieZestawu({ zestaw, formularz, numer, utworzono, kom
  * bez pełnego miesiąca nic nie daje, a dane godzinowe to dane osobowe (minimalizacja). Gdy nie ma innej przyczyny,
  * zapis i wysyłka są niemożliwe, jeśli:
  * - w trybie Taurona albo przy układzie z importem w silniku żaden miesiąc nie jest pełny (powód `brak_zakresu`);
- * - plik układu z importem ma tylko jeden kierunek energii (powód `brak_kierunku`);
+ * - plik układu z importem ma tylko jeden kierunek energii albo (plik „Pobierz dane”) kierunki w rozłącznych dobach (powód
+ *   `brak_kierunku`); plik „Pobierz dane” bez jednej serii nie dociera tu, bo jest odrzucony przy odczycie;
  * - system rozliczenia to opusty, a dane obejmują od 1 do 5 pełnych miesięcy (powód `opusty_za_krotko`): w opustach
  *   nie ma danych z faktury do porównania, a raport potrzebuje co najmniej 6 miesięcy;
  * - brakuje pola obowiązkowego z faktury, w każdym trybie (powód `brak_danych`). Lista `brakujace` pochodzi

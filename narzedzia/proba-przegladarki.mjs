@@ -393,13 +393,19 @@ async function proba() {
   const plikEneaKrotki = plik("enea_krotki.xlsx", (await generujEneaPortal({ od: "2026-10-01", do: "2026-10-02" })).xlsx);
   const plikDaneKrotki = plik("dane_krotki.csv", generujElicznikDane({ od: "2026-10-01", do: "2026-10-03" }).bajty);
   const plikDane = plik("pobierz_dane.csv", generujElicznikDane({ od: "2026-10-01", do: "2026-10-31" }).bajty);
-  // Pliki trybu ogólnego bez importu w silniku (układ „Pobierz dane” z eLicznika) do sprawdzeń miesiąca faktury: jedna doba
-  // (bez pełnego miesiąca) i pełny styczeń. W trybie Taurona plik bez pełnego miesiąca zatrzymuje „Dalej” w kroku 1, a w trybie
-  // ogólnym ten układ przechodzi dalej, więc sprawdzenia „bez pełnego miesiąca” w krokach 2 i 3 używają tych plików.
-  // Oba pliki mają ten sam układ, więc razem nie dają trybu mieszanego (Tauron z innym układem).
-  const plikDaneDoba = plik("dane_doba.csv", generujElicznikDane({ od: "2025-03-03", do: "2025-03-03" }).bajty);
-  const plikDaneStyczen = plik("dane_styczen.csv", generujElicznikDane({ od: "2026-01-01", do: "2026-01-31" }).bajty);
-  const plikDaneRok = plik("dane_rok_2025.csv", generujElicznikDane({ od: "2025-01-01", do: "2025-12-31" }).bajty);
+  // Plik „Pobierz dane” za 6 pełnych miesięcy (zakres wstępny, bez „bez raportu”).
+  const plikDaneSzescMiesiecy = plik("pobierz_dane_6.csv", generujElicznikDane({ od: "2026-05-01", do: "2026-10-31" }).bajty);
+  // Plik „Pobierz dane” z oznaczeniami stref T1–T3, jak w pliku z eLicznika (grupa G13).
+  const plikDaneT = plik("pobierz_dane_t.csv", generujElicznikDane({ od: "2026-10-01", do: "2026-10-31", oznaczenia: "T" }).bajty);
+  // Pliki trybu ogólnego bez importu w silniku (układ `nieznany`) do sprawdzeń miesiąca faktury: jedna doba (bez pełnego
+  // miesiąca), pełny styczeń i cały rok. W trybie Taurona i przy układach z importem (PGE, Enea, „Pobierz dane”) plik bez
+  // pełnego miesiąca zatrzymuje „Dalej” w kroku 1, a plik o nieznanym układzie przechodzi dalej, więc sprawdzenia „bez pełnego
+  // miesiąca” w krokach 2 i 3 używają tych plików. Wszystkie mają ten sam układ, więc razem nie dają trybu mieszanego;
+  // operatora „inny” wybiera za próbę uzupelnijBraki w kroku 1.
+  const plikNieznanyNaDni = (nazwa, od, doDnia) => { const t = ukladNieznany({ od, do: doDnia }); return plik(nazwa, generujTabele({ naglowki: t.naglowki, wiersze: t.wiersze })); };
+  const plikNieznanyJednaDoba = plikNieznanyNaDni("dane_doba.csv", "2025-03-03", "2025-03-03");
+  const plikNieznanyStyczen = plikNieznanyNaDni("dane_styczen.csv", "2026-01-01", "2026-01-31");
+  const plikNieznanyRok2025 = plikNieznanyNaDni("dane_rok_2025.csv", "2025-01-01", "2025-12-31");
   // Zgłoszenia „bez raportu” (od 1 do 5 pełnych miesięcy): pięć miesięcy i siedem miesięcy Taurona, które razem dają 12, oraz plik PGE
   // za trzy miesiące (układ z importem w silniku).
   const plikPiecMiesiecy = plik("piec_miesiecy.csv", generuj({ od: "2025-01-01", do: "2025-05-31", ziarno: 5 }).surowy);
@@ -704,6 +710,11 @@ async function proba() {
   const uzupelnijBraki = async (kroki = [2, 3]) => {
     // Fragment kodu strony: wpisuje wartość (tekst albo wyrażenie JS, gdy `wyrazenie`) w pole, o ile jest puste.
     const wpisz = (s, v, wyrazenie = false) => `{ const e = document.querySelector(${JSON.stringify(s)}); if (e && !e.value) { e.value = ${wyrazenie ? v : JSON.stringify(v)}; e.dispatchEvent(new Event("input", { bubbles: true })); } }`;
+    // Krok 1: plik o nieznanym układzie wymaga operatora sieci; próba wybiera „inny albo nie wiem”.
+    if (kroki.includes(1)) {
+      await js(`(() => { const s = document.querySelector('#operator-pliku'); if (s && s.value === '') { s.value = 'inny'; s.dispatchEvent(new Event("change", { bubbles: true })); } })()`);
+      await poPrzeliczeniu();
+    }
     if (kroki.includes(2)) {
       await js(`(() => {
         const wybrany = (n) => Boolean(document.querySelector('input[name="' + n + '"]:checked'));
@@ -1052,26 +1063,36 @@ async function proba() {
       n === 1 && s6.wyslane && (await tekstEl("#wyslane-potwierdzenie")) === TEKST.wyslane_bez_potwierdzenia.replace("{adres}", `bez-potwierdzenia@${D}`), JSON.stringify(s6));
     await zrzut(`${wariant}-ogolny-3-wyslane`);
 
-    // Odpowiedź z potwierdzeniem: układ z importem w silniku (pge_ebok, enea_portal) ma brzmienie trybu Taurona, wyslane_potwierdzenie;
-    // układ bez importu (plik z przycisku „Pobierz dane”) zostaje przy brzmieniu trybu ogólnego, wyslane_potwierdzenie_ogolny,
-    // i ma w kroku 5 tekst ogolny_co_dalej bez pola potwierdzenia.
-    for (const [opis, sciezka, importWSilniku, adres, klucz] of [
-      ["pge_ebok", plikPge, true, "jan", "wyslane_potwierdzenie"],
-      // Arkusz Enei za jeden miesiąc to zakres „za krótki”: ekran po wysłaniu ma teksty „bez raportu” (28.3a).
-      ["enea_portal", plikEnea, true, "jan", "wyslane_potwierdzenie_bez_raportu"],
-      ["enea_portal", plikEnea, true, "bez-potwierdzenia", "wyslane_bez_potwierdzenia_bez_raportu"],
-      ["elicznik_dane", plikDane, false, "jan", "wyslane_potwierdzenie_ogolny"], ["elicznik_dane", plikDane, false, "bez-potwierdzenia", "wyslane_bez_potwierdzenia_ogolny"],
+    // Odpowiedź z potwierdzeniem. Układ z importem w silniku (pge_ebok, enea_portal, plik z przycisku „Pobierz dane”) ma brzmienie
+    // trybu Taurona: przy co najmniej 6 pełnych miesiącach wyslane_potwierdzenie, przy zakresie „za krótki” brzmienie „bez raportu”;
+    // w kroku 5 bez ogolny_co_dalej i bez pola potwierdzenia. Plik o nieznanym układzie zostaje przy brzmieniu trybu ogólnego
+    // (wyslane_potwierdzenie_ogolny), a w kroku 5 ma ogolny_co_dalej i pole potwierdzenia, które klient zaznacza przed wysyłką.
+    for (const [opis, sciezka, ogolny, adres, klucz] of [
+      ["pge_ebok", plikPge, false, "jan", "wyslane_potwierdzenie"],
+      // Arkusz Enei za jeden miesiąc to zakres „za krótki”: ekran po wysłaniu ma teksty „bez raportu” (zgłoszenie z za krótkiego zakresu).
+      ["enea_portal", plikEnea, false, "jan", "wyslane_potwierdzenie_bez_raportu"],
+      ["enea_portal", plikEnea, false, "bez-potwierdzenia", "wyslane_bez_potwierdzenia_bez_raportu"],
+      // Plik „Pobierz dane” za jeden miesiąc to zakres „za krótki”: teksty „bez raportu”, jak przy arkuszu Enei.
+      ["elicznik_dane, jeden miesiąc", plikDane, false, "jan", "wyslane_potwierdzenie_bez_raportu"],
+      ["elicznik_dane, jeden miesiąc", plikDane, false, "bez-potwierdzenia", "wyslane_bez_potwierdzenia_bez_raportu"],
+      // Plik „Pobierz dane” za 6 pełnych miesięcy: teksty trybu Taurona bez „bez raportu”.
+      ["elicznik_dane, 6 miesięcy", plikDaneSzescMiesiecy, false, "jan", "wyslane_potwierdzenie"],
+      ["elicznik_dane, 6 miesięcy", plikDaneSzescMiesiecy, false, "bez-potwierdzenia", "wyslane_bez_potwierdzenia"],
+      // Plik o nieznanym układzie: brzmienie trybu ogólnego.
+      ["nieznany", plikNieznanyMiesiac, true, "jan", "wyslane_potwierdzenie_ogolny"],
+      ["nieznany", plikNieznanyMiesiac, true, "bez-potwierdzenia", "wyslane_bez_potwierdzenia_ogolny"],
     ]) {
       await otworz();
       await dodaj([sciezka], 1);
       await naKrok(5);
       const blokCoDalej = await js(`(() => { const b = document.querySelector('#ogolny-potwierdzenie-blok'); return { schowany: b.hidden, tekst: b.querySelector('p').textContent, pole: !b.querySelector('#ogolny-potwierdzenie-pole').hidden }; })()`);
-      sprawdz(w(`${opis}, krok 5: ${importWSilniku ? "blok z ogolny_co_dalej schowany" : "ogolny_co_dalej widoczny, bez pola potwierdzenia"}`),
-        importWSilniku ? blokCoDalej.schowany : (!blokCoDalej.schowany && blokCoDalej.tekst === TEKST.ogolny_co_dalej && !blokCoDalej.pole), JSON.stringify(blokCoDalej));
+      sprawdz(w(`${opis}, krok 5: ${ogolny ? "ogolny_co_dalej widoczny z polem potwierdzenia" : "blok z ogolny_co_dalej schowany"}`),
+        ogolny ? (!blokCoDalej.schowany && blokCoDalej.tekst === TEKST.ogolny_co_dalej && blokCoDalej.pole) : blokCoDalej.schowany, JSON.stringify(blokCoDalej));
+      if (ogolny) await klik("#p-potwierdzenie");
       await naKrok(6);
       n = await wyslijZAdresem(`${adres}@${D}`);
       const potwierdzenie = await tekstEl("#wyslane-potwierdzenie");
-      sprawdz(w(`200 (${adres}): ${opis}, ekran po wysłaniu z tekstem ${klucz} (${importWSilniku ? "tryb Taurona" : "tryb ogólny"}) i adresem`),
+      sprawdz(w(`200 (${adres}): ${opis}, ekran po wysłaniu z tekstem ${klucz} (${ogolny ? "tryb ogólny" : "tryb Taurona"}) i adresem`),
         n === 1 && potwierdzenie === TEKST[klucz].replace("{adres}", `${adres}@${D}`), potwierdzenie);
     }
 
@@ -1098,7 +1119,7 @@ async function proba() {
 
     // Zakres bez pełnego miesiąca. Układy z importem w silniku (plik PGE za 1–10.10.2026, arkusz Enei za dwie doby): tekst zakres_brak jak
     // w trybie Taurona, a „Dalej” w kroku 1 stoi (z takich danych nie przygotujemy raportu ani nie sprawdzimy obliczeń).
-    for (const [opis, sciezka] of [["pge_ebok", plikPgeKrotki], ["enea_portal", plikEneaKrotki]]) {
+    for (const [opis, sciezka] of [["pge_ebok", plikPgeKrotki], ["enea_portal", plikEneaKrotki], ["elicznik_dane („Pobierz dane”, trzy dni)", plikDaneKrotki]]) {
       await otworz();
       await dodaj([sciezka], 1);
       sprawdz(w(`${opis} bez pełnego miesiąca: zakres_brak w kroku 1 jak w trybie Taurona`), (await zakresTekst()).startsWith(TEKST.zakres_brak), await zakresTekst());
@@ -1106,21 +1127,21 @@ async function proba() {
       const stoi = await stanKreatora();
       sprawdz(w(`${opis} bez pełnego miesiąca: „Dalej” stoi w kroku 1 z komunikatem zakres_brak`), (await krok()) === 1 && stoi.komunikat === TEKST.zakres_brak, JSON.stringify(stoi));
     }
-    // Układ bez importu („Pobierz dane” za trzy dni): ogolny_zakres_brak, wysyłka możliwa, „Dalej” przechodzi.
+    // Układ bez importu (plik o nieznanym układzie za jedną dobę): ogolny_zakres_brak, wysyłka możliwa, „Dalej” przechodzi.
     {
       await otworz();
-      await dodaj([plikDaneKrotki], 1);
-      sprawdz(w("pobierz dane bez pełnego miesiąca: ogolny_zakres_brak, nie zakres_brak"), (await zakresTekst()).startsWith(TEKST.ogolny_zakres_brak), await zakresTekst());
-      await dalej();
-      sprawdz(w("pobierz dane bez pełnego miesiąca: „Dalej” przechodzi do kroku 2"), (await krok()) === 2);
+      await dodaj([plikNieznanyJednaDoba], 1);
+      sprawdz(w("nieznany bez pełnego miesiąca: ogolny_zakres_brak, nie zakres_brak"), (await zakresTekst()).startsWith(TEKST.ogolny_zakres_brak), await zakresTekst());
+      await naKrok(2);
+      sprawdz(w("nieznany bez pełnego miesiąca: „Dalej” przechodzi do kroku 2"), (await krok()) === 2);
     }
 
     // 3. „Pobierz dane” z eLicznika: układ rozpoznany, operator Tauron Dystrybucja, rysunek faktury widoczny.
     await otworz();
     await dodaj([plikDane], 1);
     k = await karta();
-    sprawdz(w("pobierz dane: karta jak plik Taurona: tekst o układzie, zdanie o raporcie godzinowym i operator, bez zdania o postaci pliku, listy kolumn i tabeli"),
-      JSON.stringify(k.zdania) === JSON.stringify([TEKST.ogolny_uklad_elicznik_dane, TEKST.ogolny_elicznik_raport, nazwaOp("tauron_dystrybucja")]) &&
+    sprawdz(w("pobierz dane: karta jak plik Taurona: tekst o układzie (bez drugiego zdania o zakładce Raporty) i operator, bez zdania o postaci pliku, listy kolumn i tabeli"),
+      JSON.stringify(k.zdania) === JSON.stringify([TEKST.ogolny_uklad_elicznik_dane, nazwaOp("tauron_dystrybucja")]) &&
       k.wiersze === null && k.kolumny.length === 0 && k.tabela === null, JSON.stringify(k));
     await naKrok(2);
     sprawdz(w("pobierz dane: krok 2 z rysunkiem faktury Taurona (operator Tauron Dystrybucja)"), (await widoczny("#krok-faktura details.rysunek-pokaz")) && (await tekstEl('#krok-faktura [data-tekst="faktura_wstep"]')) === TEKST.faktura_wstep_ogolny);
@@ -1734,6 +1755,17 @@ async function proba() {
     sprawdz(w("po wyborze grupy G13 zgodnej z plikiem: „Dalej” w kroku 3 przechodzi do kroku 4"), (await krok()) === 4, String(await krok()));
     await wstecz();
 
+    // 0a. Ta sama kontrola przy pliku „Pobierz dane” (oznaczenia T1–T3 zamienione na nazwy stref): G11 błąd, G13 zgodna.
+    await otworz();
+    await dodaj([plikDaneT], 1);
+    await naKrok(3);
+    await radio("taryfa", "g11");
+    sprawdz(w("pobierz dane z T1–T3 i grupa G11: przy liście grup tekst faktura_taryfa_niezgodna, pola listy z aria-invalid, zapis wstrzymany"),
+      (await bladPola("taryfa")) === TEKST.faktura_taryfa_niezgodna && (await oznaczenieGrup()).bledne === (await oznaczenieGrup()).ile && (await zapisPozaBrakami()) === false, JSON.stringify(await oznaczenieGrup()));
+    await radio("taryfa", "g13");
+    await uzupelnijBraki([3]);
+    sprawdz(w("pobierz dane z T1–T3 i grupa G13: bez błędu, zapis możliwy"), (await bladPola("taryfa")) === false && (await oznaczenieGrup()).bledne === 0 && (await zapisPozaBrakami()));
+
     // 1. Tryb Taurona (raport z eLicznika, styczeń bez ostatniej doby, żeby wybór grup nie dawał błędu niezgodności): krok 3 jak dotąd, rysunek faktury na górze, rodzaj umowy, Pstryk, opusty.
     await otworz();
     await dodaj([plikStyczenMieszany], 1);
@@ -2169,8 +2201,8 @@ async function proba() {
     biezacaSzerokosc = px;
     await szerokosc(px);
     await otworz();
-    await zrzut(`${wariant}-stopka-0-3-2`);
-    sprawdz(w("stopka: wersja 0.3.3"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.3. "));
+    await zrzut(`${wariant}-stopka-wersji`);
+    sprawdz(w("stopka: wersja 0.3.4"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.4. "));
     const numer = await numerStrony();
     const tekstSerii = TEKSTY.plik_serie_usuniete.replace("{serie}", SERIE_DODATKOWE.join(", "));
     await dodaj([plikSzescSerii], 1);
@@ -2208,8 +2240,8 @@ async function proba() {
     sprawdz(w("wysłany ZIP: pomiary_1.csv bajt w bajt jak dla pliku z samymi seriami „netto”, bez żadnej usuniętej serii"),
       Boolean(pomiary) && Buffer.compare(Buffer.from(pomiary), pomiaryStycznia) === 0, `${pomiary?.length} B, oczekiwane ${pomiaryStycznia.length} B`);
     const wyslanyJson = zip ? jsonZip(zip, "zgloszenie.json") : null;
-    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.3"),
-      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.3", JSON.stringify(wyslanyJson?.pliki?.[0]));
+    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.4"),
+      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.4", JSON.stringify(wyslanyJson?.pliki?.[0]));
     sprawdz(w("po przyjęciu: ekran z numerem zgłoszenia"), (await stan6()).wyslane);
   };
 
@@ -2414,14 +2446,14 @@ async function proba() {
   sprawdz("powód w kroku 6: brak plików", (await tekstEl("#zapis-powod")) === "Najpierw wybierz plik godzinowy.");
   sprawdz("bez uwagi o brakujących polach na pustej stronie", await js("document.querySelector('#faktura-brak').hidden"));
   const odnosniki = await js("[...document.querySelectorAll('#plik-instrukcja a, #zgoda-wiecej a, #wersja a')].map(a => [a.getAttribute('href'), a.target, a.rel])");
-  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.3", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.3"), String(odnosniki[2]?.[0]));
+  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.4", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.4"), String(odnosniki[2]?.[0]));
   sprawdz("odnośniki instrukcji, zgody i repozytorium w nowej karcie", odnosniki.length === 3 && odnosniki.every(([, t, r]) => t === "_blank" && r === "noopener noreferrer"), JSON.stringify(odnosniki));
   sprawdz("krok 1: „jak go pobrać od swojego operatora” prowadzi do /jak-pobrac-dane-z-licznika/, pod zdaniem o wyborze pliku", await js(`(() => { const p = document.querySelector('#plik-instrukcja'); const a = p.querySelector('a');
     return p.previousElementSibling.dataset.tekst === 'pliki_wybor' && !document.querySelector('[data-tekst="pliki_wybor_inny"]') &&
       p.textContent === 'Nie masz jeszcze pliku? Zobacz, jak go pobrać od swojego operatora.' && a.textContent === 'jak go pobrać od swojego operatora' && a.getAttribute('href') === '/jak-pobrac-dane-z-licznika/'; })()`));
   sprawdz("odnośnik zgody poza etykietą pola", await js("!document.querySelector('#zgoda-etykieta a') && document.querySelector('#zgoda-wiecej a').getAttribute('href') === '/prywatnosc/'"));
   sprawdz("zakres przed dodaniem pliku: zakres_pusty", (await tekstEl("#zakres")) === "Zakres pojawi się tu po dodaniu pliku.");
-  sprawdz("stopka: tekst wersji z numerem 0.3.3 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.3. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
+  sprawdz("stopka: tekst wersji z numerem 0.3.4 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.4. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
   const panel = await js(`(() => { const d = document.querySelector('#krok-pliki details.panel');
     return { otwarty: d.open, napis: d.querySelector('summary').textContent, trafia: [...d.querySelectorAll('ul')][1].children.length, ostatni: [...d.querySelectorAll('ul')][1].lastElementChild.textContent }; })()`);
   sprawdz("krok 1: „Co zostaje u Ciebie, a co trafia do nas?” zwinięte, adres e-mail na liście „Trafia do nas”",
@@ -3024,7 +3056,7 @@ async function proba() {
         JSON.stringify(zawartosc.map((p) => [p.nazwa, p.metoda, p.skompresowany, p.rozmiar])));
       sprawdz(w("rozmiar w podglądzie równy rozmiarowi zapisanego ZIP-a"), (await tekstEl("#podglad-rozmiar")) === `Rozmiar zgłoszenia: ${rozmiarDoWyswietlenia(bajty.length)}.`, `${await tekstEl("#podglad-rozmiar")} / ${bajty.length} B`);
       const z = JSON.parse(new TextDecoder().decode(zawartosc[0].bajty));
-      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.3"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.3", JSON.stringify(z).slice(0, 200));
+      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.4"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.4", JSON.stringify(z).slice(0, 200));
       const tekstZip = bajty.toString("latin1");
       sprawdz(w("w ZIP-ie nie ma numerów PPE ani płatnika ani nazw plików ani adresu e-mail"), !tekstZip.includes(PPE_FIKCYJNE[0]) && !tekstZip.includes(PLATNICY_FIKCYJNI[0]) && !tekstZip.includes("eLicznik") && !tekstZip.includes(D));
       const fak = JSON.parse(new TextDecoder().decode(zawartosc[1].bajty));
@@ -3955,7 +3987,7 @@ async function proba() {
 
     // Plik bez pełnego miesiąca: dwie listy jak dotąd, bez listy z pliku i bez podpowiedzi.
     await otworz();
-    await ustawPliki([plikDaneDoba]);
+    await ustawPliki([plikNieznanyJednaDoba]);
     await naKrok(2);
     let s = await stanMiesiaca();
     sprawdz(w("plik bez pełnego miesiąca: dwie puste listy, bez listy z pliku i bez podpowiedzi"), !s.lista && !s.pomoc && s.dwie && s.wartosciDwoch === "/", JSON.stringify(s));
@@ -3966,7 +3998,7 @@ async function proba() {
 
     // Plik z pełnym miesiącem dodany po wyborze w dwóch listach: wybór zostaje jako „inny miesiąc”.
     await naKrok(1);
-    await ustawPliki([plikDaneStyczen]);
+    await ustawPliki([plikNieznanyStyczen]);
     await naKrok(2);
     s = await stanMiesiaca();
     sprawdz(w("plik z pełnym miesiącem dodany po wyborze w dwóch listach: lista z pliku i podpowiedź, wybór zostaje jako „inny miesiąc”"),
@@ -4044,7 +4076,7 @@ async function proba() {
     // Lista z pliku znika przy pustej pozycji: dwie listy też są puste, bo wartości schowane w nich
     // nie obowiązywały (klient nie wybrał miesiąca).
     await otworz();
-    await ustawPliki([plikDaneDoba, plikDaneStyczen]);
+    await ustawPliki([plikNieznanyJednaDoba, plikNieznanyStyczen]);
     await naKrok(2);
     await wybierzMiesiac("05", "2025");
     await wybierzZListy("");
@@ -4059,12 +4091,12 @@ async function proba() {
     // (a) Lista pojawia się po niepełnym wyborze w dwóch listach (sam miesiąc): wybór zostaje jako „inny miesiąc”,
     // a niepełny wybór dalej zatrzymuje „Dalej”.
     await otworz();
-    await ustawPliki([plikDaneDoba]);
+    await ustawPliki([plikNieznanyJednaDoba]);
     await naKrok(2);
     await wpisz('[data-miesiac="okres_miesiac"] [data-czesc="miesiac"]', "05");
     await spokoj();
     await naKrok(1);
-    await ustawPliki([plikDaneStyczen]);
+    await ustawPliki([plikNieznanyStyczen]);
     await naKrok(2);
     s = await stanMiesiaca();
     sprawdz(w("lista pojawia się po niepełnym wyborze (sam miesiąc): „inny miesiąc”, dwie listy z samym miesiącem"), s.lista && s.wartosc === "inny" && s.dwie && s.wartosciDwoch === "05/", JSON.stringify(s));
@@ -4073,23 +4105,23 @@ async function proba() {
       (await krok()) === 2 && (await tekstEl('[data-pole="okres_miesiac"] > .blad')) === "Wybierz miesiąc i rok albo zostaw oba pola puste.", await tekstEl('[data-pole="okres_miesiac"] > .blad'));
     // (b) Lista pojawia się przy pustych dwóch listach: pusta pozycja, dwie listy schowane.
     await otworz();
-    await ustawPliki([plikDaneDoba]);
+    await ustawPliki([plikNieznanyJednaDoba]);
     await naKrok(2);
     await naKrok(1);
-    await ustawPliki([plikDaneStyczen]);
+    await ustawPliki([plikNieznanyStyczen]);
     await naKrok(2);
     s = await stanMiesiaca();
     sprawdz(w("lista pojawia się przy pustych dwóch listach: pusta pozycja, dwie listy schowane, bez okresu w faktury.json"),
       s.lista && s.wartosc === "" && !s.dwie && !(await fakturyWPodgladzie()).includes('"okres_od"'), JSON.stringify(s));
     // (c) Pusta pozycja zostaje pustą pozycją po dodaniu kolejnego pliku.
     await naKrok(1);
-    await ustawPliki([plikDaneRok]);
+    await ustawPliki([plikNieznanyRok2025]);
     await naKrok(2);
     s = await stanMiesiaca();
     sprawdz(w("pusta pozycja po dodaniu kolejnego pliku: dalej pusta, dwie listy schowane"), s.lista && s.wartosc === "" && !s.dwie && s.pozycje.length > 3, JSON.stringify(s));
     // (d) „Inny miesiąc” wybrany, a lista z pliku znika: dwie listy zostają z wybranym miesiącem i rokiem.
     await otworz();
-    await ustawPliki([plikDaneDoba, plikDaneStyczen]);
+    await ustawPliki([plikNieznanyJednaDoba, plikNieznanyStyczen]);
     await naKrok(2);
     await wybierzMiesiac("05", "2025");
     await spokoj();
@@ -4106,7 +4138,7 @@ async function proba() {
     const latListy = (wybor) => js(`[...document.querySelectorAll(${JSON.stringify(wybor)} + ' [data-czesc="rok"] option')].map((o) => o.value)`);
     const lataFakturyOczekiwane = ["", ...Array.from({ length: rokDzis + 1 - 2022 + 1 }, (_, i) => String(rokDzis + 1 - i))];
     await otworz();
-    await ustawPliki([plikDaneDoba]);
+    await ustawPliki([plikNieznanyJednaDoba]);
     await naKrok(2);
     await wybierzMiesiac("05", "2024");
     await spokoj();
@@ -4230,12 +4262,18 @@ async function proba() {
     await dodaj([plikEnea], 1);
     await przezKroki("enea_portal, jeden miesiąc", true, "jan", "wyslane_potwierdzenie_bez_raportu");
 
-    // 6. Układ bez importu („Pobierz dane”, jeden miesiąc) zostaje przy tekstach trybu ogólnego, bez tekstów „bez raportu”.
+    // 6. Układ bez importu (plik o nieznanym układzie, jeden miesiąc) zostaje przy tekstach trybu ogólnego, bez tekstów „bez raportu”;
+    // plik „Pobierz dane” za jeden miesiąc ma teksty „bez raportu” jak Enea.
+    await otworz();
+    await dodaj([plikNieznanyMiesiac], 1);
+    await naKrok(5);
+    t = await teksty();
+    sprawdz(w("układ bez importu (nieznany): teksty zwykłe, ramka schowana"), zgodne(t, ZWYKLE, true), JSON.stringify(t));
     await otworz();
     await dodaj([plikDane], 1);
     await naKrok(5);
     t = await teksty();
-    sprawdz(w("układ bez importu: teksty zwykłe, ramka schowana"), zgodne(t, ZWYKLE, true), JSON.stringify(t));
+    sprawdz(w("pobierz dane, jeden miesiąc: teksty „bez raportu”, ramka widoczna w stanie strony"), zgodne(t, BEZ, false), JSON.stringify(t));
 
     // 7. Braki z faktury w trybie ogólnym: „Dalej” stoi w krokach 2 i 3 (dotąd sprawdzone w trybie Taurona).
     await otworz();
@@ -4309,7 +4347,8 @@ async function proba() {
     await naKrok(2);
     sprawdz(w("opusty, po usunięciu tego pliku: znów faktura_opusty_za_krotko i zapis niemożliwy"),
       (await tekstEl(OPUSTY_TEKST)) === TEKST.faktura_opusty_za_krotko && !(await zapisMozliwy()), await tekstEl(OPUSTY_TEKST));
-    // Układy z importem: opusty przy arkuszu Enei za jeden miesiąc też stoją w kroku 2; układ bez importu („Pobierz dane”) bez zmian.
+    // Układy z importem: opusty przy arkuszu Enei i pliku „Pobierz dane” za jeden miesiąc też stoją w kroku 2; układ bez importu
+    // (plik o nieznanym układzie) bez zmian.
     await plikPierwszy([plikEnea], 1);
     await wybierzSystem("opusty");
     await dalej();
@@ -4318,7 +4357,12 @@ async function proba() {
     await plikPierwszy([plikDane], 1);
     await wybierzSystem("opusty");
     await dalej();
-    sprawdz(w("opusty, układ „Pobierz dane”, jeden miesiąc: „Dalej” przechodzi, tekst faktura_opusty"), (await krok()) === 4 && (await tekstEl(OPUSTY_TEKST)) === TEKST.faktura_opusty);
+    sprawdz(w("opusty, układ „Pobierz dane”, jeden miesiąc: „Dalej” stoi w kroku 2 z tekstem faktura_opusty_za_krotko"),
+      (await krok()) === 2 && (await stanKreatora()).komunikat === TEKST.faktura_opusty_za_krotko);
+    await plikPierwszy([plikNieznanyMiesiac], 1);
+    await wybierzSystem("opusty");
+    await dalej();
+    sprawdz(w("opusty, plik o nieznanym układzie, jeden miesiąc: „Dalej” przechodzi, tekst faktura_opusty"), (await krok()) === 4 && (await tekstEl(OPUSTY_TEKST)) === TEKST.faktura_opusty);
 
     // 9. Plik pge_ebok albo enea_portal z jednym kierunkiem energii: „Dalej” stoi w kroku 1 z tekstem ogolny_zakres_kierunek, zapisu i
     // wysyłki nie ma; po dodaniu drugiego kierunku w drugim pliku „Dalej” przechodzi.

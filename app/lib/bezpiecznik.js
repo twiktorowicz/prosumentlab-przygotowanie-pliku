@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Bezpiecznik identyfikatorów: ostatnie sprawdzenie pliku wyjściowego przed dopuszczeniem go
 // do ZIP-a. Sprawdza każdy wiersz wyniku, łącznie z nagłówkiem. W wyniku nie może być:
 // 1. żadnej z usuniętych wartości (numer płatnika, numer PPE) o długości co najmniej 6 znaków,

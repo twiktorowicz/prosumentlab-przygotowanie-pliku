@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Zapis JSON do plików w ZIP-ie: klucze w kolejności wstawiania, wcięcie 2 spacje, LF na końcu.
 // Dozwolone są tylko tekst, wartości logiczne, liczby całkowite, listy i obiekty. Liczba
 // niecałkowita albo null to błąd programu: kwoty i ceny muszą być tekstem, a pole puste

@@ -131,7 +131,7 @@ test("N44: elicznik-dane za X 2026 z dobą 25-godzinną: układ, wyjście równe
   const w = widok(z.przyjete[0].stanPliku);
   assert.ok(w.kolumny.every((k) => k.zostaje), "wszystkie pięć kolumn zostaje");
   assert.ok(w.komunikaty.some((k) => k.klucz === "ogolny_uklad_elicznik_dane"));
-  assert.ok(w.komunikaty.some((k) => k.klucz === "ogolny_elicznik_raport"));
+  assert.ok(!w.komunikaty.some((k) => k.klucz === "ogolny_elicznik_raport"), "podpowiedź o zakładce Raporty nie istnieje");
 });
 
 test("N44: elicznik-dane w G11 i z godzinami GG:MM: stałe kolumny Strefa i Status zostają; doba 23-godzinna bez 3:00 też daje pełny miesiąc", async () => {
@@ -154,7 +154,7 @@ test("N45: dwanaście plików elicznik-dane po miesiącu: zakres 12 miesięcy, k
   assert.equal(z.analiza.zakres.klasyfikacja, "raport");
   assert.equal(z.analiza.zakres.ciag_od, "2025-12");
   assert.equal(z.analiza.zakres.ciag_do, "2026-11");
-  assert.equal(z.zakresKlucz, "ogolny_zakres_miesiace");
+  assert.equal(z.zakresKlucz, "zakres_raport", "plik „Pobierz dane” ma teksty zakresu jak tryb Taurona");
   // Trzynasty plik jest odrzucony i nie jest czytany; opcji maksPlikow nie ma.
   const trzynasty = await przygotujZestaw([...bajty, generujElicznikDane({ od: "2026-12-01", do: "2026-12-31" }).bajty]);
   assert.equal(trzynasty.przyjete.length, 12);
@@ -164,7 +164,8 @@ test("N45: dwanaście plików elicznik-dane po miesiącu: zakres 12 miesięcy, k
   assert.equal(ignorowana.przyjete.length, 12, "opcja maksPlikow już nie istnieje");
 });
 
-test("ogolny_zakres_miesiace w trzech formach: 1, 3 i 12 miesięcy, bez zdania o raporcie", async () => {
+// Plik o nieznanym układzie: jedyny, który zostaje przy tekstach zakresu trybu ogólnego.
+test("ogolny_zakres_miesiace w trzech formach: 1, 3 i 12 miesięcy, bez zdania o raporcie (plik o nieznanym układzie)", async () => {
   const OPIS = { 1: ["2026-10-01", "2026-10-31"], 3: ["2026-08-01", "2026-10-31"], 12: ["2025-11-01", "2026-10-31"] };
   const oczekiwane = {
     1: "Pliki obejmują 1 pełny miesiąc z rzędu, od października 2026 r. do października 2026 r.",
@@ -172,7 +173,9 @@ test("ogolny_zakres_miesiace w trzech formach: 1, 3 i 12 miesięcy, bez zdania o
     12: "Pliki obejmują 12 pełnych miesięcy z rzędu, od listopada 2025 r. do października 2026 r.",
   };
   for (const [n, [od, doDnia]] of Object.entries(OPIS)) {
-    const z = await przygotujZestaw([generujElicznikDane({ od, do: doDnia }).bajty]);
+    const k = ukladNieznany({ od, do: doDnia });
+    const z = await przygotujZestaw([generujTabele({ naglowki: k.naglowki, wiersze: k.wiersze })], { operator: "inny" });
+    assert.equal(z.uklad, "nieznany");
     assert.equal(z.zakresKlucz, "ogolny_zakres_miesiace", `${n} miesięcy`);
     assert.equal(z.zakres.pelne_miesiace, Number(n));
     const [rokOd, miesOd] = z.zakres.ciag_od.split("-").map(Number);
@@ -544,17 +547,22 @@ test("zestaw: plik nieznany z kolumną punktu poboru bierze udział w porównani
   assert.ok(rozne.blokady.some((b) => b.kod === "blad_rozne_ppe"));
 });
 
-test("zakres bez żadnego pełnego miesiąca: układy z importem w silniku mają zakres_brak jak tryb Taurona, eLicznik „Pobierz dane” zostaje przy ogolny_zakres_brak", async () => {
+test("zakres bez żadnego pełnego miesiąca: układy z importem w silniku (PGE, Enea, „Pobierz dane”) mają zakres_brak jak tryb Taurona, plik o nieznanym układzie ogolny_zakres_brak", async () => {
   for (const [nazwa, bajty, klucz] of [
     ["pge_ebok", generujPgeEbok({ od: "2026-10-01", do: "2026-10-10" }).bajty, "zakres_brak"],
     ["enea_portal", (await generujEneaPortal({ od: "2026-10-01", do: "2026-10-10" })).xlsx, "zakres_brak"],
-    ["elicznik_dane", generujElicznikDane({ od: "2026-10-01", do: "2026-10-03" }).bajty, "ogolny_zakres_brak"],
+    ["elicznik_dane", generujElicznikDane({ od: "2026-10-01", do: "2026-10-03" }).bajty, "zakres_brak"],
   ]) {
     const z = await przygotujZestaw([bajty]);
     assert.equal(z.uklad, nazwa);
     assert.equal(z.zakres.pelne_miesiace, 0, nazwa);
     assert.equal(z.zakresKlucz, klucz, nazwa);
   }
+  const k = ukladNieznany({ od: "2026-10-01", do: "2026-10-03" });
+  const nieznany = await przygotujZestaw([generujTabele({ naglowki: k.naglowki, wiersze: k.wiersze })], { operator: "inny" });
+  assert.equal(nieznany.uklad, "nieznany");
+  assert.equal(nieznany.zakres.pelne_miesiace, 0);
+  assert.equal(nieznany.zakresKlucz, "ogolny_zakres_brak");
   assert.ok("ogolny_zakres_brak" in TEKSTY);
 });
 
@@ -609,9 +617,9 @@ test("tryb Taurona: raport odczytany raz (odczytajPliki) nie jest czytany ponown
 test("wstawki tekstu zakresu: bez pełnego miesiąca (zakres za_krotki bez ciag_od i ciag_do) tekst zakresu składa się bez wyjątku", async () => {
   const zbior = [
     ["pge_ebok", generujPgeEbok({ od: "2026-10-01", do: "2026-10-10" }).bajty, "zakres_brak", {}],
-    ["elicznik_dane", generujElicznikDane({ od: "2026-10-01", do: "2026-10-03" }).bajty, "ogolny_zakres_brak", {}],
+    ["elicznik_dane", generujElicznikDane({ od: "2026-10-01", do: "2026-10-03" }).bajty, "zakres_brak", {}],
     ["pge_ebok", generujPgeEbok({ od: "2025-12-01", do: "2026-11-30" }).bajty, "zakres_raport", { n: 12, od: "grudnia 2025 r.", do: "listopada 2026 r." }],
-    ["elicznik_dane", generujElicznikDane({ od: "2026-10-01", do: "2026-10-31" }).bajty, "ogolny_zakres_miesiace", { n: 1, od: "października 2026 r.", do: "października 2026 r." }],
+    ["elicznik_dane", generujElicznikDane({ od: "2026-10-01", do: "2026-10-31" }).bajty, "zakres_za_krotki", { n: 1, od: "października 2026 r.", do: "października 2026 r." }],
   ];
   for (const [uklad, bajty, klucz, wstawki] of zbior) {
     const z = await przygotujZestaw([bajty]);

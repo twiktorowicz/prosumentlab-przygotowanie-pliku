@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Numer zgłoszenia: 8 znaków z alfabetu 32 znaków bez I, L, O i U (łatwo je pomylić),
 // zapis XXXX-XXXX. Każdy znak powstaje z jednego losowego bajtu jako `bajt & 31`. 256 dzieli
 // się przez 32, więc każdy znak jest jednakowo prawdopodobny. 40 bitów losowości wystarcza,

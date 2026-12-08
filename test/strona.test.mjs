@@ -266,7 +266,7 @@ test("wersja 0.3.3, opusty przy krótkich danych i jeden kierunek: „Dalej” s
   const blad = funkcja("bladKroku");
   // Krok 1: jeden kierunek energii w pliku układu z importem, tekst jak przy zakresie.
   assert.match(blad, /jedenKierunekEnergii\(zestaw\)\) return \{ tekst: t\("ogolny_zakres_kierunek"\), fokus: komunikat \}/);
-  // Krok 2: opusty przy 1–5 pełnych miesiącach, tekst z 28.3a, fokus na pytaniu o system rozliczenia.
+  // Krok 2: opusty przy 1–5 pełnych miesiącach, tekst faktura_opusty_za_krotko, fokus na pytaniu o system rozliczenia.
   assert.match(blad, /wynik\?\.opustyZaKrotko\) return \{ tekst: t\("faktura_opusty_za_krotko"\), fokus: poleDoFokusu\(/);
   // Krok 6: te same teksty przy zapisie i wysyłce.
   const wysylka = funkcja("pokazWysylke");

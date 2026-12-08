@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Tryb ogólny: odczyt pliku (tekstowego albo arkusza), stan pliku, widok dla strony, zmiany
 // klienta jako czyste funkcje stanu, plik wyjściowy i opis pliku do zgłoszenia. Bez DOM: te same
 // funkcje działają w przeglądarce i w Node.
@@ -29,7 +30,7 @@ import { czytajTauron } from "./tauron.js";
 import { LIMIT_PLIKU_POMIAROW } from "./zgloszenie.js";
 import { analizujKolumny, grupujKolumny, JEDNOSTKI, jednostkaZKolumny, jednostkaZNaglowkow, postacPliku, ROLE } from "./ogolny-kolumny.js";
 import { czytajTekstOgolny, tabelaZArkusza } from "./ogolny-tabela.js";
-import { OPERATOR_UKLADU, rozpoznajUklad } from "./ogolny-uklady.js";
+import { brakSeriiDane, OPERATOR_UKLADU, rozpoznajUklad } from "./ogolny-uklady.js";
 import { trafienieWzorca, zamaskowanaDlaReguly12 } from "./ogolny-wzorce.js";
 
 export { JEDNOSTKI, ROLE };
@@ -125,6 +126,7 @@ async function odczytaj(bajty) {
     if (!t.ok) return blad(t.kod);
     const stan = zbudujStan(t.tabela, { kodowanie: null, separator: null, arkusz: a.arkusz });
     if (!stan) return blad("ogolny_wiele_punktow", { blokada: true });
+    if (stan.uklad === "elicznik_dane" && brakSeriiDane(stan.tabela)) return blad("blad_brak_serii_dane");
     return { ok: true, tryb: "ogolny", stan, nazwaArkusza: a.nazwaDoPodgladu };
   }
   // Raport godzinowy z eLicznika (jego własne dekodowanie i reguły): tryb Taurona. Plik z nagłówkiem
@@ -141,6 +143,8 @@ async function odczytaj(bajty) {
   if (!t.ok) return blad(t.kod);
   const stan = zbudujStan(t.tabela, { kodowanie: t.kodowanie, separator: t.separator, arkusz: null });
   if (!stan) return blad("ogolny_wiele_punktow", { blokada: true });
+  // Plik „Pobierz dane” z jedną serią energii jest odrzucony jak raport godzinowy bez jednej z serii: nie ustala trybu ani układu.
+  if (stan.uklad === "elicznik_dane" && brakSeriiDane(stan.tabela)) return blad("blad_brak_serii_dane");
   return { ok: true, tryb: "ogolny", stan };
 }
 
@@ -247,7 +251,6 @@ export function widok(stan) {
   const kody = [...new Set(uwagi.map((u) => u.kod))].map((kod) => ({ kod }));
 
   const komunikaty = [{ klucz: KLUCZE_UKLADOW[stan.uklad] }];
-  if (stan.uklad === "elicznik_dane") komunikaty.push({ klucz: "ogolny_elicznik_raport" });
   if (stan.tabela.przed > 0 || stan.tabela.po > 0) komunikaty.push({ klucz: "ogolny_pominiete", wstawki: { przed: stan.tabela.przed, po: stan.tabela.po } });
   if (stan.arkusz) komunikaty.push({ klucz: "arkusz_liczby" });
   for (const k of zostajace) if (k.naglowekZastapiony) komunikaty.push({ klucz: "ogolny_naglowek_zastapiony", wstawki: { nazwa: k.nazwaWyjscie } });

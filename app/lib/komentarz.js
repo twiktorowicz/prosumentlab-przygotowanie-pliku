@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Komentarz klienta (uwagi do zgłoszenia i treść wiadomości bez pliku): normalizacja, limit
 // długości i plik komentarz.txt.
 //

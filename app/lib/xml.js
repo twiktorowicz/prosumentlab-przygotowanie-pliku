@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Wąski czytnik XML dla części skoroszytu XLSX. Własny, bez zależności i bez rozbioru dokumentu
 // przez przeglądarkę: ten sam kod działa w przeglądarce i w Node, a zachowanie przy dziwnych
 // plikach jest opisane tutaj, nie zależy od parsera systemu.

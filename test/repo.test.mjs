@@ -1254,7 +1254,7 @@ test("README: nagłówki w ustalonej kolejności, bez zdań o narzędziu, które
 
 // README opisuje stan 0.3.0: limit 12 plików (nie 10), tryb ogólny i jego granice, wiadomość bez
 // pliku, usuwanie serii z raportu z eLicznika, nowe opcje próby w przeglądarce i generatora.
-test("README: stan 0.3.3 (12 plików, tryb ogólny, wiadomość, usuwane serie, opcje próby i generatora, podpowiedzi sprzedawców, ujemna cena)", () => {
+test("README: stan 0.3.4 (12 plików, tryb ogólny, wiadomość, usuwane serie, opcje próby i generatora, podpowiedzi sprzedawców, ujemna cena)", () => {
   const readme = readFileSync(join(KORZEN, "README.md"), "utf8").replace(/\s*\n\s*/g, " ");
   assert.doesNotMatch(readme, /pomiary_10/);
   assert.doesNotMatch(readme, /10 plików/);
@@ -1263,7 +1263,7 @@ test("README: stan 0.3.3 (12 plików, tryb ogólny, wiadomość, usuwane serie, 
   for (const fraza of [
     "Wyślij wiadomość", "CSV i XLSX", "Czego narzędzie nie wykrywa", "usuniete_serie", "Wiadomość bez pliku", "opisu układu pliku",
     "--tylko-ogolna", "--tylko-nowe", "--zrzuty-do", "--dodatkowe", "`zly-zip`", "`zabronione`", "`zly-typ`", "`przyjete`",
-    "SECURITY.md", "etykietami stref w pliku godzinowym", "nie nazywa grupy z pliku",
+    "SECURITY.md", "etykietami stref w pliku godzinowym", "nie nazywa grupy z pliku", "w pliku „Pobierz dane” po zamianie oznaczeń T1–T3 na nazwy stref",
     // Akapit o sprzedawcach i cenie ujemnej w opisie kroków 2 i 3, słowo w słowo.
     "Przy sprzedawcach Pstryk, PGE Obrót i Enea narzędzie pokazuje przy polach, gdzie szukać danych na fakturze tego sprzedawcy. Rysunek faktury Taurona pokazuje tylko wtedy, gdy sprzedawca nie jest jeszcze wybrany albo jest nim Tauron Sprzedaż. Przy innym sprzedawcy rysunku nie ma, a teksty pomocy nie odsyłają do jego numerów. Przy cenie dynamicznej przyjmuje cenę ujemną.",
   ]) assert.ok(readme.includes(fraza), fraza);

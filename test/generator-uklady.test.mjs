@@ -130,6 +130,35 @@ test("elicznik-dane: G11 daje stałą strefę, wariant GG:MM, godziny w kolejno�
   assert.ok(l[1].startsWith("2026-10-01 01:00;") && l[2].startsWith("2026-10-01 01:00;"), "pobrana i oddana tej samej godziny obok siebie");
 });
 
+test("elicznik-dane z oznaczeniami T: G11 samo T1, G13 trzy oznaczenia, G12 dwa; domyślnie nazwy stref bez zmian", () => {
+  const strefy = (opcje) => new Set(generujElicznikDane({ od: "2026-11-02", do: "2026-11-08", ...opcje }).tekst.split("\n").slice(1, -1).map((l) => l.split(";")[1]));
+  assert.deepEqual([...strefy({ taryfa: "G11", oznaczenia: "T" })], ["T1"]);
+  assert.deepEqual([...strefy({ taryfa: "G13", oznaczenia: "T" })].sort(), ["T1", "T2", "T3"]);
+  assert.deepEqual([...strefy({ taryfa: "G12", oznaczenia: "T" })].sort(), ["T1", "T2"]);
+  assert.deepEqual([...strefy({ taryfa: "G13" })].sort(), ["Reszta dnia", "Szczyt popołudniowy", "Szczyt przedpołudniowy"]);
+  const nazwy = generujElicznikDane({ od: "2026-11-02", do: "2026-11-08" });
+  const t = generujElicznikDane({ od: "2026-11-02", do: "2026-11-08", oznaczenia: "T" });
+  assert.equal(t.tekst.replace(/;T[123];/g, ";x;"), nazwy.tekst.replace(/;(Reszta dnia|Szczyt przedpołudniowy|Szczyt popołudniowy);/g, ";x;"), "poza strefą plik jest ten sam");
+  assert.throws(() => generujElicznikDane({ taryfa: "G12" }), /G12 tylko z oznaczeniami T/);
+  assert.throws(() => generujElicznikDane({ oznaczenia: "inne" }), /oznaczenia/);
+});
+
+test("elicznik-dane w postaci surowej: nagłówek ze spacjami, status ` licznik`, średnik i spacja na końcu wiersza, LF, bez BOM, ostatnia linia to sama spacja", () => {
+  const p = generujElicznikDane({ od: "2025-12-01", do: "2025-12-01", taryfa: "G13", oznaczenia: "T", postac: "surowa" });
+  assert.equal(p.bajty[0] === 0xef && p.bajty[1] === 0xbb, false, "bez BOM");
+  assert.equal(p.tekst.includes("\r"), false, "końce linii LF");
+  const l = p.tekst.split("\n");
+  assert.equal(l.length, 1 + 2 * 24 + 1);
+  assert.equal(l[0], "Data; Strefa; Wartość ;Rodzaj;Status;");
+  assert.equal(l.at(-1), " ", "ostatnia linia pliku to sama spacja, bez końca linii po niej");
+  const wiersze = l.slice(1, -1);
+  for (const w of wiersze) assert.match(w, /^2025-12-01 \d{1,2}:00;T[123];\d,\d{3};(pobrana|oddana) po zbilansowaniu \[kWh\]; licznik; $/);
+  assert.match(wiersze[0], /^2025-12-01 1:00;T3;\d,\d{3};pobrana po zbilansowaniu \[kWh\]; licznik; $/);
+  // Domyślna postać uproszczona bez zmian.
+  assert.equal(generujElicznikDane({ od: "2025-12-01", do: "2025-12-01" }).tekst.split("\n")[0], "Data;Strefa;Wartość;Rodzaj;Status;");
+  assert.throws(() => generujElicznikDane({ postac: "inna" }), /postac/);
+});
+
 test("tabela: wiersze opisu nad tabelą, suma pod nią, separator, cudzysłowy tylko tam, gdzie trzeba", () => {
   const t = tekstTabeli({
     opis: [["Raport", "godzinowy"], ["Okres"]],

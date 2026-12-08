@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Kalendarz bez zegara przeglądarki. Wynik nie może zależeć od strefy czasowej urządzenia:
 // - znacznik "RRRR-MM-DD GG:MM" jest rozbierany z tekstu na części, bez obiektu Date;
 // - znacznik oznacza koniec godziny w czasie lokalnym; godzina należy do doby wskazanej przez

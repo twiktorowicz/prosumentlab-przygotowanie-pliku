@@ -377,9 +377,8 @@ const TEKSTY_TRYB_OGOLNY = {
   "plik_za_duzy": "Ten plik jest za duży, żeby dołączyć go do zgłoszenia. Pobierz dane w kilku plikach za krótsze okresy i dodaj je po kolei.",
   "ogolny_wstep": "Tego układu pliku narzędzie jeszcze nie zna. Niżej widzisz jego kolumny i pierwsze wiersze. Kolumny, które wyglądają na numery albo opisy, narzędzie zaznaczyło do usunięcia. Nazwiska ani adresu może nie rozpoznać, dlatego sprawdź, czy w pozostałych kolumnach są tylko daty, godziny i ilości energii.",
   "ogolny_uklad_pge": "To plik z eBOK PGE. Narzędzie usunie z niego kolumnę z kodem punktu poboru, a daty, kierunki i wartości godzinowe zostawi bez zmian.",
-  "ogolny_uklad_elicznik_dane": "To plik z przycisku „Pobierz dane” w eLiczniku. Narzędzie nie znalazło w nim numeru punktu poboru ani numeru płatnika, więc zostawia go bez zmian.",
+  "ogolny_uklad_elicznik_dane": "To plik z danymi godzinowymi z eLicznika. Narzędzie nie znalazło w nim numeru punktu poboru ani numeru płatnika, więc zostawia go bez zmian.",
   "ogolny_uklad_enea": "To wygląda na plik z danymi godzinowymi od Enei Operator. Narzędzie bierze z niego tylko tabelę z datami i ilościami energii. Wierszy nad tabelą, w których bywa numer punktu poboru, nie dołącza do zgłoszenia.",
-  "ogolny_elicznik_raport": "Jeden plik za cały rok dostaniesz w eLiczniku w zakładce Raporty, w pozycji „Raport godzinowy”.",
   "opcje_operator": {"tauron_dystrybucja":"Tauron Dystrybucja","pge_dystrybucja":"PGE Dystrybucja","enea_operator":"Enea Operator","energa_operator":"Energa-Operator","stoen_operator":"Stoen Operator","inny":"inny albo nie wiem"},
   "ogolny_operator_brak": "Wybierz operatora, żeby przejść dalej.",
   "ogolny_rodzaj_czas": "data albo godzina",
@@ -410,7 +409,7 @@ const TEKSTY_TRYB_OGOLNY = {
 };
 
 test("tryb ogólny: teksty zwracane przez moduły są zatwierdzone przez właściciela, słowo w słowo", () => {
-  assert.equal(Object.keys(TEKSTY_TRYB_OGOLNY).length, 44, "wszystkie klucze tabeli");
+  assert.equal(Object.keys(TEKSTY_TRYB_OGOLNY).length, 43, "wszystkie klucze tabeli");
   for (const [klucz, tekst] of Object.entries(TEKSTY_TRYB_OGOLNY)) assert.deepEqual(TEKSTY[klucz], tekst, klucz);
 });
 
@@ -421,7 +420,7 @@ test("tryb ogólny: każdy klucz, który zwracają moduły, ma tekst", () => {
     ...["czas", "liczba", "etykieta", "tekst", "stala", "pusta"].map((r) => `ogolny_rodzaj_${r}`),
     "tryb_mieszany", "plik_za_duzy", "ogolny_zakres", "ogolny_zakres_miesiace", "ogolny_zakres_kierunek", "zakres_brak",
     "ogolny_za_malo_kolumn", "ogolny_operator_brak", "ogolny_wiele_punktow", "ogolny_brak_danych", "ogolny_brak_danych_usuniete", "ogolny_pominiete",
-    "ogolny_elicznik_raport", "arkusz_wybrany", "arkusz_liczby", "blad_za_duzo_plikow", "blad_duplikat",
+    "arkusz_wybrany", "arkusz_liczby", "blad_za_duzo_plikow", "blad_duplikat",
   ];
   assert.deepEqual(klucze.filter((k) => !(k in TEKSTY)), []);
 });
@@ -904,4 +903,20 @@ test("wersja 0.3.3 (opusty przy krótkich danych): faktura_opusty_za_krotko sło
 test("wersja 0.3.3: faktura_opusty nie obiecuje już raportu, którego nie ma, i nie zostaje stary tekst o braku raportu", () => {
   assert.doesNotMatch(TEKSTY.faktura_opusty, /jeszcze nie mamy/);
   assert.doesNotMatch(TEKSTY.ogolny_co_dalej, /jeszcze nie umiemy/);
+});
+
+test("plik z przycisku „Pobierz dane”: klucza ogolny_elicznik_raport nie ma w żadnym pliku app/ (podpowiedź o zakładce Raporty znika)", () => {
+  const pliki = readdirSync(APP, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && /\.(js|html|css)$/.test(e.name));
+  assert.ok(pliki.length > 10);
+  for (const e of pliki) {
+    const sciezka = join(e.parentPath ?? e.path, e.name);
+    assert.equal(readFileSync(sciezka, "utf8").includes("ogolny_elicznik_raport"), false, sciezka);
+  }
+  assert.equal("ogolny_elicznik_raport" in TEKSTY, false);
+});
+
+// Wersja 0.3.4: plik „Pobierz dane” z jedną serią energii jest odrzucony przy odczycie.
+test("wersja 0.3.4: blad_brak_serii_dane słowo w słowo, jest tekstem odrzucenia pliku i różni się od blad_brak_serii raportu godzinowego", () => {
+  assert.equal(TEKSTY.blad_brak_serii_dane, "W pliku brakuje energii pobranej albo oddanej. Pobierz dane z eLicznika jeszcze raz i zaznacz „pobrana po zbilansowaniu” oraz „oddana po zbilansowaniu”.");
+  assert.notEqual(TEKSTY.blad_brak_serii_dane, TEKSTY.blad_brak_serii);
 });

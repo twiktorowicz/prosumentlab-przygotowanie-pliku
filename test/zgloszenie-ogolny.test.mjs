@@ -430,7 +430,7 @@ test("tryb Taurona w zestawie: zgłoszenie jak z przygotujZgloszenie, bez potwie
 // --- Faktura poza zakresem plików w trybie ogólnym -----------------------------------------------------
 
 const uwagiRaportu = (w) => jsonPliku(w, "zgloszenie.json").uwagi.filter((u) => u.kod === "FAKTURA_R_POZA_ZAKRESEM");
-const FAKTURA_MIESIAC = (okres_miesiac) => ({ faktura: { sprzedawca: "tauron_sprzedaz", taryfa: "g11", okres_miesiac, system_rozliczenia: "net_billing_rce", rodzaj_ceny: "stala", cena_energii_netto_zl_kwh: "0,51234" } });
+const FAKTURA_MIESIAC = (okres_miesiac) => ({ faktura: { sprzedawca: "tauron_sprzedaz", taryfa: "g13", okres_miesiac, system_rozliczenia: "net_billing_rce", rodzaj_ceny: "stala", cena_energii_netto_zl_kwh: "0,51234" } });
 
 test("FAKTURA_R_POZA_ZAKRESEM w trybie ogólnym: pge_ebok, enea_portal i elicznik_dane, miesiąc w pełnych dobach bez uwagi, poza nimi z uwagą", async () => {
   const ukladyPlikow = {
@@ -603,22 +603,28 @@ test("ostrzezeniaPol: wiadomość bez pliku (zlozZgloszenieKomentarz) też zwrac
   assert.deepEqual(w.ostrzezeniaPol, []);
 });
 
-// --- Grupa taryfowa a etykiety stref: tylko tryb Taurona ----------------------------------------
+// --- Grupa taryfowa a etykiety stref: tryb Taurona i plik „Pobierz dane” ---------------------------------
 
-test("tryb ogólny: plik z etykietami G13 i grupa G11 bez błędu niezgodności (etykiet innych operatorów nie znamy)", async () => {
+test("tryb ogólny: plik „Pobierz dane” z etykietami G13 i grupa G11 daje błąd niezgodności jak w trybie Taurona; PGE i Enea bez kontroli", async () => {
   const e = generujElicznikDane({ od: "2026-10-01", do: "2026-10-31", taryfa: "G13" });
   const zestaw = await przygotujZestaw([e.bajty]);
   const w = zlozZgloszenieZestawu({ zestaw, formularz: { faktura: { taryfa: "g11" } }, ...ZESTAW_OPCJE });
   assert.equal(zestaw.tryb, "ogolny");
-  assert.equal(w.bledyPol.some((b) => b.kod === "faktura_taryfa_niezgodna"), false, JSON.stringify(w.bledyPol));
+  assert.deepEqual(w.bledyPol.filter((b) => b.pole === "taryfa"), [{ pole: "taryfa", kod: "faktura_taryfa_niezgodna" }]);
+  // PGE i Enea nie mają etykiet stref: grupa bez kontroli.
+  for (const bajty of [generujPgeEbok({ od: "2026-10-01", do: "2026-10-31" }).bajty, (await generujEneaPortal({ od: "2026-10-01", do: "2026-10-31" })).xlsx]) {
+    const inny = await przygotujZestaw([bajty]);
+    const wInny = zlozZgloszenieZestawu({ zestaw: inny, formularz: { faktura: { taryfa: "g11" } }, ...ZESTAW_OPCJE });
+    assert.equal(wInny.bledyPol.some((b) => b.kod === "faktura_taryfa_niezgodna"), false, inny.uklad);
+  }
 });
 
 // --- Zestaw z układem, którego import jest w silniku -----------------------------------------------------
-// Układ pge_ebok i enea_portal ma importer i raport, więc zgłoszenie z takim plikiem dostaje teksty jak w
+// Układ pge_ebok, enea_portal i elicznik_dane ma importer i raport, więc zgłoszenie z takim plikiem dostaje teksty jak w
 // trybie Taurona (bez zdania o przygotowywaniu obsługi). Pytanie zadaje jedna funkcja: zestawZImportemWSilniku.
-// Układ nieznany i elicznik_dane importu nie mają, a zestaw w trybie Taurona nie ma układu trybu ogólnego.
+// Układ nieznany importu nie ma, a zestaw w trybie Taurona nie ma układu trybu ogólnego.
 
-test("zestawZImportemWSilniku: pge_ebok i enea_portal tak, nieznany, elicznik_dane, tryb Taurona i pusty zestaw nie", async () => {
+test("zestawZImportemWSilniku: pge_ebok, enea_portal i elicznik_dane tak, nieznany, tryb Taurona i pusty zestaw nie", async () => {
   const pge = await przygotujZestaw([generujPgeEbok({ od: "2026-10-01", do: "2026-10-31" }).bajty]);
   const enea = await przygotujZestaw([(await generujEneaPortal({ od: "2026-10-01", do: "2026-10-31" })).xlsx]);
   const elicznik = await przygotujZestaw([generujElicznikDane({ od: "2026-10-01", do: "2026-10-31" }).bajty]);
@@ -630,7 +636,7 @@ test("zestawZImportemWSilniku: pge_ebok i enea_portal tak, nieznany, elicznik_da
   assert.deepEqual([pge.uklad, enea.uklad, elicznik.uklad, nieznany.uklad, tauron.tryb, pusty.tryb], ["pge_ebok", "enea_portal", "elicznik_dane", "nieznany", "tauron", null]);
   assert.equal(zestawZImportemWSilniku(pge), true);
   assert.equal(zestawZImportemWSilniku(enea), true);
-  assert.equal(zestawZImportemWSilniku(elicznik), false);
+  assert.equal(zestawZImportemWSilniku(elicznik), true);
   assert.equal(zestawZImportemWSilniku(nieznany), false);
   assert.equal(zestawZImportemWSilniku(tauron), false);
   assert.equal(zestawZImportemWSilniku(pusty), false);
@@ -650,7 +656,8 @@ test("zestawZImportemWSilniku: mieszanka układów nie zmienia odpowiedzi, bo pl
   assert.equal(zNieznanego.pliki.filter((p) => p.stan === "odrzucony").length, 1);
   assert.equal(zestawZImportemWSilniku(zNieznanego), false);
   const zEliczni = await przygotujZestaw([elicznik, pge]);
-  assert.equal(zestawZImportemWSilniku(zEliczni), false);
+  assert.equal(zEliczni.pliki.filter((p) => p.stan === "odrzucony").length, 1);
+  assert.equal(zestawZImportemWSilniku(zEliczni), true, "układ zestawu to układ pierwszego pliku");
   const pgeIEnea = await przygotujZestaw([pge, enea]);
   assert.equal(pgeIEnea.pliki.filter((p) => p.stan === "odrzucony").length, 1, "dwa układy z importem też się nie mieszają");
   assert.equal(zestawZImportemWSilniku(pgeIEnea), true);

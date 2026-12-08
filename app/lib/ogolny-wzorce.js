@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Rozpoznawanie pojedynczych komórek tabeli w trybie ogólnym: data i godzina, liczba, wzorce
 // numerów i adresów (tylko wykrywanie, komórki nigdy nie są zmieniane), zapis liczby do
 // porównań i normalizacja nazw nagłówków. Wszystkie funkcje działają na tekście, bez liczb

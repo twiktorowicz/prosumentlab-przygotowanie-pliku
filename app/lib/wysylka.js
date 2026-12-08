@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Wysyłka zgłoszenia przez stronę: reguły bez DOM, wspólne dla strony i testów.
 // - Sprawdzenie adresu e-mail przed wysłaniem. Narzędzie odrzuca adres, którego skrypt
 //   przyjmujący i tak nie przyjmie, a który przy wysyłce dałby klientowi mylący komunikat:

@@ -101,6 +101,8 @@ const STREFA_POPO = "Szczyt popołudniowy";
 const STREFA_RESZTA = "Reszta dnia";
 const STREFA_CALA_DOBA = "Cała doba"; // jedyna etykieta w pliku G11
 const TARYFY = new Set(["G11", "G13"]);
+// Oznaczenia stref w pliku z eLicznika (T1–T3) dla stref grup G11 i G13 z generatora.
+const OZNACZENIA_T = { [STREFA_CALA_DOBA]: "T1", [STREFA_PRZED]: "T1", [STREFA_POPO]: "T2", [STREFA_RESZTA]: "T3" };
 
 // --- Kalendarz -------------------------------------------------------------------------------
 
@@ -1129,33 +1131,50 @@ const RODZAJE_ELICZNIK_DANE = { pobrana: "pobrana po zbilansowaniu [kWh]", oddan
  * Plik z przycisku „Pobierz dane” w eLiczniku: nagłówek „Data;Strefa;Wartość;Rodzaj;Status”,
  * jeden wiersz na godzinę i rodzaj energii. Znacznik to koniec godziny: godzina 1–24, `24:00`
  * kończy ostatnią godzinę tej samej doby, doba 25-godzinna ma `3:00` dwa razy. W pliku nie ma
- * numeru punktu poboru ani płatnika; średnik na końcu wiersza (pusta kolumna techniczna) to
- * założenie z kodu zapisu eLicznika. Strefa, status i kolejność wierszy są zmyślone.
+ * numeru punktu poboru ani płatnika. Domyślnie (postać „uproszczona”) wiersz kończy się samym
+ * średnikiem (pusta kolumna techniczna). Postać „surowa” odtwarza prawdziwy plik z eLicznika:
+ * nagłówek `Data; Strefa; Wartość ;Rodzaj;Status;`, status ` licznik`, wiersz kończy się średnikiem
+ * i spacją, końce linii LF, bez BOM, a ostatnia linia pliku to sama spacja (bez końca linii).
+ * Strefa i wartości są zmyślone.
  * Opcje: od, do (domyślnie X 2026), ziarno, taryfa ("G13" albo "G11": strefa „Cała doba”),
+ * oznaczenia ("nazwy", domyślnie: strefa to nazwa jak w raporcie godzinowym; "T": strefa to
+ * T1, T2, T3, jak w pliku z eLicznika: G11 daje samo T1, G13 trzy oznaczenia w kolejności
+ * szczytu przedpołudniowego, popołudniowego i reszty dnia, a taryfa "G12" dwa, T1 w godzinach
+ * 6–12 i 15–21 oraz T2 w pozostałych; "G12" tylko z oznaczeniami "T"),
  * godzinaDwie (godzina GG zamiast G), kolejnosc ("bloki": najpierw cała seria pobrana, potem
- * oddana; "czas": obie obok siebie w każdej godzinie), srednikNaKoncu (domyślnie true),
+ * oddana; "czas": obie obok siebie w każdej godzinie), srednikNaKoncu (domyślnie true; w postaci
+ * surowej zawsze jest średnik i spacja), postac ("uproszczona" domyślnie albo "surowa"),
  * kodowanie i koniecLinii (domyślnie utf-8 i LF).
  */
 export function generujElicznikDane(opcje = {}) {
   const {
     od = "2026-10-01", do: doTekst = "2026-10-31", ziarno = 1, taryfa = "G13", godzinaDwie = false,
-    kolejnosc = "bloki", srednikNaKoncu = true, kodowanie = "utf-8", koniecLinii = "\n",
+    kolejnosc = "bloki", srednikNaKoncu = true, kodowanie = "utf-8", koniecLinii = "\n", oznaczenia = "nazwy", postac = "uproszczona",
   } = opcje;
+  if (!["uproszczona", "surowa"].includes(postac)) throw new Error("postac: uproszczona albo surowa");
+  const surowa = postac === "surowa";
   if (!["bloki", "czas"].includes(kolejnosc)) throw new Error("kolejnosc: bloki albo czas");
-  if (!TARYFY.has(taryfa)) throw new Error(`nieznana taryfa: ${taryfa} (generator zna G11 i G13)`);
-  const godziny = listaGodzin({ od, do: doTekst, ziarno, taryfa });
-  const koniec = srednikNaKoncu ? ";" : "";
+  if (!["nazwy", "T"].includes(oznaczenia)) throw new Error("oznaczenia: nazwy albo T");
+  if (taryfa === "G12" && oznaczenia !== "T") throw new Error("taryfa G12 tylko z oznaczeniami T");
+  if (!TARYFY.has(taryfa) && taryfa !== "G12") throw new Error(`nieznana taryfa: ${taryfa} (generator zna G11, G12 i G13)`);
+  const lista = listaGodzin({ od, do: doTekst, ziarno, taryfa: taryfa === "G12" ? "G13" : taryfa });
+  // Oznaczenia T1–T3 z pliku eLicznika zamiast nazw stref; wartości i godziny bez zmian.
+  const godziny = oznaczenia === "T"
+    ? lista.map((g) => ({ ...g, strefa: taryfa === "G12" ? ((g.start >= 6 && g.start < 13) || (g.start >= 15 && g.start < 22) ? "T1" : "T2") : OZNACZENIA_T[g.strefa] }))
+    : lista;
+  const koniec = srednikNaKoncu || surowa ? ";" : "";
+  const koniecWiersza = surowa ? "; " : koniec;
   const dataGodzina = (g) => {
     const h = g.start + 1;
     return `${dzienTekst(g.dzien)} ${godzinaDwie ? dwie(h) : String(h)}:00`;
   };
-  const wiersz = (g, rodzaj) => [dataGodzina(g), g.strefa, kwh(rodzaj === "pobrana" ? g.pobor : g.oddanie), RODZAJE_ELICZNIK_DANE[rodzaj], "Poprawny"];
+  const wiersz = (g, rodzaj) => [dataGodzina(g), g.strefa, kwh(rodzaj === "pobrana" ? g.pobor : g.oddanie), RODZAJE_ELICZNIK_DANE[rodzaj], surowa ? " licznik" : "Poprawny"];
   const wiersze =
     kolejnosc === "bloki"
       ? [...godziny.map((g) => wiersz(g, "pobrana")), ...godziny.map((g) => wiersz(g, "oddana"))]
       : godziny.flatMap((g) => [wiersz(g, "pobrana"), wiersz(g, "oddana")]);
-  const naglowek = ["Data", "Strefa", "Wartość", "Rodzaj", "Status"];
-  const tekst = [naglowek, ...wiersze].map((w) => w.join(";") + koniec + koniecLinii).join("");
+  const naglowek = surowa ? ["Data", " Strefa", " Wartość ", "Rodzaj", "Status"] : ["Data", "Strefa", "Wartość", "Rodzaj", "Status"];
+  const tekst = [naglowek, ...wiersze].map((w, i) => w.join(";") + (i === 0 ? koniec : koniecWiersza) + koniecLinii).join("") + (surowa ? " " : "");
   return { bajty: koduj(tekst, kodowanie), tekst, naglowek, dane: godziny };
 }
 

@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Grupy taryfowe na liście w kroku „Cena energii”, nazwy stref przy polach cen i układ pól ceny. Grupy i nazwy
 // zależą od operatora sieci z kroku 1. Nazwy stref pochodzą z taryfy sprzedawcy z urzędu na obszarze
 // operatora, bo formularz pyta o cenę energii, czyli o część faktury od sprzedawcy: G12w ma strefy szczytową
@@ -80,7 +81,8 @@ export function polaCen({ sprzedawca, rodzajCeny, taryfa, wyborInnej, wpisanychD
   return { znane, wyborTrybu, osierocone, liczba };
 }
 
-// Etykiety stref w pliku godzinowym Taurona dla grup, których etykiety znamy. G11 ma jedną etykietę na całą
+// Etykiety stref w pliku godzinowym Taurona (raport godzinowy, a w pliku z przycisku „Pobierz dane” po zamianie
+// T1–T3, etykiety-stref.js) dla grup, których etykiety znamy. G11 ma jedną etykietę na całą
 // dobę (potwierdzoną w pliku tej grupy), G13 trzy: szczyty przed- i popołudniowy oraz resztę dnia (etykiety
 // z plików G13 i z opisu stref tej grupy). Etykiet G12 i G12w nie znamy, więc ich tu nie ma. Stała nie ma
 // dat: etykiety stref w plikach mogą zmienić się razem z taryfą, a wtedy trzeba je uzupełnić tutaj.
@@ -91,6 +93,7 @@ export const ETYKIETY_STREF = Object.freeze({
 
 /**
  * Czy grupa taryfowa z formularza nie pasuje do etykiet stref w pliku godzinowym Taurona (prawda: niezgodność).
+ * Używają jej tryb Taurona i tryb ogólny z plikiem z przycisku „Pobierz dane” w eLiczniku.
  * @param {string|undefined} taryfa grupa z formularza ("g11", "g12", "g12w", "g13", "inna", … albo "" bez wyboru)
  * @param {Iterable<string>|null} etykiety zbiór etykiet stref z ostatniego miesiąca ciągu; null albo pusty,
  *   gdy pliki nie mają pełnego miesiąca (nie ma czego porównać, więc nie ma niezgodności)

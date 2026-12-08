@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Rozpoznanie rodzaju pliku i dekodowanie tekstu.
 // Kolejność:
 // 1. plik większy niż 10 MB: odrzucony;

@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Teksty narzędzia do przygotowania pliku dla klienta. Zasady: zwracamy się do klienta per Ty
 // (Ty, Twój wielką literą), krótkimi zdaniami i prostym językiem, bez słów z naszej kuchni
 // (import, weryfikacja, OSD i podobnych), bez pauz i wykrzykników. Narzędzie nazywamy
@@ -44,6 +45,7 @@ export const TEKSTY = {
   "blad_seria": "W wierszu {wiersz} jest rodzaj energii, którego narzędzie nie przyjmuje. Zleć raport jeszcze raz i zaznacz tylko „Energia pobrana po zbilansowaniu” oraz „Energia oddana po zbilansowaniu”.",
   "blad_strefa": "W wierszu {wiersz} kolumna strefy ma wartość, której narzędzie nie przyjmuje. Napisz na adres raporty@prosumentlab.pl, bez załącznika, a ustalimy, co dalej.",
   "blad_brak_serii": "W pliku brakuje energii pobranej albo oddanej. Zleć raport jeszcze raz i zaznacz „Energia pobrana po zbilansowaniu” oraz „Energia oddana po zbilansowaniu”.",
+  "blad_brak_serii_dane": "W pliku brakuje energii pobranej albo oddanej. Pobierz dane z eLicznika jeszcze raz i zaznacz „pobrana po zbilansowaniu” oraz „oddana po zbilansowaniu”.",
   "blad_nie_godzinowe": "To nie są dane godzinowe. W eLiczniku zleć „Raport godzinowy”.",
   "blad_wiele_ppe": "Ten plik zawiera dane więcej niż jednego punktu poboru. Pobierz w eLiczniku osobny plik dla każdego punktu i przygotuj każdy osobno.",
   "blad_rozne_ppe": "Te pliki pochodzą z różnych punktów poboru. Do jednego zgłoszenia dodaj pliki tylko z jednego punktu.",
@@ -336,9 +338,8 @@ export const TEKSTY = {
   "plik_za_duzy": "Ten plik jest za duży, żeby dołączyć go do zgłoszenia. Pobierz dane w kilku plikach za krótsze okresy i dodaj je po kolei.",
   "ogolny_wstep": "Tego układu pliku narzędzie jeszcze nie zna. Niżej widzisz jego kolumny i pierwsze wiersze. Kolumny, które wyglądają na numery albo opisy, narzędzie zaznaczyło do usunięcia. Nazwiska ani adresu może nie rozpoznać, dlatego sprawdź, czy w pozostałych kolumnach są tylko daty, godziny i ilości energii.",
   "ogolny_uklad_pge": "To plik z eBOK PGE. Narzędzie usunie z niego kolumnę z kodem punktu poboru, a daty, kierunki i wartości godzinowe zostawi bez zmian.",
-  "ogolny_uklad_elicznik_dane": "To plik z przycisku „Pobierz dane” w eLiczniku. Narzędzie nie znalazło w nim numeru punktu poboru ani numeru płatnika, więc zostawia go bez zmian.",
+  "ogolny_uklad_elicznik_dane": "To plik z danymi godzinowymi z eLicznika. Narzędzie nie znalazło w nim numeru punktu poboru ani numeru płatnika, więc zostawia go bez zmian.",
   "ogolny_uklad_enea": "To wygląda na plik z danymi godzinowymi od Enei Operator. Narzędzie bierze z niego tylko tabelę z datami i ilościami energii. Wierszy nad tabelą, w których bywa numer punktu poboru, nie dołącza do zgłoszenia.",
-  "ogolny_elicznik_raport": "Jeden plik za cały rok dostaniesz w eLiczniku w zakładce Raporty, w pozycji „Raport godzinowy”.",
   "opcje_operator": {
     "tauron_dystrybucja": "Tauron Dystrybucja",
     "pge_dystrybucja": "PGE Dystrybucja",

@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Lista kolumn pliku w trybie ogólnym do pokazania na stronie (krok „plik z licznika”): wiersze
 // listy z grupami kolejnych kolumn i skracanie tekstów z pliku do podglądu. Bez DOM: strona tylko
 // zamienia wiersze na elementy, a decyzje klienta zapisuje przez zmienKolumny, zmienRole

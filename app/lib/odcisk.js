@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Opis układu pliku (`odcisk`) dla zgłoszenia z samym komentarzem: dla pliku, który klient próbował
 // dodać, wynik odczytu bez żadnej wartości z komórek i bez nazwy pliku. Klient zaznacza, czy go
 // dołączyć, i widzi dokładną treść przed wysłaniem. Służy nam do rozpoznawania układów plików

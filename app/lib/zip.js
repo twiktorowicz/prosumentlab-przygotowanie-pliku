@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Plik ZIP, bez zależności.
 // - Pliki kompresowane metodą 8 (deflate) przez CompressionStream("deflate-raw"), wbudowany
 //   w przeglądarkę i w Node. Przeglądarka bez tego formatu (brak CompressionStream albo

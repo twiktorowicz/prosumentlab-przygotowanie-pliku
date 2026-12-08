@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Formularz: pola grupy R z najnowszej faktury rozliczeniowej i odpowiedzi o instalacji.
 //
 // Wejście to surowe wartości pól tak, jak wpisał je klient (tekst), listy wyboru jako

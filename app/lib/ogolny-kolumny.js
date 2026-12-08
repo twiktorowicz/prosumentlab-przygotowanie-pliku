@@ -1,3 +1,4 @@
+// ProsumentLab, narzędzie do przygotowania pliku. © 2026 Tomasz Wiktorowicz. Licencja PolyForm Strict 1.0.0: https://polyformproject.org/licenses/strict/1.0.0
 // Kolumny trybu ogólnego: rodzaj, trafienia wzorców, propozycja zostawienia albo usunięcia,
 // role i grupy kolejnych kolumn. Tu powstaje opis kolumn tabeli; decyzje klienta i wyniki
 // pochodne (postać pliku, jednostka, plik wyjściowy) składa ogolny.js.

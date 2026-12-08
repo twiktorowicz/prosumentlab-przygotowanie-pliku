@@ -353,10 +353,11 @@ test("N21: ostrzeżenie przed opuszczeniem strony (beforeunload) nie jest zakaza
   for (const [opis, wzorzec] of REGULY) assert.doesNotMatch('window.addEventListener("beforeunload", ostrzez);', wzorzec, opis);
 });
 
-test("N21: jedyny adres poza stroną to mailto: do zgłoszeń i odnośniki do strony i repozytorium", () => {
+test("N21: jedyny adres poza stroną to mailto: do zgłoszeń, odnośniki do strony i repozytorium oraz adres licencji w komentarzu", () => {
   // http://www.w3.org/2000/svg to identyfikator przestrzeni nazw w atrybucie xmlns pliku SVG;
   // przeglądarka niczego spod niego nie pobiera.
-  const dozwolone = [/^http:\/\/www\.w3\.org\/2000\/svg$/, /^mailto:raporty@prosumentlab\.pl/, /^mailto:\$\{ADRES\}\?/, /^https:\/\/github\.com\/twiktorowicz\/prosumentlab-przygotowanie-pliku(?:\/|$)/];
+  // https://polyformproject.org/licenses/strict/1.0.0 stoi tylko w komentarzu o licencji na początku plików kodu.
+  const dozwolone = [/^https:\/\/polyformproject\.org\/licenses\/strict\/1\.0\.0$/, /^http:\/\/www\.w3\.org\/2000\/svg$/, /^mailto:raporty@prosumentlab\.pl/, /^mailto:\$\{ADRES\}\?/, /^https:\/\/github\.com\/twiktorowicz\/prosumentlab-przygotowanie-pliku(?:\/|$)/];
   const zle = [];
   for (const sciezka of pliki()) {
     const p = wzgledna(sciezka);
