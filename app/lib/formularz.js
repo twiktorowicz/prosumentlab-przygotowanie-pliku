@@ -30,7 +30,7 @@
 // (lista jest liczona przy wejściu do kroku); wtedy strona liczy listę od nowa i pokazuje tekst przy polu.
 
 import { czytajKwote, czytajCene, czytajDziesietna, czytajTekstWolny, liczbaZCyfr } from "./kwoty.js";
-import { poprawnaDoba, rokWZakresie, numerDnia, dniMiesiaca, dobaZTekstu, dwie } from "./kalendarz.js";
+import { poprawnaDoba, rokWZakresie, numerDnia, dniMiesiaca, dobaZTekstu, dwie, numerMiesiaca, miesiacZNumeru } from "./kalendarz.js";
 import { obiekt } from "./json.js";
 
 const LISTY = {
@@ -400,6 +400,39 @@ export function okresyProdukcji(dzisiaj) {
   const rok = typeof dzisiaj === "string" ? liczbaZCyfr(dzisiaj.slice(0, 4)) : null;
   if (rok === null) return null;
   return [OKRES_PRODUKCJI_12, ...[1, 2, 3].map((i) => String(rok - i))];
+}
+
+/**
+ * Okres rocznej produkcji, który najlepiej wpisać: wartość z listy okresyProdukcji i granice okna obliczeń raportu,
+ * albo null. Okno to ostatnie 12 miesięcy ciągu pełnych miesięcy z zakresu zgłoszenia (`ciag_do`, `ciag_miesiace`),
+ * tak jak liczy je silnik raportu. Podpowiedzią jest:
+ * - rok `RRRR`, gdy okno to styczeń–grudzień tego roku, a rok jest na liście (trzy ostatnie zakończone lata);
+ * - `ostatnie_12_miesiecy`, gdy okno kończy się w miesiącu tuż przed miesiącem dzisiejszej daty;
+ * - gdy pasują obie, rok.
+ * Wynik: { okres, od, do }, gdzie `od` i `do` to pierwszy i ostatni miesiąc okna jako „RRRR-MM”.
+ * Null: okno nie pasuje do żadnej pozycji listy, ciąg ma mniej niż 12 miesięcy (raport nie liczy wtedy produkcji),
+ * brak zakresu albo brak dzisiejszej daty. Czy zakres liczy silnik (układ pliku), ocenia wywołujący
+ * (podpowiedzOkresuZestawu); ta funkcja patrzy tylko na zakres i datę. Nie zaznacza niczego na liście: wynik służy
+ * wyłącznie do zdania pod polem produkcji.
+ * @param {{ciag_do?: string, ciag_miesiace?: number}|null|undefined} zakres zakres zgłoszenia
+ * @param {string|undefined} dzisiaj dzień z zegara „RRRR-MM-DD”, ta sama data, z której liczy się lista okresów
+ */
+export function podpowiedzOkresuProdukcji(zakres, dzisiaj) {
+  const lista = okresyProdukcji(dzisiaj);
+  const dzis = lista ? /^\d{4}-(\d{2})-\d{2}$/.exec(dzisiaj) : null;
+  const koniec = /^(\d{4})-(\d{2})$/.exec(zakres?.ciag_do);
+  if (!dzis || !koniec || !(zakres.ciag_miesiace >= 12)) return null;
+  const rokDzis = liczbaZCyfr(dzisiaj.slice(0, 4));
+  const miesiacDzis = liczbaZCyfr(dzis[1]);
+  const miesiacKonca = liczbaZCyfr(koniec[2]);
+  const numerKonca = numerMiesiaca(liczbaZCyfr(koniec[1]), miesiacKonca);
+  const poczatek = miesiacZNumeru(numerKonca - 11);
+  const ostatni = miesiacZNumeru(numerKonca);
+  const zapis = (m) => `${m.rok}-${dwie(m.miesiac)}`;
+  const granice = { od: zapis(poczatek), do: zapis(ostatni) };
+  if (poczatek.miesiac === 1 && lista.includes(String(poczatek.rok))) return { okres: String(poczatek.rok), ...granice };
+  if (numerKonca === numerMiesiaca(rokDzis, miesiacDzis) - 1) return { okres: OKRES_PRODUKCJI_12, ...granice };
+  return null;
 }
 
 // Liczba, która jest poprawna poza tym, że ma za dużo cyfr przed przecinkiem. Inny zły zapis (litera,

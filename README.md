@@ -169,7 +169,10 @@ nim napis „Krok 2 z 6” i pasek postępu.
    wstrzymane. Narzędzie nie zaznacza grupy samo i nie nazywa grupy z pliku. Przy pozostałych
    plikach trybu ogólnego tego nie sprawdza, bo etykiet innych operatorów nie zna.
 4. **Dodatkowe dane:** nieobowiązkowe odpowiedzi o instalacji, w tym roczna produkcja z okresem
-   i oferta na magazyn energii. Gdy liczba ma za dużo cyfr przed przecinkiem, pod polem stoi
+   i oferta na magazyn energii. Gdy ostatnie 12 pełnych miesięcy z rzędu w plikach to rok kalendarzowy
+   z listy okresów albo 12 miesięcy zakończonych w poprzednim miesiącu, pod polem rocznej produkcji
+   stoi zdanie, za jaki okres najlepiej ją wpisać. Przy pliku o nieznanym układzie tego zdania nie
+   ma. Okresu na liście narzędzie nie wybiera za klienta. Gdy liczba ma za dużo cyfr przed przecinkiem, pod polem stoi
    osobny tekst błędu. Gdy cena z oferty wynosi mniej niż 500 zł albo więcej niż 10 000 zł za 1 kWh
    pojemności, pod polem ceny pojawia się uwaga. Uwaga nie zatrzymuje przejścia do kroku 5, oferta
    trafia do `instalacja.json` bez zmian, a samej uwagi nie ma w plikach zgłoszenia.
@@ -367,8 +370,9 @@ z atrapą przyjmowania zgłoszeń, a potem przechodzi narzędzie na plikach z ge
   odwołań), plik, którego przeglądarka nie dała odczytać;
 - wiadomość bez pliku: pusta i za długa wiadomość, opis układu za zgodą, nowy numer przy każdej
   próbie, ZIP z dwoma plikami;
-- nowe pola kroków 3 i 4 (rodzaj umowy, produkcja z okresem, oferta na magazyn, tekst o za długiej
-  liczbie i uwaga o cenie z oferty) i lista grup taryfowych według operatora;
+- nowe pola kroków 3 i 4 (rodzaj umowy, produkcja z okresem i zdanie o okresie z plików, które
+  znika przy krótszym zakresie i po zmianie daty, oferta na magazyn, tekst o za długiej liczbie
+  i uwaga o cenie z oferty) i lista grup taryfowych według operatora;
 - raport z eLicznika z sześcioma seriami: tekst o usuniętych seriach w kroku 1 i w podglądzie,
   `usuniete_serie` i uwaga `SERIE_USUNIETE` w `zgloszenie.json`, pomiary w wysłanym ZIP-ie takie
   same jak dla pliku z samymi seriami „netto”.

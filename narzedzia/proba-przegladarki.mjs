@@ -251,7 +251,9 @@ function strukturaStrony() {
   ciag("krok 4: moc, produkcja, okres produkcji, magazyn, pojemność, od kiedy, oferta, zmiany", q("#krok-dodatkowe"),
     ["div.pole[data-pole='moc_pv_kwp']", "div.pole[data-pole='produkcja_roczna_kwh']", "div.pole[data-pole='produkcja_okres']", "fieldset[data-pole='magazyn']", "div.pole[data-pole='magazyn_pojemnosc_kwh']",
       "fieldset[data-pole='magazyn_od']", "div.oferta[data-warunek='magazyn!=tak']", "fieldset[data-pole='zmiany']"]);
-  ciag("produkcja: etykieta, pole, podpowiedź, błąd", q("[data-pole='produkcja_roczna_kwh']"), ["label[for='p-produkcja_roczna_kwh']", "input#p-produkcja_roczna_kwh[aria-describedby='produkcja-pomoc']", "p#produkcja-pomoc.podpowiedz", "p.blad"]);
+  ciag("produkcja: etykieta, pole, podpowiedź, zdanie o okresie (ukryte i puste na starcie), błąd", q("[data-pole='produkcja_roczna_kwh']"),
+    ["label[for='p-produkcja_roczna_kwh']", "input#p-produkcja_roczna_kwh[aria-describedby='produkcja-pomoc produkcja-podpowiedz']", "p#produkcja-pomoc.podpowiedz", "p#produkcja-podpowiedz.podpowiedz[hidden]", "p.blad"]);
+  if (q("#produkcja-podpowiedz")?.textContent !== "") bledy.push("zdanie o okresie produkcji na starcie jest puste");
   ciag("okres produkcji: etykieta, lista, błąd", q("[data-pole='produkcja_okres']"), ["label[for='p-produkcja_okres']", "select#p-produkcja_okres", "p.blad"]);
   ciag("oferta na magazyn: tekst, pojemność, cena", q("div.oferta"), ["p#oferta-opis", "div.pole[data-pole='oferta_magazyn_pojemnosc_kwh']", "div.pole[data-pole='oferta_magazyn_cena_brutto_zl']"]);
   if (q("div.oferta")?.getAttribute("role") !== "group" || q("div.oferta")?.getAttribute("aria-labelledby") !== "oferta-opis") bledy.push("oferta na magazyn: grupa nazwana tekstem instalacja_oferta");
@@ -339,6 +341,7 @@ async function proba() {
   };
   const plikRok = plik("eLicznik_2025.csv", generuj({ od: "2025-01-01", do: "2025-12-31", ziarno: 5 }).surowy);
   const plikStyczen = plik("eLicznik_styczen.csv", generuj({ od: "2026-01-01", do: "2026-01-31", ziarno: 5 }).surowy);
+  const plikDwanascie = plik("eLicznik_dwanascie_miesiecy.csv", generuj({ od: "2025-12-01", do: "2026-11-30", ziarno: 5 }).surowy);
   const plikZly = plik("zepsuty.csv", generuj({ od: "2025-02-01", do: "2025-02-02", ziarno: 5, ppeWStrefie: { znacznik: "2025-02-01 05:00", seria: "pobor" } }).surowy);
   const plikArkusz = plik("arkusz.xlsx", new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0]));
   const plikiRoczne = [2022, 2023, 2024, 2025].map((r) => plik(`rok_${r}.csv`, generuj({ od: `${r}-01-01`, do: `${r}-12-31`, ziarno: 3 }).surowy));
@@ -2190,6 +2193,57 @@ async function proba() {
     await js("window.Date = window.__probaDate");
     await wpisz("#p-produkcja_okres", String(rok - 1));
     sprawdz(w("przełom roku w kroku 4: po wyborze z listy błąd znika"), (await bladPola("produkcja_okres")) === false && (await stanKreatora()).komunikat === false);
+
+    // Podpowiedź okresu produkcji (0.3.5): zdanie pod polem produkcji z okna 12 miesięcy z plików i z dzisiejszej daty. Dzisiejsza
+    // data jest ustawiona na stałe (14 grudnia 2026), żeby próba nie zależała od dnia, w którym biegnie; po bloku wraca prawdziwa.
+    const ustawDate = (r, m, d) => js(`(() => { const D = window.__probaDate ?? Date; window.__probaDate = D;
+      window.Date = class extends D { constructor(...a) { if (a.length === 0) super(${r}, ${m - 1}, ${d}, 12); else super(...a); } }; })()`);
+    const podpowiedz = () => js(`(() => { const e = document.querySelector('#produkcja-podpowiedz'); const pole = document.querySelector('#p-produkcja_roczna_kwh');
+      const opisy = pole.getAttribute('aria-describedby').split(' ').map((id) => document.getElementById(id));
+      return { tekst: e.textContent, ukryty: e.hidden, widac: !e.hidden && e.getClientRects().length > 0, opisy: pole.getAttribute('aria-describedby'),
+        opisyIstnieja: opisy.every(Boolean), opisPomocy: opisy[0]?.textContent, lista: document.querySelector('#p-produkcja_okres').value,
+        wybranych: [...document.querySelectorAll('#p-produkcja_okres option')].filter((o) => o.selected && o.value !== '').length,
+        okresy: [...document.querySelectorAll('#p-produkcja_okres option')].map((o) => o.value) }; })()`);
+    const zdanieRok = (r) => TEKST.instalacja_produkcja_podpowiedz_rok.replace("{rok}", r);
+    const zdanie12 = TEKST.instalacja_produkcja_podpowiedz_12.replace("{od}", `${TEKST.miesiace_dopelniacz[11]} 2025 r.`).replace("{do}", `${TEKST.miesiace_dopelniacz[10]} 2026 r.`);
+    const opisyPola = "produkcja-pomoc produkcja-podpowiedz";
+    const okresyDnia = ["", "ostatnie_12_miesiecy", "2025", "2024", "2023"];
+    await otworz();
+    await ustawDate(2026, 12, 14);
+    await dodaj([plikRok], 1);
+    await naKrok(4);
+    let pd = await podpowiedz();
+    sprawdz(w("podpowiedź okresu: okno styczeń–grudzień 2025 daje zdanie o roku 2025, widoczne pod pomocą pola"),
+      pd.tekst === zdanieRok("2025") && pd.widac && (await tekstEl("#produkcja-pomoc")) === TEKST.instalacja_produkcja_pomoc, JSON.stringify(pd));
+    sprawdz(w("podpowiedź okresu: pole produkcji ma aria-describedby z pomocą i podpowiedzią, oba elementy istnieją"), pd.opisy === opisyPola && pd.opisyIstnieja && pd.opisPomocy === TEKST.instalacja_produkcja_pomoc, JSON.stringify(pd));
+    sprawdz(w("podpowiedź okresu: lista okresów bez zmian (pusty wybór i cztery pozycje), nic nie jest wybrane z góry"), razem(pd.okresy, okresyDnia) && pd.lista === "" && pd.wybranych === 0, JSON.stringify(pd));
+    await zamienPliki([plikDwanascie]);
+    pd = await podpowiedz();
+    sprawdz(w("podpowiedź okresu: po zamianie plików na ciąg grudzień 2025 – listopad 2026 zdanie o ostatnich 12 miesiącach z miesiącami w dopełniaczu"),
+      pd.tekst === zdanie12 && pd.widac && pd.opisy === opisyPola && pd.lista === "" && pd.wybranych === 0 && razem(pd.okresy, okresyDnia), JSON.stringify(pd));
+    await zamienPliki([plikStyczen]);
+    pd = await podpowiedz();
+    sprawdz(w("podpowiedź okresu: po zamianie plików na krótszy zakres zdanie znika (element pusty i ukryty), opisy pola bez zmian"),
+      pd.tekst === "" && pd.ukryty && !pd.widac && pd.opisy === opisyPola && pd.lista === "", JSON.stringify(pd));
+    await zamienPliki([plikRok]);
+    pd = await podpowiedz();
+    sprawdz(w("podpowiedź okresu: po powrocie do pliku z rokiem 2025 zdanie wraca"), pd.tekst === zdanieRok("2025") && pd.widac, JSON.stringify(pd));
+    // Wybór innego okresu niż podpowiedziany nie daje błędu ani uwagi, a zdanie zostaje.
+    await wpisz("#p-produkcja_roczna_kwh", "6100");
+    await wpisz("#p-produkcja_okres", "2024");
+    pd = await podpowiedz();
+    sprawdz(w("podpowiedź okresu: wybór innego okresu niż podpowiedziany: bez błędu przy polach, zdanie bez zmian, lista na wybranym okresie"),
+      (await bladPola("produkcja_okres")) === false && (await bladPola("produkcja_roczna_kwh")) === false && (await stanKreatora()).komunikat === false && pd.tekst === zdanieRok("2025") && pd.lista === "2024", JSON.stringify(pd));
+    await wpisz("#p-produkcja_okres", "");
+    await wpisz("#p-produkcja_roczna_kwh", "");
+    // Zmiana daty w otwartej karcie bez zmiany wyboru na liście (pusty wybór zostaje pusty): zdanie liczy się przy wejściu do kroku 4.
+    await naKrok(5);
+    await ustawDate(2029, 6, 1);
+    await wstecz();
+    pd = await podpowiedz();
+    sprawdz(w("podpowiedź okresu: po zmianie daty w otwartej karcie zdanie liczy się od nowa przy wejściu do kroku 4 (rok 2025 nie jest już na liście: bez zdania)"),
+      pd.tekst === "" && pd.ukryty && razem(pd.okresy, ["", "ostatnie_12_miesiecy", "2028", "2027", "2026"]) && pd.lista === "", JSON.stringify(pd));
+    await js("window.Date = window.__probaDate");
   };
 
   // Raport z eLicznika z sześcioma seriami: dwie „netto” i cztery dodatkowe (energia czynna bez zbilansowania i energia
@@ -2202,7 +2256,7 @@ async function proba() {
     await szerokosc(px);
     await otworz();
     await zrzut(`${wariant}-stopka-wersji`);
-    sprawdz(w("stopka: wersja 0.3.4"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.4. "));
+    sprawdz(w("stopka: wersja 0.3.5"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.5. "));
     const numer = await numerStrony();
     const tekstSerii = TEKSTY.plik_serie_usuniete.replace("{serie}", SERIE_DODATKOWE.join(", "));
     await dodaj([plikSzescSerii], 1);
@@ -2240,8 +2294,8 @@ async function proba() {
     sprawdz(w("wysłany ZIP: pomiary_1.csv bajt w bajt jak dla pliku z samymi seriami „netto”, bez żadnej usuniętej serii"),
       Boolean(pomiary) && Buffer.compare(Buffer.from(pomiary), pomiaryStycznia) === 0, `${pomiary?.length} B, oczekiwane ${pomiaryStycznia.length} B`);
     const wyslanyJson = zip ? jsonZip(zip, "zgloszenie.json") : null;
-    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.4"),
-      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.4", JSON.stringify(wyslanyJson?.pliki?.[0]));
+    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.5"),
+      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.5", JSON.stringify(wyslanyJson?.pliki?.[0]));
     sprawdz(w("po przyjęciu: ekran z numerem zgłoszenia"), (await stan6()).wyslane);
   };
 
@@ -2446,14 +2500,14 @@ async function proba() {
   sprawdz("powód w kroku 6: brak plików", (await tekstEl("#zapis-powod")) === "Najpierw wybierz plik godzinowy.");
   sprawdz("bez uwagi o brakujących polach na pustej stronie", await js("document.querySelector('#faktura-brak').hidden"));
   const odnosniki = await js("[...document.querySelectorAll('#plik-instrukcja a, #zgoda-wiecej a, #wersja a')].map(a => [a.getAttribute('href'), a.target, a.rel])");
-  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.4", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.4"), String(odnosniki[2]?.[0]));
+  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.5", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.5"), String(odnosniki[2]?.[0]));
   sprawdz("odnośniki instrukcji, zgody i repozytorium w nowej karcie", odnosniki.length === 3 && odnosniki.every(([, t, r]) => t === "_blank" && r === "noopener noreferrer"), JSON.stringify(odnosniki));
   sprawdz("krok 1: „jak go pobrać od swojego operatora” prowadzi do /jak-pobrac-dane-z-licznika/, pod zdaniem o wyborze pliku", await js(`(() => { const p = document.querySelector('#plik-instrukcja'); const a = p.querySelector('a');
     return p.previousElementSibling.dataset.tekst === 'pliki_wybor' && !document.querySelector('[data-tekst="pliki_wybor_inny"]') &&
       p.textContent === 'Nie masz jeszcze pliku? Zobacz, jak go pobrać od swojego operatora.' && a.textContent === 'jak go pobrać od swojego operatora' && a.getAttribute('href') === '/jak-pobrac-dane-z-licznika/'; })()`));
   sprawdz("odnośnik zgody poza etykietą pola", await js("!document.querySelector('#zgoda-etykieta a') && document.querySelector('#zgoda-wiecej a').getAttribute('href') === '/prywatnosc/'"));
   sprawdz("zakres przed dodaniem pliku: zakres_pusty", (await tekstEl("#zakres")) === "Zakres pojawi się tu po dodaniu pliku.");
-  sprawdz("stopka: tekst wersji z numerem 0.3.4 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.4. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
+  sprawdz("stopka: tekst wersji z numerem 0.3.5 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.5. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
   const panel = await js(`(() => { const d = document.querySelector('#krok-pliki details.panel');
     return { otwarty: d.open, napis: d.querySelector('summary').textContent, trafia: [...d.querySelectorAll('ul')][1].children.length, ostatni: [...d.querySelectorAll('ul')][1].lastElementChild.textContent }; })()`);
   sprawdz("krok 1: „Co zostaje u Ciebie, a co trafia do nas?” zwinięte, adres e-mail na liście „Trafia do nas”",
@@ -3056,7 +3110,7 @@ async function proba() {
         JSON.stringify(zawartosc.map((p) => [p.nazwa, p.metoda, p.skompresowany, p.rozmiar])));
       sprawdz(w("rozmiar w podglądzie równy rozmiarowi zapisanego ZIP-a"), (await tekstEl("#podglad-rozmiar")) === `Rozmiar zgłoszenia: ${rozmiarDoWyswietlenia(bajty.length)}.`, `${await tekstEl("#podglad-rozmiar")} / ${bajty.length} B`);
       const z = JSON.parse(new TextDecoder().decode(zawartosc[0].bajty));
-      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.4"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.4", JSON.stringify(z).slice(0, 200));
+      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.5"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.5", JSON.stringify(z).slice(0, 200));
       const tekstZip = bajty.toString("latin1");
       sprawdz(w("w ZIP-ie nie ma numerów PPE ani płatnika ani nazw plików ani adresu e-mail"), !tekstZip.includes(PPE_FIKCYJNE[0]) && !tekstZip.includes(PLATNICY_FIKCYJNI[0]) && !tekstZip.includes("eLicznik") && !tekstZip.includes(D));
       const fak = JSON.parse(new TextDecoder().decode(zawartosc[1].bajty));

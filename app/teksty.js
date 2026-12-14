@@ -460,6 +460,8 @@ export const TEKSTY = {
   "instalacja_produkcja": "Roczna produkcja instalacji w kWh",
   "instalacja_produkcja_pomoc": "Znajdziesz ją w aplikacji falownika. Wpisz, jeśli ją znasz. Bez niej oszacujemy produkcję z mocy instalacji.",
   "instalacja_produkcja_okres": "Za jaki okres jest ta produkcja?",
+  "instalacja_produkcja_podpowiedz_rok": "Raport policzymy z danych za rok {rok}, więc najlepiej wpisz produkcję za ten sam rok.",
+  "instalacja_produkcja_podpowiedz_12": "Raport policzymy z danych za ostatnie 12 miesięcy, od {od} do {do}, więc najlepiej wpisz produkcję za ten sam okres.",
   "opcje_produkcja_okres": { "ostatnie_12_miesiecy": "ostatnie 12 miesięcy", "rok": "rok {rok}" },
   "instalacja_oferta": "Masz ofertę na magazyn energii? Wpisz pojemność i cenę z oferty. Dzięki temu będziemy wiedzieć, jaki magazyn rozważasz.",
   "instalacja_oferta_pojemnosc": "Pojemność magazynu z oferty w kWh",

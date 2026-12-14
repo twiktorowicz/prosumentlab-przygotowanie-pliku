@@ -203,6 +203,32 @@ test("błąd wyboru okresu produkcji: lista okresów liczona od nowa w przelicz,
   assert.ok(przelicz.indexOf("zbudujListeOkresuProdukcji()") < przelicz.indexOf("pokazPola()"));
 });
 
+test("wersja 0.3.5: podpowiedź okresu produkcji stoi pod pomocą pola, pole wskazuje oba opisy, zdanie liczy się w przelicz i przy wejściu do kroku 4", () => {
+  // Element jest ukryty i pusty, dopóki nie ma podpowiedzi; pole produkcji jest opisane pomocą i podpowiedzią.
+  assert.match(HTML, /<input type="text" id="p-produkcja_roczna_kwh" inputmode="numeric" autocomplete="off" aria-describedby="produkcja-pomoc produkcja-podpowiedz">/);
+  assert.match(HTML, /<p class="podpowiedz" id="produkcja-pomoc" data-tekst="instalacja_produkcja_pomoc"><\/p>\n\s*<p class="podpowiedz" id="produkcja-podpowiedz" hidden><\/p>/);
+  assert.equal(HTML.split('id="produkcja-podpowiedz"').length - 1, 1, "jeden element podpowiedzi");
+  // Tekst nie jest wpisany w stronę (data-tekst) ani ustawiany przez wstawTeksty: zdanie powstaje w kodzie z wstawkami.
+  assert.doesNotMatch(HTML, /data-tekst="instalacja_produkcja_podpowiedz/);
+  // Zdanie: warunek układu i okna jest w module (podpowiedzOkresuZestawu), strona tylko wybiera tekst i wstawia miesiące.
+  const pokaz = funkcja("pokazPodpowiedzOkresu");
+  assert.match(pokaz, /wynik \? podpowiedzOkresuZestawu\(zestaw, wynik\.zakres, dzisiaj\(\)\) : null/);
+  assert.match(pokaz, /instalacja_produkcja_podpowiedz_rok/);
+  assert.match(pokaz, /instalacja_produkcja_podpowiedz_12/);
+  assert.match(pokaz, /miesiacTekst\(p\.od\)/);
+  assert.match(pokaz, /miesiacTekst\(p\.do\)/);
+  assert.match(pokaz, /textContent = ""/, "bez podpowiedzi element jest pusty");
+  assert.match(pokaz, /pokaz\(element, p !== null\)/, "i ukryty");
+  // Przeliczenie zgłoszenia (zmiana plików i pól) liczy zdanie od nowa, także po błędzie logiki (wtedy bez wyniku, więc bez zdania).
+  const przelicz = funkcja("przelicz");
+  assert.match(przelicz, /\n  pokazPodpowiedzOkresu\(\);/);
+  assert.ok(przelicz.indexOf("pokazPodpowiedzOkresu()") > przelicz.indexOf("} catch (blad) {"), "po try/catch, więc także bez wyniku");
+  // Wejście do kroku 4: zawsze, także gdy lista okresów się nie zmieniła (zmiana daty w otwartej karcie bez zmiany wyboru).
+  const krok = funkcja("pokazKrok");
+  assert.match(krok, /\n  if \(n === 4\) pokazPodpowiedzOkresu\(\);/);
+  assert.ok(krok.indexOf("pokazPodpowiedzOkresu()") > krok.indexOf("zbudujListeOkresuProdukcji()"), "po liście okresów");
+});
+
 test("wersja 0.3.3 po odbiorze: nazwa pola grupy taryfowej idzie za rodzajem ceny, a uwaga Pstryka z ceną stałą ma dwa warunki w dwóch elementach", () => {
   // Legenda grupy taryfowej: dwa elementy z warunkami rodzaju ceny (jak legenda ceny), więc czytnik ekranu
   // dostaje tylko widoczną, aktualną nazwę; schowany element nie wchodzi do nazwy pola.

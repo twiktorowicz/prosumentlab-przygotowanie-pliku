@@ -12,7 +12,7 @@
 import { TEKSTY } from "./teksty.js";
 import { tekst, wypelnij, znacznikPolski, dataPolska, miesiacZRokiem, kwhDoWyswietlenia, rozmiarDoWyswietlenia } from "./lib/odmiana.js";
 import { utworzZipZgloszenia, odnosnikMailto, nazwaZip, WERSJA, ADRES, MAKS_PLIKOW } from "./lib/zgloszenie.js";
-import { bezPelnegoMiesiaca, jedenKierunekEnergii, wstawkiZakresu, zestawZImportemWSilniku, zlozZestawPlikow } from "./lib/ogolny-zestaw.js";
+import { bezPelnegoMiesiaca, jedenKierunekEnergii, podpowiedzOkresuZestawu, wstawkiZakresu, zestawZImportemWSilniku, zlozZestawPlikow } from "./lib/ogolny-zestaw.js";
 import { zlozZgloszenieDoWyslania, zlozZgloszenieKomentarz } from "./lib/zgloszenie-ogolny.js";
 import { odczytajPlik, widok, podglad, zmienKolumny, zmienRole, zmienJednostke, KLUCZE_POSTACI, KLUCZE_UKLADOW, OPERATORZY, ROLE, JEDNOSTKI } from "./lib/ogolny.js";
 import { wierszeKolumn, przytnij } from "./lib/ogolny-lista.js";
@@ -432,6 +432,20 @@ function zbudujListeOkresuProdukcji() {
   );
   lista.value = wartosci.includes(poprzedni) ? poprzedni : "";
   return lista.value !== poprzedni;
+}
+
+// Zdanie pod polem produkcji: za jaki okres najlepiej ją wpisać. Okres wynika z plików (okno 12 miesięcy, z którego
+// liczy raport; reguła w podpowiedzOkresuZestawu), a nie z wyboru na liście: niczego nie zaznaczamy z góry. Bez podpowiedzi
+// (zakresu nie liczy silnik, ciąg krótszy niż 12 miesięcy, okno nie pasuje do listy, błąd logiki) element jest pusty i
+// ukryty. Liczone od nowa przy każdym przeliczeniu zgłoszenia i przy wejściu do kroku 4, bo samo przejście przez przełom
+// miesiąca albo roku nie zmienia wyniku zgłoszenia, a zmienia dzisiejszą datę.
+function pokazPodpowiedzOkresu() {
+  const element = $("#produkcja-podpowiedz");
+  const p = wynik ? podpowiedzOkresuZestawu(zestaw, wynik.zakres, dzisiaj()) : null;
+  if (p === null) element.textContent = "";
+  else if (/^\d{4}$/.test(p.okres)) element.textContent = t("instalacja_produkcja_podpowiedz_rok", { rok: p.okres });
+  else element.textContent = t("instalacja_produkcja_podpowiedz_12", { od: miesiacTekst(p.od), do: miesiacTekst(p.do) });
+  pokaz(element, p !== null);
 }
 
 const bladWyboruOkresuProdukcji = (w) => w.bledyPol.some((b) => b.pole === "produkcja_okres" && b.kod === "blad_wyboru");
@@ -1152,6 +1166,7 @@ function pokazKrok(n, { fokus = true } = {}) {
   // produkcji (przełom roku) przelicza zgłoszenie.
   if (n === 2 || n === 4) odswiezLata();
   if (n === 4 && zbudujListeOkresuProdukcji()) przelicz();
+  if (n === 4) pokazPodpowiedzOkresu();
   if (n >= 5) zbudujZip();
   pokazRozmiar();
   pokazWysylke();
@@ -1675,6 +1690,7 @@ function przelicz() {
     pokazBladLogiki();
   }
   ustawTekstyBezRaportu();
+  pokazPodpowiedzOkresu();
   ustawBlokadeOdczytu();
   odswiezKomunikatKroku();
   if (aktualnyKrok >= 5) zbudujZip();

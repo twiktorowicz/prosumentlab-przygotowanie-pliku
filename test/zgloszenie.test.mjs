@@ -426,7 +426,7 @@ const nieStarsza = (w, min) => {
   return true;
 };
 
-test("wersja narzędzia w zgloszenie.json: postać x.y.z, 0.3.4, nie starsza niż 0.2.0", async () => {
+test("wersja narzędzia w zgloszenie.json: postać x.y.z, 0.3.5, nie starsza niż 0.2.0", async () => {
   assert.equal(nieStarsza("0.2.0", "0.2.0"), true);
   assert.equal(nieStarsza("0.10.0", "0.2.0"), true, "liczby, nie tekst");
   assert.equal(nieStarsza("1.0.0", "0.2.0"), true);
@@ -436,7 +436,7 @@ test("wersja narzędzia w zgloszenie.json: postać x.y.z, 0.3.4, nie starsza ni�
   const narzedzie = jsonPliku(w, "zgloszenie.json").narzedzie;
   assert.equal(narzedzie, WERSJA);
   assert.ok(nieStarsza(narzedzie, "0.2.0"), `wersja ${narzedzie}`);
-  assert.equal(WERSJA, "0.3.4");
+  assert.equal(WERSJA, "0.3.5");
 });
 
 test("okres z przyszłości względem dnia utworzenia: błąd pola, zapis zablokowany", async () => {
@@ -510,11 +510,12 @@ test("podgląd: pierwsze 5 wierszy danych dokładnie jak w pliku wyjściowym, su
 // Przeliczony po zmianie wersji narzędzia na 0.3.3: tak samo; cofnięcie wersji w kodzie do 0.3.2 dało
 // poprzedni skrót (formularz scenariusza nie zawiera ceny ujemnej, więc ujemna cena nie zmienia ZIP-a).
 // Przeliczony po zmianie wersji narzędzia na 0.3.4: tak samo (cofnięcie wersji w kodzie do 0.3.3 dało poprzedni skrót).
+// Przeliczony po zmianie wersji narzędzia na 0.3.5: tak samo (cofnięcie wersji w kodzie do 0.3.4 dało poprzedni skrót).
 // Skrót jest zapisany w dwóch częściach, bo poprzedni miał 15 cyfr pod rząd, a straże repozytorium
 // (test/repo.test.mjs i gitleaks) nie przepuszczają ciągu 12 i więcej cyfr; podział zostaje.
 // Skrót ZIP-a bez kompresji dla scenariusza pełnego. Zmienił się tylko przez numery wersji formatu:
 // faktury.json 2 (było 1) i instalacja.json 3 (było 2); z dawnymi numerami wychodzi dawny skrót.
-const SKROT_SCENARIUSZA = "413763" + "3943edc04d50bb3960a49cca9be958b3183ebd1c49a82813cd2b23b9a5";
+const SKROT_SCENARIUSZA = "08fc36" + "ded9078a760596a6ea6867434da7ad20f634f48df77dbbb1d090b55f65";
 function scenariuszPelny() {
   return {
     pliki: [

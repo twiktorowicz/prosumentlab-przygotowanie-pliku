@@ -32,6 +32,7 @@ import { OPERATORZY, odczytajPlik, plikWyjsciowy, widok } from "./ogolny.js";
 import { rozmiarOpisuZestawu } from "./ogolny-opis.js";
 import { analizujZestaw, daneZakresu, daneZakresuNieznany, kolumnyZakresuNieznany, OPERATOR_UKLADU } from "./ogolny-uklady.js";
 import { liczbaZCyfr } from "./kwoty.js";
+import { podpowiedzOkresuProdukcji } from "./formularz.js";
 import { miesiacZRokiem } from "./odmiana.js";
 
 export { MAKS_PLIKOW };
@@ -122,6 +123,16 @@ export function stanZakresu(zestaw, zakres) {
   if (!liczony || !zakres) return null;
   if (zakres.pelne_miesiace === 0) return "brak";
   return zakres.klasyfikacja === "za_krotki" ? "bez_raportu" : "raport";
+}
+
+/**
+ * Okres rocznej produkcji do podpowiedzi w kroku 4 (formularz.js, podpowiedzOkresuProdukcji): `{ okres, od, do }` albo
+ * null. Podpowiedź jest tylko wtedy, gdy zakres liczy silnik raportu (stanZakresu różne od null: tryb Taurona i układy
+ * z importem w silniku); przy układzie `nieznany` zakres z dni nie jest oknem obliczeń raportu, więc podpowiedzi nie ma.
+ * `zakres` to zakres zgłoszenia, `dzisiaj` to dzień z zegara „RRRR-MM-DD”.
+ */
+export function podpowiedzOkresuZestawu(zestaw, zakres, dzisiaj) {
+  return stanZakresu(zestaw, zakres) === null ? null : podpowiedzOkresuProdukcji(zakres, dzisiaj);
 }
 
 /** Prawda, gdy żaden pełny miesiąc nie wchodzi do zakresu, a zakres liczy silnik (stanZakresu: "brak"). */
