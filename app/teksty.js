@@ -67,14 +67,14 @@ export const TEKSTY = {
     "wiele": "Dane obejmują {n} pełnych miesięcy z rzędu, od {od} do {do}. To wystarczy do pełnego raportu."
   },
   "zakres_wstepny": {
-    "jeden": "Dane obejmują {n} pełny miesiąc z rzędu, od {od} do {do}. Do pełnego raportu potrzeba 12. Z takich danych przygotujemy wynik wstępny, z zastrzeżeniem, że nie obejmuje całego roku. Jeśli masz dane za brakujące miesiące, dodaj kolejny plik.",
-    "kilka": "Dane obejmują {n} pełne miesiące z rzędu, od {od} do {do}. Do pełnego raportu potrzeba 12. Z takich danych przygotujemy wynik wstępny, z zastrzeżeniem, że nie obejmuje całego roku. Jeśli masz dane za brakujące miesiące, dodaj kolejny plik.",
-    "wiele": "Dane obejmują {n} pełnych miesięcy z rzędu, od {od} do {do}. Do pełnego raportu potrzeba 12. Z takich danych przygotujemy wynik wstępny, z zastrzeżeniem, że nie obejmuje całego roku. Jeśli masz dane za brakujące miesiące, dodaj kolejny plik."
+    "jeden": "Dane obejmują {n} pełny miesiąc z rzędu, od {od} do {do}. Do pełnego raportu potrzeba 12. Z takich danych przygotujemy raport z wynikiem wstępnym, z zastrzeżeniem, że nie obejmuje całego roku. Jeśli masz dane za brakujące miesiące, dodaj kolejny plik.",
+    "kilka": "Dane obejmują {n} pełne miesiące z rzędu, od {od} do {do}. Do pełnego raportu potrzeba 12. Z takich danych przygotujemy raport z wynikiem wstępnym, z zastrzeżeniem, że nie obejmuje całego roku. Jeśli masz dane za brakujące miesiące, dodaj kolejny plik.",
+    "wiele": "Dane obejmują {n} pełnych miesięcy z rzędu, od {od} do {do}. Do pełnego raportu potrzeba 12. Z takich danych przygotujemy raport z wynikiem wstępnym, z zastrzeżeniem, że nie obejmuje całego roku. Jeśli masz dane za brakujące miesiące, dodaj kolejny plik."
   },
   "zakres_za_krotki": {
-    "jeden": "Dane obejmują tylko {n} pełny miesiąc. Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. Te dane możesz wysłać i tak, razem z fakturą za jeden z tych miesięcy, bo pomogą nam sprawdzić obliczenia.",
-    "kilka": "Dane obejmują tylko {n} pełne miesiące z rzędu. Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. Te dane możesz wysłać i tak, razem z fakturą za jeden z tych miesięcy, bo pomogą nam sprawdzić obliczenia.",
-    "wiele": "Dane obejmują tylko {n} pełnych miesięcy z rzędu. Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. Te dane możesz wysłać i tak, razem z fakturą za jeden z tych miesięcy, bo pomogą nam sprawdzić obliczenia."
+    "jeden": "Dane obejmują tylko {n} pełny miesiąc. Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. Te dane możesz wysłać i tak, razem z danymi z faktury za jeden z tych miesięcy, bo pomogą nam sprawdzić obliczenia.",
+    "kilka": "Dane obejmują tylko {n} pełne miesiące z rzędu. Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. Te dane możesz wysłać i tak, razem z danymi z faktury za jeden z tych miesięcy, bo pomogą nam sprawdzić obliczenia.",
+    "wiele": "Dane obejmują tylko {n} pełnych miesięcy z rzędu. Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. Te dane możesz wysłać i tak, razem z danymi z faktury za jeden z tych miesięcy, bo pomogą nam sprawdzić obliczenia."
   },
   "zakres_brak": "Dane nie obejmują żadnego pełnego miesiąca, więc nie przygotujemy z nich raportu ani nie sprawdzimy na nich obliczeń. Dodaj plik, który obejmuje co najmniej jeden pełny miesiąc.",
   "zakres_niepelny": "Dane obejmują okres od {od} do {do}. Narzędzie nie liczy miesięcy, których dane nie obejmują w całości.",
@@ -235,7 +235,7 @@ export const TEKSTY = {
   "instalacja_moc": "Moc instalacji fotowoltaicznej w kWp",
   "instalacja_magazyn": "Czy masz już magazyn energii?",
   "instalacja_pojemnosc": "Pojemność magazynu w kWh",
-  "instalacja_pojemnosc_brak": "Jeśli znasz pojemność magazynu, wpisz ją. Bez niej opiszemy wyniki mniej dokładnie.",
+  "instalacja_pojemnosc_brak": "Pojemność magazynu nie jest obowiązkowa. Jeśli jej nie znasz, zostaw to pole puste.",
   "instalacja_magazyn_od": "Od kiedy działa magazyn",
   "instalacja_zmiany": "Czy w okresie objętym plikami coś się zmieniło? Zaznacz i podaj miesiąc.",
   "instalacja_miesiac": "miesiąc",
@@ -255,6 +255,7 @@ export const TEKSTY = {
   "krok_sprawdzenie": "Sprawdzenie i zgoda",
   "zgoda": "Zgadzam się, żeby ProsumentLab zachował moje dane godzinowe, liczby i nazwy z faktury oraz odpowiedzi o instalacji, bez adresu e-mail i danych kontaktowych, jako przypadek testowy do sprawdzania obliczeń. Zgodę mogę wycofać e-mailem, podając numer zgłoszenia. Więcej: informacja o przetwarzaniu danych, punkt 3.",
   "zgoda_bez": "Darmowy raport przygotujemy także bez tej zgody: pomagasz nam samym plikiem i danymi z faktury, z którymi porównamy obliczenia. Bez zgody plik i liczby z faktury usuniemy najpóźniej 3 dni po wysłaniu raportu.",
+  "zgoda_bez_nieznany": "Twój plik obejrzymy także bez tej zgody. Bez zgody plik i liczby z faktury usuniemy najpóźniej 3 dni po wysłaniu raportu albo po wiadomości, że raportu nie przygotujemy, a w każdym razie najpóźniej 3 miesiące po zgłoszeniu.",
   "zgoda_bez_bez_raportu": "Bez tej zgody też nam pomagasz, bo porównamy obliczenia z danymi z faktury. Bez zgody plik i liczby z faktury usuniemy najpóźniej 3 miesiące po zgłoszeniu.",
   "numer": "Numer Twojego zgłoszenia to {numer}. Zapisz go, bo przyda się, gdy zechcesz zapytać o swoje dane albo wycofać zgodę.",
   "sprawdzenie_bez_raportu": "Z tego zgłoszenia nie przygotujemy raportu, bo dane obejmują za krótki okres. Plik razem z danymi z faktury pomoże nam sprawdzić obliczenia. Jeśli masz dane za dłuższy okres, wróć do kroku „Plik z licznika” i dodaj kolejny plik.",
@@ -281,6 +282,7 @@ export const TEKSTY = {
   "krok_wysylka": "Wysyłka",
   "wysylka_adres": "Twój adres e-mail",
   "wysylka_adres_pomoc": "Na ten adres wyślemy potwierdzenie i raport. Sprawdź go dokładnie: bez poprawnego adresu nie odpiszemy.",
+  "wysylka_adres_pomoc_nieznany": "Na ten adres wyślemy potwierdzenie, a potem wiadomość, czy i kiedy przygotujemy raport. Sprawdź adres dokładnie: bez poprawnego nie odpiszemy.",
   "wysylka_adres_pomoc_bez_raportu": "Na ten adres wyślemy potwierdzenie. Sprawdź go dokładnie.",
   "wysylka_adres_blad": "Wpisz adres e-mail w postaci nazwa@domena.pl.",
   "wysylka_co": "Do ProsumentLab trafią pliki przygotowane przez narzędzie (zgłoszenie {numer}), bez numeru PPE i numeru płatnika, oraz Twój adres e-mail. Plik pobrany od operatora i faktura zostają u Ciebie.",

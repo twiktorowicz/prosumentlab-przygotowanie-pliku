@@ -97,11 +97,23 @@ const UKLADY_Z_IMPORTEM = new Set(["pge_ebok", "elicznik_dane", "enea_portal"]);
  * Czy zestaw ma układ, którego import jest w silniku raportu. Prawda tylko dla zestawu trybu ogólnego,
  * w którym układ to `pge_ebok`, `elicznik_dane` albo `enea_portal`. Wszystkie przyjęte pliki zestawu mają ten sam układ
  * (plik innego układu jest odrzucony jako `tryb_mieszany`), więc wystarczy układ zestawu. Zestaw w trybie
- * Taurona, pusty zestaw i brak zestawu to fałsz. Od tej odpowiedzi zależy, czy klient dostaje teksty
- * „obsługa dopiero w przygotowaniu” trybu ogólnego, czy te same co w trybie Taurona.
+ * Taurona, pusty zestaw i brak zestawu to fałsz. Od tej odpowiedzi zależy, czy klient dostaje teksty trybu
+ * ogólnego, które nie obiecują raportu (zestawNieznanegoUkladu), czy te same co w trybie Taurona.
  */
 export function zestawZImportemWSilniku(zestaw) {
   return zestaw?.tryb === "ogolny" && UKLADY_Z_IMPORTEM.has(zestaw.uklad);
+}
+
+/**
+ * Czy zestaw to plik trybu ogólnego, którego układu silnik raportu nie czyta (układ `nieznany`): ktoś najpierw
+ * ogląda plik i dopiero potem mówi klientowi, czy raport powstanie. Dla takiego zestawu krok 5 pokazuje blok „co
+ * dalej” z potwierdzeniem, a teksty kroków 5 i 6 i ekranu po wysłaniu nie obiecują raportu. Warunek nie zależy
+ * od liczby pełnych miesięcy: przy tym układzie stanZakresu zawsze daje null, więc „bez raportu” (od 1 do 5
+ * pełnych miesięcy) i ten warunek nie są prawdziwe naraz. Tryb Taurona, układy z importem w silniku, pusty
+ * zestaw (bez żadnego przyjętego pliku) i brak zestawu to fałsz.
+ */
+export function zestawNieznanegoUkladu(zestaw) {
+  return zestaw?.tryb === "ogolny" && !zestawZImportemWSilniku(zestaw);
 }
 
 /**

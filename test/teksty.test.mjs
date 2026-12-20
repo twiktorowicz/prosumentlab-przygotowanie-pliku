@@ -123,7 +123,7 @@ test("wysyłka krok po kroku, miesiąc faktury i zgoda w wersji 0.1.3: teksty za
     faktura_miesiac: "Miesiąc, za który jest faktura",
     faktura_inny_okres: "Faktura obejmuje inny okres niż jeden miesiąc",
     faktura_miesiac_biezacy: "Faktury za ten miesiąc jeszcze nie ma. Wybierz miesiąc, który już się skończył.",
-    instalacja_pojemnosc_brak: "Jeśli znasz pojemność magazynu, wpisz ją. Bez niej opiszemy wyniki mniej dokładnie.",
+    instalacja_pojemnosc_brak: "Pojemność magazynu nie jest obowiązkowa. Jeśli jej nie znasz, zostaw to pole puste.",
     zgoda_bez: "Darmowy raport przygotujemy także bez tej zgody: pomagasz nam samym plikiem i danymi z faktury, z którymi porównamy obliczenia. Bez zgody plik i liczby z faktury usuniemy najpóźniej 3 dni po wysłaniu raportu.",
   };
   for (const [klucz, tekst] of Object.entries(ZATWIERDZONE)) assert.equal(TEKSTY[klucz], tekst, klucz);
@@ -271,11 +271,11 @@ test("N22: klucze tekstów w atrybutach strony i w tabelach main.js istnieją (d
   const main = readFileSync(join(APP, "main.js"), "utf8");
   // Teksty zastępujące brzmienie w trybie ogólnym.
   // Drugi atrybut, data-tekst-bez-rysunku, podmienia brzmienie, gdy rysunek faktury jest schowany.
-  const ogolne = [...html.matchAll(/data-tekst-(?:ogolny|bez-rysunku|bez-raportu)="([^"]+)"/g)].map((m) => m[1]);
+  const ogolne = [...html.matchAll(/data-tekst-(?:ogolny|bez-rysunku|bez-raportu|nieznany)="([^"]+)"/g)].map((m) => m[1]);
   assert.ok(ogolne.length >= 3, "są teksty zależne od trybu");
   assert.deepEqual(ogolne.filter((k) => !(k in TEKSTY)), []);
   // Każdy tekst z data-tekst-ogolny ma w tym samym elemencie tekst podstawowy (data-tekst).
-  for (const m of html.matchAll(/<[^>]*data-tekst-(?:ogolny|bez-rysunku|bez-raportu)="[^"]+"[^>]*>/g)) assert.match(m[0], /data-tekst="[^"]+"/, m[0]);
+  for (const m of html.matchAll(/<[^>]*data-tekst-(?:ogolny|bez-rysunku|bez-raportu|nieznany)="[^"]+"[^>]*>/g)) assert.match(m[0], /data-tekst="[^"]+"/, m[0]);
   // Dosłowne napisy w main.js, które wyglądają na klucze tekstów (tabele kluczy, wartości w obiektach,
   // argumenty zmiennych): każdy musi istnieć, także gdy nie stoi bezpośrednio w t("…").
   const PRZEDROSTKI = /^(?:ogolny|komentarz|wyslane|wysylka|arkusz|opcje|plik|blad|zakres|kreator|faktura|instalacja|zapis|zapasowa|uwaga|podglad|opis|pomoc|po|mailto|panel|krok|strefy|strefa|zip|taryfa|cena|korekta|tekst|sprawdzenie|droga|numer|wersja|zgoda|wstep|noscript|miesiace|co_to|pliki|pola|tryb|zgloszenie)_[a-z0-9_]+$/;
@@ -836,7 +836,7 @@ test("wersja 0.3.3 (zgłoszenia bez raportu): zmienione teksty słowo w słowo, 
     TEKSTY.zakres_brak,
     "Dane nie obejmują żadnego pełnego miesiąca, więc nie przygotujemy z nich raportu ani nie sprawdzimy na nich obliczeń. Dodaj plik, który obejmuje co najmniej jeden pełny miesiąc.",
   );
-  const OSTATNIE = "Te dane możesz wysłać i tak, razem z fakturą za jeden z tych miesięcy, bo pomogą nam sprawdzić obliczenia.";
+  const OSTATNIE = "Te dane możesz wysłać i tak, razem z danymi z faktury za jeden z tych miesięcy, bo pomogą nam sprawdzić obliczenia.";
   assert.deepEqual(TEKSTY.zakres_za_krotki, {
     jeden: `Dane obejmują tylko {n} pełny miesiąc. Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. ${OSTATNIE}`,
     kilka: `Dane obejmują tylko {n} pełne miesiące z rzędu. Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. ${OSTATNIE}`,
@@ -919,4 +919,56 @@ test("plik z przycisku „Pobierz dane”: klucza ogolny_elicznik_raport nie ma 
 test("wersja 0.3.4: blad_brak_serii_dane słowo w słowo, jest tekstem odrzucenia pliku i różni się od blad_brak_serii raportu godzinowego", () => {
   assert.equal(TEKSTY.blad_brak_serii_dane, "W pliku brakuje energii pobranej albo oddanej. Pobierz dane z eLicznika jeszcze raz i zaznacz „pobrana po zbilansowaniu” oraz „oddana po zbilansowaniu”.");
   assert.notEqual(TEKSTY.blad_brak_serii_dane, TEKSTY.blad_brak_serii);
+});
+
+// Wersja 0.3.6: teksty, które obiecywały raport przy pliku w nieznanym układzie albo opisywały to, co robimy, niedokładnie.
+test("wersja 0.3.6: dwa nowe teksty i trzy zmienione słowo w słowo", () => {
+  assert.equal(
+    TEKSTY.zgoda_bez_nieznany,
+    "Twój plik obejrzymy także bez tej zgody. Bez zgody plik i liczby z faktury usuniemy najpóźniej 3 dni po wysłaniu raportu albo po wiadomości, że raportu nie przygotujemy, a w każdym razie najpóźniej 3 miesiące po zgłoszeniu.",
+  );
+  assert.equal(
+    TEKSTY.wysylka_adres_pomoc_nieznany,
+    "Na ten adres wyślemy potwierdzenie, a potem wiadomość, czy i kiedy przygotujemy raport. Sprawdź adres dokładnie: bez poprawnego nie odpiszemy.",
+  );
+  assert.equal(TEKSTY.instalacja_pojemnosc_brak, "Pojemność magazynu nie jest obowiązkowa. Jeśli jej nie znasz, zostaw to pole puste.");
+  const OSTATNIE = "Te dane możesz wysłać i tak, razem z danymi z faktury za jeden z tych miesięcy, bo pomogą nam sprawdzić obliczenia.";
+  for (const [forma, poczatek] of [["jeden", "Dane obejmują tylko {n} pełny miesiąc."], ["kilka", "Dane obejmują tylko {n} pełne miesiące z rzędu."], ["wiele", "Dane obejmują tylko {n} pełnych miesięcy z rzędu."]]) {
+    assert.equal(
+      TEKSTY.zakres_za_krotki[forma],
+      `${poczatek} Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. ${OSTATNIE}`,
+      forma,
+    );
+  }
+  for (const [forma, poczatek] of [["jeden", "{n} pełny miesiąc z rzędu"], ["kilka", "{n} pełne miesiące z rzędu"], ["wiele", "{n} pełnych miesięcy z rzędu"]]) {
+    assert.equal(
+      TEKSTY.zakres_wstepny[forma],
+      `Dane obejmują ${poczatek}, od {od} do {do}. Do pełnego raportu potrzeba 12. Z takich danych przygotujemy raport z wynikiem wstępnym, z zastrzeżeniem, że nie obejmuje całego roku. Jeśli masz dane za brakujące miesiące, dodaj kolejny plik.`,
+      forma,
+    );
+  }
+});
+
+test("wersja 0.3.6: w plikach strony nie ma już „razem z fakturą” ani „opiszemy wyniki mniej dokładnie”", () => {
+  for (const nazwa of ["teksty.js", "index.html", "main.js"]) {
+    const tresc = readFileSync(join(APP, nazwa), "utf8");
+    assert.equal(tresc.includes("razem z fakturą"), false, `${nazwa}: razem z fakturą`);
+    assert.equal(tresc.includes("opiszemy wyniki mniej dokładnie"), false, `${nazwa}: opiszemy wyniki mniej dokładnie`);
+  }
+});
+
+test("wersja 0.3.6: oba nowe klucze stoją na stronie raz, w elemencie ze swoim tekstem podstawowym i brzmieniem „bez raportu”", () => {
+  const html = readFileSync(join(APP, "index.html"), "utf8");
+  for (const [podstawowy, nieznany] of [["zgoda_bez", "zgoda_bez_nieznany"], ["wysylka_adres_pomoc", "wysylka_adres_pomoc_nieznany"]]) {
+    const el = html.match(new RegExp(`<[^>]*data-tekst="${podstawowy}"[^>]*>`, "g"));
+    assert.equal(el?.length, 1, podstawowy);
+    assert.match(el[0], new RegExp(`data-tekst-nieznany="${nieznany}"`), podstawowy);
+    assert.match(el[0], /data-tekst-bez-raportu="[a-z_]+_bez_raportu"/, `${podstawowy}: brzmienie „bez raportu” zostaje`);
+    assert.equal(html.split(nieznany).length - 1, 1, `${nieznany} stoi raz`);
+  }
+  // Wstęp kroku 4 przy nieznanym układzie zostaje podstawowy: nie ma atrybutu data-tekst-nieznany.
+  const wstep = html.match(/<[^>]*data-tekst="instalacja_wstep"[^>]*>/g);
+  assert.equal(wstep?.length, 1);
+  assert.doesNotMatch(wstep[0], /data-tekst-nieznany/);
+  assert.equal(html.match(/data-tekst-nieznany=/g)?.length, 2, "dwa elementy z brzmieniem dla nieznanego układu");
 });

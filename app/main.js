@@ -12,7 +12,7 @@
 import { TEKSTY } from "./teksty.js";
 import { tekst, wypelnij, znacznikPolski, dataPolska, miesiacZRokiem, kwhDoWyswietlenia, rozmiarDoWyswietlenia } from "./lib/odmiana.js";
 import { utworzZipZgloszenia, odnosnikMailto, nazwaZip, WERSJA, ADRES, MAKS_PLIKOW } from "./lib/zgloszenie.js";
-import { bezPelnegoMiesiaca, jedenKierunekEnergii, podpowiedzOkresuZestawu, wstawkiZakresu, zestawZImportemWSilniku, zlozZestawPlikow } from "./lib/ogolny-zestaw.js";
+import { bezPelnegoMiesiaca, jedenKierunekEnergii, podpowiedzOkresuZestawu, wstawkiZakresu, zestawNieznanegoUkladu, zlozZestawPlikow } from "./lib/ogolny-zestaw.js";
 import { zlozZgloszenieDoWyslania, zlozZgloszenieKomentarz } from "./lib/zgloszenie-ogolny.js";
 import { odczytajPlik, widok, podglad, zmienKolumny, zmienRole, zmienJednostke, KLUCZE_POSTACI, KLUCZE_UKLADOW, OPERATORZY, ROLE, JEDNOSTKI } from "./lib/ogolny.js";
 import { wierszeKolumn, przytnij } from "./lib/ogolny-lista.js";
@@ -1500,14 +1500,14 @@ function wrocDoWysylki() {
   $("#p-adres").focus();
 }
 
-// Ekran po wysłaniu: zgłoszenie z układem, który silnik czyta sam (zestawZImportemWSilniku), dostaje te same
-// teksty co zgłoszenie Taurona; w pozostałych zgłoszeniach trybu ogólnego klient dowie się później, czy raport powstanie.
+// Ekran po wysłaniu: zgłoszenie Taurona i zgłoszenie z układem, który silnik czyta sam, dostają te same teksty;
+// przy pliku o nieznanym układzie (zestawNieznanegoUkladu) klient dowie się później, czy raport powstanie.
 // Zgłoszenie „bez raportu” (od 1 do 5 pełnych miesięcy, wyslane.bezRaportu) ma własne teksty. Stan bierze z wyniku,
 // z którego powstał wysłany ZIP (`wyslane`), a nie z bieżącego `wynik`: gdy żądanie trwało, klient mógł zmienić dane,
 // a ekran ma opisywać to, co wysłano.
 function pokazWyslane(wyslane) {
   widok6 = "wyslane";
-  const ogolny = zestaw.tryb === "ogolny" && !zestawZImportemWSilniku(zestaw);
+  const ogolny = zestawNieznanegoUkladu(zestaw);
   const klucz = wyslane.bezRaportu
     ? (wyslanePotwierdzenie ? "wyslane_potwierdzenie_bez_raportu" : "wyslane_bez_potwierdzenia_bez_raportu")
     : wyslanePotwierdzenie ? (ogolny ? "wyslane_potwierdzenie_ogolny" : "wyslane_potwierdzenie") : (ogolny ? "wyslane_bez_potwierdzenia_ogolny" : "wyslane_bez_potwierdzenia");
@@ -1708,13 +1708,22 @@ function pokazBladLogiki() {
   schowajPotwierdzenieZapisu();
 }
 
-// Teksty „bez raportu” (od 1 do 5 pełnych miesięcy w trybie Taurona albo przy układzie z importem w silniku): wstęp
-// kroku 4, zdanie przy zgodzie i pomoc pola adresu zamieniają brzmienie (data-tekst-bez-raportu), a ramka na górze
-// kroku 5 jest widoczna. Stan liczy wynik zgłoszenia (bezRaportu), przy każdym przeliczeniu od nowa, więc teksty idą
-// za zmianą plików w obie strony; bez wyniku (błąd logiki) wracają teksty podstawowe.
+// Brzmienie elementów, które zależy od stanu zgłoszenia, wybiera ta jedna pętla. Trzy brzmienia, każdy element ma jedno:
+// - „bez raportu” (od 1 do 5 pełnych miesięcy w trybie Taurona albo przy układzie z importem w silniku): wstęp kroku 4,
+//   zdanie przy zgodzie i pomoc pola adresu zamieniają brzmienie (data-tekst-bez-raportu), a ramka na górze kroku 5 jest
+//   widoczna;
+// - plik o nieznanym układzie (zestawNieznanegoUkladu, bez względu na liczbę miesięcy): zdanie przy zgodzie i pomoc pola
+//   adresu nie obiecują raportu (data-tekst-nieznany), wstęp kroku 4 zostaje podstawowy, a ramka jest schowana;
+// - podstawowe: tryb Taurona i układy z importem od 6 miesięcy, a także brak plików.
+// Stany „bez raportu” i nieznanego układu się wykluczają (przy nieznanym układzie nie ma stanu zakresu). Stan „bez
+// raportu” liczy wynik zgłoszenia (bezRaportu), a nieznany układ zestaw; oba przy każdym przeliczeniu od nowa, więc
+// teksty idą za zmianą plików w obie strony. Bez wyniku (błąd logiki) „bez raportu” wraca do tekstów podstawowych.
 function ustawTekstyBezRaportu() {
   const bezRaportu = Boolean(wynik?.bezRaportu);
-  for (const e of $$("[data-tekst-bez-raportu]")) e.textContent = TEKSTY[bezRaportu ? e.dataset.tekstBezRaportu : e.dataset.tekst];
+  const nieznany = zestawNieznanegoUkladu(zestaw);
+  for (const e of $$("[data-tekst-bez-raportu], [data-tekst-nieznany]")) {
+    e.textContent = TEKSTY[(bezRaportu && e.dataset.tekstBezRaportu) || (nieznany && e.dataset.tekstNieznany) || e.dataset.tekst];
+  }
   pokaz($("#sprawdzenie-bez-raportu"), bezRaportu);
 }
 
@@ -1837,9 +1846,8 @@ function rysunekWidoczny() {
 
 // Teksty i elementy, które zależą od trybu zgłoszenia albo od widoczności rysunku faktury. Od trybu:
 // brzmienia z końcówką _ogolny (data-tekst-ogolny), zdanie o plikach w kroku 6 i blok „co dalej” z potwierdzeniem
-// klienta w kroku 5. Ten blok jest tylko w trybie ogólnym i nie przy układzie z importem w silniku
-// (zestawZImportemWSilniku): takie zgłoszenie nie ma czego obiecywać ani potwierdzać. „ogolny &&” jest potrzebne,
-// bo zestawZImportemWSilniku w trybie Taurona zwraca false, a blok ma być wtedy schowany.
+// klienta w kroku 5. Ten blok jest tylko przy pliku o nieznanym układzie (zestawNieznanegoUkladu): zgłoszenie
+// Taurona i zgłoszenie z układem z importem w silniku nie ma czego obiecywać ani potwierdzać.
 // Od widoczności rysunku: sam rysunek, numery pól w krokach 2 i 3 (te same co na rysunku)
 // oraz podpowiedzi, które odsyłają do numerów na rysunku (data-tekst-bez-rysunku: brzmienie _ogolny, gdy rysunku
 // nie ma). Brzmienie elementu wybiera jedna pętla i jedna funkcja (kluczBrzmienia): wstęp faktury i pomoc o
@@ -1849,7 +1857,7 @@ function ustawTrybStrony() {
   const bezRysunku = !rysunekWidoczny();
   for (const e of $$("[data-tekst-ogolny], [data-tekst-bez-rysunku]")) e.textContent = TEKSTY[kluczBrzmienia(e.dataset, { ogolny, bezRysunku })];
   $("#wysylka-co").replaceChildren(...zdanieZNumerem(ogolny ? "wysylka_co_ogolny" : "wysylka_co"));
-  pokaz($("#ogolny-potwierdzenie-blok"), ogolny && !zestawZImportemWSilniku(zestaw));
+  pokaz($("#ogolny-potwierdzenie-blok"), zestawNieznanegoUkladu(zestaw));
   // Pole potwierdzenia tylko przy pliku o nieznanym układzie: pliki układów rozpoznanych mają stałe kolumny
   // i klient nie ma czego potwierdzać (pliki układów z importem w silniku nie mają też tekstu ogolny_co_dalej).
   pokaz($("#ogolny-potwierdzenie-pole"), ogolny && zestaw.uklad === "nieznany");

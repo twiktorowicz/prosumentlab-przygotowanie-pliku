@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { zamienEtykietyStref } from "../app/lib/etykiety-stref.js";
-import { jedenKierunekEnergii, przygotujZestaw, stanZakresu, wstawkiZakresu, zestawZImportemWSilniku } from "../app/lib/ogolny-zestaw.js";
+import { jedenKierunekEnergii, przygotujZestaw, stanZakresu, wstawkiZakresu, zestawNieznanegoUkladu, zestawZImportemWSilniku } from "../app/lib/ogolny-zestaw.js";
 import { zlozZgloszenieDoWyslania, zlozZgloszenieZestawu } from "../app/lib/zgloszenie-ogolny.js";
 import { tekst } from "../app/lib/odmiana.js";
 import { TEKSTY } from "../app/teksty.js";
@@ -69,6 +69,24 @@ test("zestawZImportemWSilniku: elicznik_dane tak, nieznany nie", async () => {
   const nieznany = await przygotujZestaw([generujTabele({ naglowki: mala.naglowki, wiersze: mala.wiersze })], { operator: "inny" });
   assert.equal(nieznany.uklad, "nieznany");
   assert.equal(zestawZImportemWSilniku(nieznany), false);
+});
+
+// Jeden warunek dla wszystkich tekstów, które przy pliku w nieznanym układzie nie obiecują raportu (krok 5 i 6, ekran po wysłaniu).
+test("zestawNieznanegoUkladu: prawda tylko w trybie ogólnym przy układzie bez importu w silniku", async () => {
+  const elicznik = await przygotujZestaw([bajty("2026-11-01", "2026-11-30")]);
+  const mala = ukladNieznany({ od: "2026-11-01", do: "2026-11-30" });
+  const nieznany = await przygotujZestaw([generujTabele({ naglowki: mala.naglowki, wiersze: mala.wiersze })], { operator: "inny" });
+  assert.equal(zestawNieznanegoUkladu(nieznany), true);
+  assert.equal(zestawNieznanegoUkladu(elicznik), false, "elicznik_dane");
+  assert.equal(zestawNieznanegoUkladu({ tryb: "ogolny", uklad: "pge_ebok" }), false, "pge_ebok");
+  assert.equal(zestawNieznanegoUkladu({ tryb: "ogolny", uklad: "enea_portal" }), false, "enea_portal");
+  assert.equal(zestawNieznanegoUkladu({ tryb: "ogolny", uklad: "nieznany" }), true);
+  assert.equal(zestawNieznanegoUkladu({ tryb: "tauron", uklad: null }), false, "tryb Taurona");
+  assert.equal(zestawNieznanegoUkladu(await przygotujZestaw([])), false, "pusty zestaw");
+  assert.equal(zestawNieznanegoUkladu(null), false, "brak zestawu");
+  assert.equal(zestawNieznanegoUkladu(undefined), false, "brak zestawu");
+  // Układ nieznany nie ma stanu zakresu, więc „bez raportu” i nieznany układ nigdy nie są prawdziwe naraz.
+  assert.equal(stanZakresu(nieznany, nieznany.zakres), null);
 });
 
 test("zakres 12, 8, 3 i 0 pełnych miesięcy z pliku „Pobierz dane”: zakres_raport, zakres_wstepny, zakres_za_krotki i zakres_brak", async () => {

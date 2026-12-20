@@ -176,12 +176,11 @@ test("rysunek faktury: jeden warunek widoczności rysunku steruje rysunkiem, num
 
 // Zgłoszenie z układem, który silnik czyta sam (pge_ebok, enea_portal), nie dostaje ani bloku „co dalej” z potwierdzeniem
 // w kroku 5, ani ekranu po wysłaniu z obietnicą raportu „później”: oba miejsca pytają tę samą funkcję (zachowanie w próbie).
-test("tryb ogólny z układem z importem w silniku: krok 5 i ekran po wysłaniu pytają zestawZImportemWSilniku", () => {
-  // „ogolny &&” zostaje: zestawZImportemWSilniku wymaga trybu ogólnego, więc w trybie Taurona zwraca false, a samo
-  // negowanie pokazałoby blok „co dalej” z potwierdzeniem też tam.
-  assert.match(funkcja("ustawTrybStrony"), /pokaz\(\$\("#ogolny-potwierdzenie-blok"\), ogolny && !zestawZImportemWSilniku\(zestaw\)\);/);
+test("tryb ogólny z układem z importem w silniku: krok 5 i ekran po wysłaniu pytają zestawNieznanegoUkladu", () => {
+  // Funkcja wymaga trybu ogólnego, więc w trybie Taurona zwraca false i blok „co dalej” z potwierdzeniem jest schowany.
+  assert.match(funkcja("ustawTrybStrony"), /pokaz\(\$\("#ogolny-potwierdzenie-blok"\), zestawNieznanegoUkladu\(zestaw\)\);/);
   assert.match(funkcja("ustawTrybStrony"), /const ogolny = zestaw\.tryb === "ogolny";/);
-  assert.match(funkcja("pokazWyslane"), /const ogolny = zestaw\.tryb === "ogolny" && !zestawZImportemWSilniku\(zestaw\);/);
+  assert.match(funkcja("pokazWyslane"), /const ogolny = zestawNieznanegoUkladu\(zestaw\);/);
 });
 
 test("blad_nieznany: jedna funkcja wybiera tekst (poza trybem Taurona, także w trybie nieznanym, tekst ogólny) dla pliku, kroku 1 i błędu logiki", () => {
@@ -272,7 +271,10 @@ test("wersja 0.3.3, zgłoszenia bez raportu: „Dalej” w krokach 1, 2 i 3 spra
 
 test("wersja 0.3.3, zgłoszenia bez raportu: stan „bez raportu” liczy tylko wynik zgłoszenia, a ekran po wysłaniu i teksty kroków 4–6 idą za nim", () => {
   assert.match(funkcja("ustawTekstyBezRaportu"), /Boolean\(wynik\?\.bezRaportu\)/);
-  assert.match(funkcja("ustawTekstyBezRaportu"), /TEKSTY\[bezRaportu \? e\.dataset\.tekstBezRaportu : e\.dataset\.tekst\]/);
+  // Brzmienie elementu wybiera ta jedna pętla: „bez raportu”, dla nieznanego układu albo podstawowe (stany się wykluczają).
+  assert.match(funkcja("ustawTekstyBezRaportu"), /for \(const e of \$\$\("\[data-tekst-bez-raportu\], \[data-tekst-nieznany\]"\)\)/);
+  assert.match(funkcja("ustawTekstyBezRaportu"), /TEKSTY\[\(bezRaportu && e\.dataset\.tekstBezRaportu\) \|\| \(nieznany && e\.dataset\.tekstNieznany\) \|\| e\.dataset\.tekst\]/);
+  assert.match(funkcja("ustawTekstyBezRaportu"), /const nieznany = zestawNieznanegoUkladu\(zestaw\);/);
   assert.match(funkcja("przelicz"), /ustawTekstyBezRaportu\(\);/);
   // Ekran po wysłaniu bierze stan z wyniku, z którego powstał wysłany ZIP (argument), a nie z bieżącego `wynik`: klient
   // mógł zmienić dane, gdy żądanie trwało.
@@ -301,4 +303,11 @@ test("wersja 0.3.3, opusty przy krótkich danych i jeden kierunek: „Dalej” s
   // Warunków nie powtarza strona: stan i powód liczy zlozZgloszenieDoWyslania.
   assert.equal(KOD.includes("stanZakresu"), false);
   assert.equal(KOD.includes("opusty() &&"), false);
+});
+
+test("wersja 0.3.6: jeden warunek „nieznany układ” dla kroków 5 i 6 oraz ekranu po wysłaniu, bez powielonego wyrażenia", () => {
+  assert.equal(KOD.includes("!zestawZImportemWSilniku"), false, "warunek stoi tylko w ogolny-zestaw.js");
+  assert.equal(KOD.split("zestawNieznanegoUkladu(zestaw)").length - 1, 3, "ustawTrybStrony, pokazWyslane i ustawTekstyBezRaportu");
+  // Nikt inny nie czyta atrybutu: elementy z data-tekst-nieznany ustawia tylko ustawTekstyBezRaportu.
+  assert.equal(KOD.split("tekstNieznany").length - 1, 1, "klucz czytany w jednym miejscu");
 });

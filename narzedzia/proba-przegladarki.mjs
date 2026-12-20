@@ -434,6 +434,9 @@ async function proba() {
   // Plik o nieznanym układzie z miesiącem danych (data i godzina, pobór, oddanie; znacznik końca godziny, ostatni wiersz
   // z 1 listopada): zakres z dni, lista miesięcy w kroku 2, usunięcie oddania i ta sama rola przy dwóch kolumnach.
   const tabelaMiesiac = ukladNieznany({ od: "2026-10-01", do: "2026-10-31" });
+  // Ten sam układ bez pełnego miesiąca (dziesięć dni): zakres z dni ma zero pełnych miesięcy, a wysyłka nie jest blokowana.
+  const tabelaDziesiecDni = ukladNieznany({ od: "2026-10-01", do: "2026-10-10" });
+  const plikNieznanyDziesiecDni = plik("tabela_dziesiec_dni.csv", generujTabele({ naglowki: tabelaDziesiecDni.naglowki, wiersze: tabelaDziesiecDni.wiersze }));
   const plikNieznanyMiesiac = plik("tabela_miesiac.csv", generujTabele({ naglowki: tabelaMiesiac.naglowki, wiersze: tabelaMiesiac.wiersze }));
   // Plik o nieznanym układzie z kolumną tekstu, którą klient może przywrócić, a której plik wyjściowy nie przejdzie
   // bezpiecznika: dwanaście cyfr w trzech grupach rozdzielonych literami (wzorce numerów ich nie widzą, reguła
@@ -2256,7 +2259,7 @@ async function proba() {
     await szerokosc(px);
     await otworz();
     await zrzut(`${wariant}-stopka-wersji`);
-    sprawdz(w("stopka: wersja 0.3.5"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.5. "));
+    sprawdz(w("stopka: wersja 0.3.6"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.6. "));
     const numer = await numerStrony();
     const tekstSerii = TEKSTY.plik_serie_usuniete.replace("{serie}", SERIE_DODATKOWE.join(", "));
     await dodaj([plikSzescSerii], 1);
@@ -2294,8 +2297,8 @@ async function proba() {
     sprawdz(w("wysłany ZIP: pomiary_1.csv bajt w bajt jak dla pliku z samymi seriami „netto”, bez żadnej usuniętej serii"),
       Boolean(pomiary) && Buffer.compare(Buffer.from(pomiary), pomiaryStycznia) === 0, `${pomiary?.length} B, oczekiwane ${pomiaryStycznia.length} B`);
     const wyslanyJson = zip ? jsonZip(zip, "zgloszenie.json") : null;
-    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.5"),
-      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.5", JSON.stringify(wyslanyJson?.pliki?.[0]));
+    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.6"),
+      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.6", JSON.stringify(wyslanyJson?.pliki?.[0]));
     sprawdz(w("po przyjęciu: ekran z numerem zgłoszenia"), (await stan6()).wyslane);
   };
 
@@ -2500,14 +2503,14 @@ async function proba() {
   sprawdz("powód w kroku 6: brak plików", (await tekstEl("#zapis-powod")) === "Najpierw wybierz plik godzinowy.");
   sprawdz("bez uwagi o brakujących polach na pustej stronie", await js("document.querySelector('#faktura-brak').hidden"));
   const odnosniki = await js("[...document.querySelectorAll('#plik-instrukcja a, #zgoda-wiecej a, #wersja a')].map(a => [a.getAttribute('href'), a.target, a.rel])");
-  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.5", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.5"), String(odnosniki[2]?.[0]));
+  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.6", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.6"), String(odnosniki[2]?.[0]));
   sprawdz("odnośniki instrukcji, zgody i repozytorium w nowej karcie", odnosniki.length === 3 && odnosniki.every(([, t, r]) => t === "_blank" && r === "noopener noreferrer"), JSON.stringify(odnosniki));
   sprawdz("krok 1: „jak go pobrać od swojego operatora” prowadzi do /jak-pobrac-dane-z-licznika/, pod zdaniem o wyborze pliku", await js(`(() => { const p = document.querySelector('#plik-instrukcja'); const a = p.querySelector('a');
     return p.previousElementSibling.dataset.tekst === 'pliki_wybor' && !document.querySelector('[data-tekst="pliki_wybor_inny"]') &&
       p.textContent === 'Nie masz jeszcze pliku? Zobacz, jak go pobrać od swojego operatora.' && a.textContent === 'jak go pobrać od swojego operatora' && a.getAttribute('href') === '/jak-pobrac-dane-z-licznika/'; })()`));
   sprawdz("odnośnik zgody poza etykietą pola", await js("!document.querySelector('#zgoda-etykieta a') && document.querySelector('#zgoda-wiecej a').getAttribute('href') === '/prywatnosc/'"));
   sprawdz("zakres przed dodaniem pliku: zakres_pusty", (await tekstEl("#zakres")) === "Zakres pojawi się tu po dodaniu pliku.");
-  sprawdz("stopka: tekst wersji z numerem 0.3.5 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.5. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
+  sprawdz("stopka: tekst wersji z numerem 0.3.6 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.6. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
   const panel = await js(`(() => { const d = document.querySelector('#krok-pliki details.panel');
     return { otwarty: d.open, napis: d.querySelector('summary').textContent, trafia: [...d.querySelectorAll('ul')][1].children.length, ostatni: [...d.querySelectorAll('ul')][1].lastElementChild.textContent }; })()`);
   sprawdz("krok 1: „Co zostaje u Ciebie, a co trafia do nas?” zwinięte, adres e-mail na liście „Trafia do nas”",
@@ -3110,7 +3113,7 @@ async function proba() {
         JSON.stringify(zawartosc.map((p) => [p.nazwa, p.metoda, p.skompresowany, p.rozmiar])));
       sprawdz(w("rozmiar w podglądzie równy rozmiarowi zapisanego ZIP-a"), (await tekstEl("#podglad-rozmiar")) === `Rozmiar zgłoszenia: ${rozmiarDoWyswietlenia(bajty.length)}.`, `${await tekstEl("#podglad-rozmiar")} / ${bajty.length} B`);
       const z = JSON.parse(new TextDecoder().decode(zawartosc[0].bajty));
-      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.5"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.5", JSON.stringify(z).slice(0, 200));
+      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.6"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.6", JSON.stringify(z).slice(0, 200));
       const tekstZip = bajty.toString("latin1");
       sprawdz(w("w ZIP-ie nie ma numerów PPE ani płatnika ani nazw plików ani adresu e-mail"), !tekstZip.includes(PPE_FIKCYJNE[0]) && !tekstZip.includes(PLATNICY_FIKCYJNI[0]) && !tekstZip.includes("eLicznik") && !tekstZip.includes(D));
       const fak = JSON.parse(new TextDecoder().decode(zawartosc[1].bajty));
@@ -3334,7 +3337,7 @@ async function proba() {
   let poj = await pojemnosc();
   sprawdz("magazyn „tak” bez pojemności: uwaga instalacja_pojemnosc_brak pod polem, zapis możliwy",
     poj.widac && poj.klasa === "uwaga" && poj.pod === "p-magazyn_pojemnosc_kwh" && (await zapisPozaBrakami()) &&
-    poj.tekst === "Jeśli znasz pojemność magazynu, wpisz ją. Bez niej opiszemy wyniki mniej dokładnie.", JSON.stringify(poj));
+    poj.tekst === "Pojemność magazynu nie jest obowiązkowa. Jeśli jej nie znasz, zostaw to pole puste.", JSON.stringify(poj));
   await klik('input[name="magazyn"][value="nie"]');
   sprawdz("magazyn „nie”: bez uwagi o pojemności", !(await pojemnosc()).widac);
   await klik('input[name="magazyn"][value="tak"]');
@@ -4235,6 +4238,8 @@ async function proba() {
     const SEL = { wstep: "#krok-dodatkowe p[data-tekst-bez-raportu]", ramka: "#sprawdzenie-bez-raportu", zgoda: "#krok-sprawdzenie p[data-tekst-bez-raportu]", adres: "#adres-pomoc" };
     const BEZ = { wstep: TEKST.instalacja_wstep_bez_raportu, ramka: TEKST.sprawdzenie_bez_raportu, zgoda: TEKST.zgoda_bez_bez_raportu, adres: TEKST.wysylka_adres_pomoc_bez_raportu };
     const ZWYKLE = { wstep: TEKST.instalacja_wstep, zgoda: TEKST.zgoda_bez, adres: TEKST.wysylka_adres_pomoc };
+    // Plik o nieznanym układzie: zgoda i adres bez obietnicy raportu, wstęp kroku 4 podstawowy, ramka schowana (bez względu na liczbę miesięcy).
+    const NIEZNANY = { wstep: TEKST.instalacja_wstep, zgoda: TEKST.zgoda_bez_nieznany, adres: TEKST.wysylka_adres_pomoc_nieznany };
     // Teksty w DOM niezależnie od tego, który krok jest widoczny (strona ustawia je przy każdym przeliczeniu).
     const teksty = () => js(`(() => { const t = (s) => document.querySelector(s)?.textContent ?? null; const r = document.querySelector(${JSON.stringify(SEL.ramka)});
       return { wstep: t(${JSON.stringify(SEL.wstep)}), zgoda: t(${JSON.stringify(SEL.zgoda)}), adres: t(${JSON.stringify(SEL.adres)}), ramkaSchowana: r.hidden }; })()`);
@@ -4272,8 +4277,8 @@ async function proba() {
     // 2. Tryb Taurona, jeden pełny miesiąc: teksty „bez raportu” w obu wariantach potwierdzenia.
     await otworz();
     await dodaj([plikStyczen], 1);
-    sprawdz(w("Taurona, jeden pełny miesiąc: zakres_za_krotki z ostatnim zdaniem o wysyłce razem z fakturą"),
-      (await tekstEl("#zakres")).startsWith(TEKST.zakres_za_krotki.jeden.replace("{n}", "1")) && (await tekstEl("#zakres")).includes("razem z fakturą za jeden z tych miesięcy"), await tekstEl("#zakres"));
+    sprawdz(w("Taurona, jeden pełny miesiąc: zakres_za_krotki z ostatnim zdaniem o wysyłce razem z danymi z faktury"),
+      (await tekstEl("#zakres")).startsWith(TEKST.zakres_za_krotki.jeden.replace("{n}", "1")) && (await tekstEl("#zakres")).includes("razem z danymi z faktury za jeden z tych miesięcy"), await tekstEl("#zakres"));
     sprawdz(w("Taurona, jeden pełny miesiąc: „Dalej” w kroku 1 przechodzi"), await naKrok(2));
     await przezKroki("jeden miesiąc", true, "jan", "wyslane_potwierdzenie_bez_raportu");
     await otworz();
@@ -4316,13 +4321,47 @@ async function proba() {
     await dodaj([plikEnea], 1);
     await przezKroki("enea_portal, jeden miesiąc", true, "jan", "wyslane_potwierdzenie_bez_raportu");
 
-    // 6. Układ bez importu (plik o nieznanym układzie, jeden miesiąc) zostaje przy tekstach trybu ogólnego, bez tekstów „bez raportu”;
-    // plik „Pobierz dane” za jeden miesiąc ma teksty „bez raportu” jak Enea.
+    // 6. Układ z importem od 6 miesięcy ma teksty podstawowe (pge_ebok za 12 miesięcy, „Pobierz dane” za 6).
+    await otworz();
+    await dodaj([plikPge], 1);
+    t = await teksty();
+    sprawdz(w("pge_ebok, 12 miesięcy: teksty zwykłe, ramka schowana"), zgodne(t, ZWYKLE, true), JSON.stringify(t));
+    await otworz();
+    await dodaj([plikDaneSzescMiesiecy], 1);
+    t = await teksty();
+    sprawdz(w("pobierz dane, 6 miesięcy: teksty zwykłe, ramka schowana"), zgodne(t, ZWYKLE, true), JSON.stringify(t));
+
+    // 6b. Plik o nieznanym układzie, z jednym pełnym miesiącem i bez pełnego miesiąca: zgoda i adres bez obietnicy raportu
+    // (zgoda_bez_nieznany, wysylka_adres_pomoc_nieznany), wstęp kroku 4 podstawowy, ramka schowana. Zamiana pliku na plik Taurona
+    // i z powrotem zmienia brzmienia w obie strony, także między „nieznany” a „bez raportu” (stany się wykluczają).
+    // Plik „Pobierz dane” za jeden miesiąc ma teksty „bez raportu” jak Enea.
     await otworz();
     await dodaj([plikNieznanyMiesiac], 1);
-    await naKrok(5);
+    sprawdz(w("układ bez importu (nieznany), jeden pełny miesiąc: krok 5"), await naKrok(5));
     t = await teksty();
-    sprawdz(w("układ bez importu (nieznany): teksty zwykłe, ramka schowana"), zgodne(t, ZWYKLE, true), JSON.stringify(t));
+    sprawdz(w("układ bez importu (nieznany), jeden pełny miesiąc: teksty „nieznany”, wstęp zwykły, ramka schowana"), zgodne(t, NIEZNANY, true), JSON.stringify(t));
+    sprawdz(w("nieznany, jeden pełny miesiąc, krok 5: zdanie przy zgodzie zgoda_bez_nieznany widoczne"), (await widoczny(SEL.zgoda)) && (await tekstEl(SEL.zgoda)) === TEKST.zgoda_bez_nieznany, await tekstEl(SEL.zgoda));
+    // Plik o nieznanym układzie wymaga potwierdzenia podglądu, żeby przejść do kroku 6.
+    await klik("#p-potwierdzenie");
+    sprawdz(w("nieznany, jeden pełny miesiąc, krok 6: pomoc pola adresu wysylka_adres_pomoc_nieznany widoczna"),
+      (await naKrok(6)) && (await widoczny(SEL.adres)) && (await tekstEl(SEL.adres)) === TEKST.wysylka_adres_pomoc_nieznany, await tekstEl(SEL.adres));
+    await naKrok(1);
+    await zamienPliki([plikRok]);
+    t = await teksty();
+    sprawdz(w("zamiana pliku nieznany na plik Taurona (12 miesięcy): teksty zwykłe"), zgodne(t, ZWYKLE, true), JSON.stringify(t));
+    await zamienPliki([plikNieznanyMiesiac]);
+    t = await teksty();
+    sprawdz(w("zamiana pliku Taurona z powrotem na nieznany: teksty „nieznany”"), zgodne(t, NIEZNANY, true), JSON.stringify(t));
+    await zamienPliki([plikStyczen]);
+    t = await teksty();
+    sprawdz(w("zamiana pliku nieznany na plik Taurona (jeden miesiąc): teksty „bez raportu”, ramka widoczna"), zgodne(t, BEZ, false), JSON.stringify(t));
+    await zamienPliki([plikNieznanyMiesiac]);
+    t = await teksty();
+    sprawdz(w("zamiana pliku „bez raportu” na nieznany: teksty „nieznany”, ramka schowana"), zgodne(t, NIEZNANY, true), JSON.stringify(t));
+    await otworz();
+    await dodaj([plikNieznanyDziesiecDni], 1);
+    t = await teksty();
+    sprawdz(w("układ bez importu (nieznany) bez pełnego miesiąca: teksty „nieznany”, wstęp zwykły, ramka schowana"), zgodne(t, NIEZNANY, true), JSON.stringify(t));
     await otworz();
     await dodaj([plikDane], 1);
     await naKrok(5);
