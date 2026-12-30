@@ -175,7 +175,7 @@ async function sprzataj() {
   if (!PRACA) return;
   if (values["zrzuty-do"]) {
     mkdirSync(values["zrzuty-do"], { recursive: true });
-    for (const nazwa of readdirSync(join(PRACA, "zrzuty")).filter((n) => ["-nowe-pola-", "-serie-", "-przed-bilansem-", "-stopka-", "-podsumowanie-", "-uwagi-", "-zapasowa-ai-", "-zmiana-grupy-", "-opusty-wstepny", "-brak-bez-raportu", "-wstep-opusty"].some((m) => n.includes(m)))) cpSync(join(PRACA, "zrzuty", nazwa), join(values["zrzuty-do"], nazwa));
+    for (const nazwa of readdirSync(join(PRACA, "zrzuty")).filter((n) => ["-nowe-pola-", "-serie-", "-przed-bilansem-", "-stopka-", "-podsumowanie-", "-uwagi-", "-zapasowa-ai-", "-zmiana-grupy-", "-opusty-wstepny", "-brak-bez-raportu", "-wstep-opusty", "-krok4-krotko"].some((m) => n.includes(m)))) cpSync(join(PRACA, "zrzuty", nazwa), join(values["zrzuty-do"], nazwa));
   }
   if (values.zostaw) process.stdout.write(`Zrzuty i pliki: ${PRACA}\n`);
   else rmSync(PRACA, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -1935,7 +1935,7 @@ async function proba() {
     const okresy = [["", ""], ["ostatnie_12_miesiecy", TEKST.opcje_produkcja_okres.ostatnie_12_miesiecy], ...[1, 2, 3].map((i) => [String(rok - i), TEKST.opcje_produkcja_okres.rok.replace("{rok}", String(rok - i))])];
     sprawdz(w("krok 4: produkcja i okres po mocy instalacji, oferta po pytaniu o magazyn, przed zmianami; etykiety i podpowiedź z tekstów"),
       pola4.kolejnosc === "moc_pv_kwp,produkcja_roczna_kwh,produkcja_okres,magazyn,magazyn_pojemnosc_kwh,magazyn_od,oferta_magazyn_pojemnosc_kwh,oferta_magazyn_cena_brutto_zl,zmiany" &&
-      pola4.produkcja === TEKST.instalacja_produkcja && pola4.pomoc === TEKST.instalacja_produkcja_pomoc && pola4.okresEtykieta === TEKST.instalacja_produkcja_okres && pola4.opis === TEKST.instalacja_oferta_bez_raportu &&
+      pola4.produkcja === TEKST.instalacja_produkcja && pola4.pomoc === TEKST.instalacja_produkcja_pomoc_krotko && pola4.okresEtykieta === TEKST.instalacja_produkcja_okres && pola4.opis === TEKST.instalacja_oferta_bez_raportu &&
       pola4.pojemnosc === TEKST.instalacja_oferta_pojemnosc && pola4.cena === TEKST.instalacja_oferta_cena, JSON.stringify(pola4));
     sprawdz(w("krok 4: lista okresu: pusta pozycja, ostatnie 12 miesięcy i trzy ostatnie zakończone lata od dzisiejszej daty; bez wyboru z góry, produkcja pusta"),
       razem(pola4.okresy, okresy) && pola4.okresWartosc === "" && pola4.produkcjaPusta, JSON.stringify(pola4.okresy));
@@ -2542,6 +2542,24 @@ async function proba() {
       if (opis !== "Tauron") await zrzut(`${wariant}-wstep-opusty-${sprzedawca}`);
       await wybierz("system_rozliczenia", "net_billing_rce");
       await rowny(`${opis}, z powrotem net-billing: ${zwykly}`, WSTEP, zwykly);
+    }
+
+    // Krok 4: przy 3 i 8 miesiącach bez podpowiedzi mocy i z krótszą o produkcji, przy 12 obie zwykłe; zmiana plików w obie strony.
+    const krok4 = () => js(`(() => { const e = (s) => document.querySelector(s); return { moc: !e('#moc-pomoc').hidden, mocOpis: e('#p-moc_pv_kwp').getAttribute('aria-describedby'),
+      oferta: !e('#oferta-cena-pomoc').hidden, ofertaOpis: e('#p-oferta_magazyn_cena_brutto_zl').getAttribute('aria-describedby'),
+      produkcja: e('#produkcja-pomoc').textContent, produkcjaOpis: e('#p-produkcja_roczna_kwh').getAttribute('aria-describedby') }; })()`);
+    await otworz();
+    await dodaj([trzy], 1);
+    await naKrok(2);
+    await wybierz("system_rozliczenia", "net_billing_rce");
+    await naKrok(4);
+    for (const [i, [opis, plikKroku, moc, oferta]] of [["3 miesiące", trzy, false, false], ["8 miesięcy", osiem, false, true], ["12 miesięcy", dwanascie, true, true], ["znów 8 miesięcy", osiem, false, true], ["znów 3 miesiące", trzy, false, false]].entries()) {
+      if (i > 0) await zamienPliki([plikKroku]);
+      const jest = await krok4();
+      const ma = { moc, mocOpis: moc ? "moc-pomoc" : null, oferta, ofertaOpis: oferta ? "oferta-cena-pomoc" : null,
+        produkcja: TEKSTY[moc ? "instalacja_produkcja_pomoc" : "instalacja_produkcja_pomoc_krotko"], produkcjaOpis: "produkcja-pomoc produkcja-podpowiedz" };
+      sprawdz(w(`krok 4, ${opis}: podpowiedzi mocy, produkcji i ceny z oferty`), (await krok()) === 4 && JSON.stringify(jest) === JSON.stringify(ma), JSON.stringify(jest));
+      if (i < 2) await zrzut(`${wariant}-krok4-krotko-${i === 0 ? 3 : 8}-miesiecy`);
     }
 
     // Telefon: prawdziwe kliknięcie „system opustów” przy pytaniu na ekranie (okno 375 × 667).

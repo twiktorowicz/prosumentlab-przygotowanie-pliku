@@ -1882,11 +1882,14 @@ function ustawTekstyBezRaportu() {
   ustawTekstyZmianyGrupy(bezRaportu);
   pokaz($("#sprawdzenie-bez-raportu"), bezRaportu);
   for (const e of $$("[data-z-raportem]")) pokaz(e, !bezRaportu);
+  // Raport z wynikiem wstępnym i zgłoszenie bez raportu nie szacują produkcji z mocy ani nie oceniają magazynu.
+  const krotko = bezRaportu || Boolean(wynik?.wynikWstepny);
+  $("#produkcja-pomoc").textContent = t(krotko ? "instalacja_produkcja_pomoc_krotko" : "instalacja_produkcja_pomoc");
   // Podpowiedzi pól kroku 4, które mówią o raporcie. Czytnik ekranu czyta opis z aria-describedby także wtedy, gdy
   // element jest schowany, więc razem z podpowiedzią znika powiązanie.
-  for (const [pole, id] of [["#p-moc_pv_kwp", "moc-pomoc"], ["#p-oferta_magazyn_cena_brutto_zl", "oferta-cena-pomoc"]]) {
-    pokaz($(`#${id}`), !bezRaportu);
-    if (bezRaportu) $(pole).removeAttribute("aria-describedby");
+  for (const [pole, id, schowana] of [["#p-moc_pv_kwp", "moc-pomoc", krotko], ["#p-oferta_magazyn_cena_brutto_zl", "oferta-cena-pomoc", bezRaportu]]) {
+    pokaz($(`#${id}`), !schowana);
+    if (schowana) $(pole).removeAttribute("aria-describedby");
     else $(pole).setAttribute("aria-describedby", id);
   }
 }

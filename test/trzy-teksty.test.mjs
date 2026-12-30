@@ -95,3 +95,28 @@ test("trzy brzmienia słowo w słowo", () => {
   assert.equal(TEKSTY.faktura_brak_obowiazkowych_bez_raportu, "Bez tych danych nie sprawdzimy obliczeń: {pola}. Uzupełnij je, żeby przejść dalej.");
   assert.equal(TEKSTY.faktura_wstep_opusty, "W systemie opustów w tym kroku wystarczy odpowiedź na pytanie, jak sprzedawca rozlicza energię oddaną do sieci.");
 });
+
+test("krok 4: wynik wstępny przy 6 i 11 miesiącach, bez względu na system rozliczenia; 5 i 12 nie", async () => {
+  for (const [miesiace, oczekiwane] of [[5, false], [6, true], [11, true], [12, false]]) {
+    const plik = generuj({ od: "2025-01-01", do: new Date(Date.UTC(2025, miesiace, 0)).toISOString().slice(0, 10), ziarno: 5 }).bezNumerow;
+    for (const faktura of [opusty, { system_rozliczenia: "net_billing_rce" }, {}]) assert.equal((await zloz(plik, faktura)).wynikWstepny, oczekiwane, `${miesiace} ${faktura.system_rozliczenia}`);
+  }
+  assert.equal((await zloz(nieznany(8))).wynikWstepny, false);
+});
+
+test("krok 4: po zmianie grupy wynik wstępny wynika z zakresu w zgłoszeniu", async () => {
+  const netBilling = { system_rozliczenia: "net_billing_rce" };
+  const osiem = generuj({ od: "2026-03-01", do: "2026-10-31", ziarno: 5, taryfa: "G11", zmianaTaryfy: { od: "2026-07-01", taryfa: "G13" } }).bezNumerow;
+  assert.equal((await zloz(poZmianie("2026-07-01"), { ...netBilling, taryfa: "g13" })).wynikWstepny, false, "G13, 12 miesięcy razem");
+  assert.equal((await zloz(osiem, { ...netBilling, taryfa: "g13" })).wynikWstepny, true, "G13, 8 miesięcy razem");
+  const inna = await zloz(poZmianie("2026-05-01"), { ...netBilling, taryfa: "inna" });
+  assert.equal(inna.zakres.ciag_miesiace, 6);
+  assert.equal(inna.wynikWstepny, true);
+});
+
+test("krok 4: podpowiedź mocy znika przy wyniku wstępnym i bez raportu, cena z oferty tylko bez raportu, produkcja ma krótszy tekst", () => {
+  assert.equal(TEKSTY.instalacja_produkcja_pomoc_krotko, "Znajdziesz ją w aplikacji falownika. Wpisz, jeśli ją znasz.");
+  assert.match(KOD, /const krotko = bezRaportu \|\| Boolean\(wynik\?\.wynikWstepny\);/);
+  assert.match(KOD, /\[\["#p-moc_pv_kwp", "moc-pomoc", krotko\], \["#p-oferta_magazyn_cena_brutto_zl", "oferta-cena-pomoc", bezRaportu\]\]/);
+  assert.match(KOD, /\$\("#produkcja-pomoc"\)\.textContent = t\(krotko \? "instalacja_produkcja_pomoc_krotko" : "instalacja_produkcja_pomoc"\);/);
+});
