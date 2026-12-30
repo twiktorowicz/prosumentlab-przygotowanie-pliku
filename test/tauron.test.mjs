@@ -419,16 +419,23 @@ test("N36: rok z sześcioma seriami (52 704 wiersze w roku przestępnym) mieści
   assert.ok(new TextDecoder("iso-8859-2").decode(rok.surowy).split("\r\n").length - 2 === 52704, "plik wejściowy ma 52 704 wiersze danych");
 });
 
-test("N37: brak jednej albo obu serii „netto” przy seriach dodatkowych: blad_brak_serii", () => {
+test("N37: brak jednej serii „netto” przy seriach dodatkowych: blad_serie_mieszane; brak obu: plik przed zbilansowaniem", () => {
   const linie = new TextDecoder().decode(generuj({ ...DZIEN, dodatkowe: SERIE_DODATKOWE, kodowanie: "utf-8", koniecLinii: "\n" }).surowy).split("\n");
   const bez = (nazwy) => linie.filter((l) => !nazwy.some((n) => l.includes(`;${n};`))).join("\n");
   const POBOR = "energia czynna pobrana netto";
   const ODDANIE = "energia czynna oddana netto";
-  for (const [nazwy, opis] of [[[POBOR], "bez pobranej netto"], [[ODDANIE], "bez oddanej netto"], [[POBOR, ODDANIE], "bez obu"]]) {
-    assert.deepEqual(czytajTauron(bez(nazwy)), { ok: false, kod: "blad_brak_serii" }, opis);
+  // Druga energia jest w pliku, tylko bez zbilansowania.
+  for (const [nazwy, opis] of [[[POBOR], "bez pobranej netto"], [[ODDANIE], "bez oddanej netto"]]) {
+    assert.deepEqual(czytajTauron(bez(nazwy)), { ok: false, kod: "blad_serie_mieszane" }, opis);
   }
-  // Plik tylko z seriami bez zbilansowania też nie przechodzi.
-  assert.deepEqual(czytajTauron(bez([POBOR, ODDANIE, ...SERIE_BIERNE])), { ok: false, kod: "blad_brak_serii" });
+  // Drugiej energii nie ma w żadnej postaci.
+  assert.deepEqual(czytajTauron(bez([POBOR, "energia czynna pobrana"])), { ok: false, kod: "blad_brak_serii" });
+  assert.deepEqual(czytajTauron(bez([ODDANIE, "energia czynna oddana"])), { ok: false, kod: "blad_brak_serii" });
+  // Bez obu serii „netto”, z kompletem bez zbilansowania: przyjęty (szczegóły w przed-bilansem.test.mjs).
+  for (const nazwy of [[POBOR, ODDANIE], [POBOR, ODDANIE, ...SERIE_BIERNE]]) {
+    const w = czytajTauron(bez(nazwy));
+    assert.deepEqual([w.ok, w.przedBilansem], [true, true]);
+  }
 });
 
 test("N38: obie serie „netto” i seria o nieznanej nazwie przy seriach dodatkowych: blad_seria z numerem wiersza", () => {

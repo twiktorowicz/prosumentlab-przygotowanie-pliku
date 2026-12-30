@@ -34,7 +34,7 @@ import { przygotujKomentarz } from "./komentarz.js";
 
 // Wersja narzędzia w zgloszenie.json, w tekście wersji i w adresie wydania na GitHubie. Skrypt
 // przyjmujący zgłoszenia odrzuca wersje starsze niż 0.2.0 (pierwsza z wysyłką przez stronę).
-export const WERSJA = "0.3.9";
+export const WERSJA = "0.3.10";
 export const ADRES = "raporty@prosumentlab.pl";
 // Najwięcej plików w jednym zgłoszeniu, w każdym trybie: miesięczny plik z portalu operatora daje
 // rok dopiero w dwunastu plikach. Skrypt przyjmujący ma ten sam limit (pomiary_1.csv … pomiary_12.csv).
@@ -188,9 +188,11 @@ function czytajPliki(bajtyPlikow, odczytane) {
     wyniki.set(w.wynik, [...wczesniejsze, w.usunieteWartosci]);
     return {
       indeks,
-      // Usunięte serie klient widzi jako uwagę przy pliku (tekst plik_serie_usuniete), więc plik
-      // z takimi seriami jest przyjęty „z uwagą”. W zgloszenie.json ta uwaga ma kod SERIE_USUNIETE
-      // (dodaje go zlozZgloszenie), a lista nazw jest w opisie pliku (usuniete_serie).
+      // Usunięte serie klient widzi jako uwagę przy pliku (tekst plik_serie_usuniete albo
+      // plik_serie_usuniete_przed), więc plik z takimi seriami jest przyjęty „z uwagą”. W zgloszenie.json
+      // ta uwaga ma kod SERIE_USUNIETE (dodaje go zlozZgloszenie), a lista nazw jest w opisie pliku
+      // (usuniete_serie). Sam plik przed zbilansowaniem uwagi nie ma: klient dostaje informację, a stan
+      // zostaje „przyjęty”.
       stan: w.uwagi.length > 0 || w.usunieteSerie.length > 0 ? "uwaga" : "przyjety",
       kodowanie: d.kodowanie,
       odczyt: w,
@@ -305,8 +307,8 @@ export function zlozZgloszenie({ przygotowane, formularz, numer, utworzono, kome
         ostatni_znacznik: o.ostatniZnacznik,
       };
       if (o.usunieteKolumny.length > 0) opis.usuniete_kolumny = [...o.usunieteKolumny];
-      // Nazwy serii spoza dwóch serii „netto”, które narzędzie usunęło z pliku (lista zamknięta,
-      // cztery nazwy); klucza nie ma, gdy nic nie usunięto.
+      // Nazwy serii, które narzędzie usunęło z pliku (lista zamknięta, cztery nazwy spoza serii „netto”;
+      // z pliku przed zbilansowaniem tylko dwie bierne); klucza nie ma, gdy nic nie usunięto.
       if (o.usunieteSerie.length > 0) opis.usuniete_serie = [...o.usunieteSerie];
       return opis;
     }),
@@ -337,6 +339,7 @@ export function zlozZgloszenie({ przygotowane, formularz, numer, utworzono, kome
         ostatniZnacznik: odczyt.ostatniZnacznik,
         usunieteKolumny: odczyt.usunieteKolumny,
         usunieteSerie: odczyt.usunieteSerie,
+        przedBilansem: odczyt.przedBilansem,
         pierwszeWiersze: odczyt.wynik.split("\n").slice(1, 6),
         uwagi: odczyt.uwagi,
       }),

@@ -372,6 +372,33 @@ test("serie dodatkowe z wiersza poleceń: --dodatkowe z listą skrótów albo �
   assert.throws(() => wynik("--dodatkowe", "inna"), /Command failed/);
 });
 
+test("bezNetto: plik bez bloków „netto”, reszta wierszy bez zmian; wymaga obu serii bez zbilansowania", () => {
+  const dzien = { od: "2025-10-26", do: "2025-10-26", ziarno: 1 };
+  const para = ["energia czynna oddana", "energia czynna pobrana"];
+  for (const dodatkowe of [para, SERIE_DODATKOWE]) {
+    const bez = generuj({ ...dzien, dodatkowe, bezNetto: true });
+    const pelny = generuj({ ...dzien, dodatkowe });
+    assert.deepEqual(wiersze(bez), wiersze(pelny).filter((p) => !p[0].endsWith(" netto")));
+    assert.deepEqual([...new Set(wiersze(bez).map((p) => p[0]))], dodatkowe);
+    assert.deepEqual(generuj({ ...dzien, dodatkowe, bezNetto: false }), pelny);
+  }
+  for (const dodatkowe of [undefined, [], [para[0]], [para[1]], SERIE_BIERNE]) {
+    assert.throws(() => generuj({ ...dzien, dodatkowe, bezNetto: true }), /bezNetto wymaga obu serii/);
+  }
+  // Odwrócona para 03:00 działa na seriach, które są w pliku.
+  const godziny = (opcje) => seria(wiersze(generuj({ ...dzien, dodatkowe: para, bezNetto: true, ...opcje })), para[1]).filter((p) => p[1].endsWith(" 03:00"));
+  assert.deepEqual(godziny({ odwrocPare: true }), godziny({}).reverse());
+  assert.throws(() => generuj({ ...dzien, dodatkowe: para, bezNetto: true, podmien: [{ znacznik: "2025-10-26 05:00", seria: "pobor", pole: "strefa", tekst: "x" }] }), /nieznana seria: pobor/);
+});
+
+test("bezNetto z wiersza poleceń: --bez-netto z --dodatkowe, bez obu serii błąd", () => {
+  const generator = join(KORZEN, "narzedzia", "generator.mjs");
+  const wynik = (...opcje) => execFileSync(process.execPath, [generator, "--od", "2025-02-03", "--do", "2025-02-03", "--bez-netto", ...opcje], { stdio: "pipe" });
+  assert.deepEqual(wynik("--dodatkowe", "pobrana,oddana"), Buffer.from(generuj({ od: "2025-02-03", do: "2025-02-03", dodatkowe: ["energia czynna pobrana", "energia czynna oddana"], bezNetto: true }).surowy));
+  assert.throws(() => wynik("--dodatkowe", "pobrana"), /bezNetto wymaga obu serii/);
+  assert.throws(() => wynik(), /bezNetto wymaga obu serii/);
+});
+
 test("plik surowy w UTF-8, z BOM i z LF", () => {
   const cp = dekodujIso(generuj(PARAMETRY_N1).surowy);
   const utf8 = generuj({ ...PARAMETRY_N1, kodowanie: "utf-8" }).surowy;

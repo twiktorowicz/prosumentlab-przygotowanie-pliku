@@ -335,6 +335,8 @@ const NAZWY_BLOKOW = {
  * daje pustą kolumnę), platnik (pusty tekst daje pustą kolumnę),
  * kodowanie, koniecLinii, zmianaTaryfy {od, taryfa}, obetnijPoczatek, obetnijKoniec (liczba
  * godzin), dodatkowe (lista nazw spośród SERIE_DODATKOWE), bierna (skrót: dwie serie energii biernej).
+ * bezNetto (true): plik bez obu bloków „netto”, tylko z seriami dodatkowymi; wymaga obu serii bez
+ * zbilansowania w `dodatkowe`. W psuciu nie ma wtedy serii `oddanie` i `pobor`, więc serię trzeba podać.
  * Bloki serii stoją w pliku w kolejności alfabetycznej nazw.
  * Psucie: niepelne [{znacznik, kompletnosc}], luka {znacznik, godzin}, powtorz {znacznik,
  * seria, wartoscWh}, odwrocPare (true), drugiPpe (true albo numer), ppeWStrefie {znacznik,
@@ -361,6 +363,10 @@ export function generuj(opcje = {}) {
   const dodatkowe = new Set([...(opcje.bierna ? SERIE_BIERNE : []), ...(opcje.dodatkowe ?? [])]);
   for (const nazwa of dodatkowe) {
     if (!SERIE_DODATKOWE.includes(nazwa)) throw new Error(`nieznana seria dodatkowa: ${nazwa}`);
+  }
+  const bezNetto = opcje.bezNetto === true;
+  if (bezNetto && !(dodatkowe.has(SERIA_ODDANA) && dodatkowe.has(SERIA_POBRANA))) {
+    throw new Error(`bezNetto wymaga obu serii dodatkowych: ${SERIA_ODDANA}, ${SERIA_POBRANA}`);
   }
   const zmiana = opcje.zmianaTaryfy ? { ...opcje.zmianaTaryfy, od: czytajDate(opcje.zmianaTaryfy.od, "zmianaTaryfy.od") } : null;
   for (const t of [taryfa, zmiana?.taryfa].filter(Boolean)) {
@@ -419,6 +425,11 @@ export function generuj(opcje = {}) {
     serie.pobrana_brutto = godziny.map((g) => [platnik, kolumnaPpe, SERIA_POBRANA, g.znacznik, g.strefa, kwh(g.pobor + g.wspolna), g.kompletnosc]);
   }
 
+  if (bezNetto) {
+    delete serie.oddanie;
+    delete serie.pobor;
+  }
+
   const znajdz = (nazwaSerii, z) => {
     if (!Object.hasOwn(serie, nazwaSerii)) throw new Error(`nieznana seria: ${nazwaSerii}`);
     const s = serie[nazwaSerii];
@@ -428,7 +439,7 @@ export function generuj(opcje = {}) {
   };
 
   if (opcje.odwrocPare) {
-    for (const s of [serie.oddanie, serie.pobor]) {
+    for (const s of bezNetto ? [serie.oddana_brutto, serie.pobrana_brutto] : [serie.oddanie, serie.pobor]) {
       for (let i = 0; i + 1 < s.length; i++) {
         if (s[i][KOLUMNA.znacznik] === s[i + 1][KOLUMNA.znacznik]) {
           [s[i], s[i + 1]] = [s[i + 1], s[i]];
@@ -1335,6 +1346,8 @@ Opcje:
   --bierna           dodaje dwie serie energii biernej
   --dodatkowe        dodaje serie dodatkowe z listy rozdzielonej przecinkami: pobrana, oddana,
                      bierna-indukcyjna, bierna-pojemnosciowa albo wszystkie
+  --bez-netto        plik bez serii „netto”, tylko z seriami z --dodatkowe (muszą w nich być
+                     pobrana i oddana)
   --wyjscie          plik wynikowy; bez tej opcji wynik idzie na standardowe wyjście
   --help             ta pomoc
 
@@ -1414,6 +1427,7 @@ async function wierszPolecen(argumenty) {
       "drugi-ppe": { type: "boolean", default: false },
       bierna: { type: "boolean", default: false },
       dodatkowe: { type: "string" },
+      "bez-netto": { type: "boolean", default: false },
       wyjscie: { type: "string" },
       help: { type: "boolean", default: false },
     },
@@ -1455,6 +1469,7 @@ async function wierszPolecen(argumenty) {
     drugiPpe: values["drugi-ppe"],
     bierna: values.bierna,
     dodatkowe: serieZWiersza(values.dodatkowe),
+    bezNetto: values["bez-netto"],
   });
   const bajty = values.wariant === "surowy" ? wynik.surowy : wynik.bezNumerow;
   if (values.wyjscie) writeFileSync(values.wyjscie, bajty);

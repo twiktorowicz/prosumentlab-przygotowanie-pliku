@@ -31,10 +31,14 @@ export const LIMIT_WIERSZY = 60000;
 // Dokładnie te sześć nazw serii, które eLicznik dopisuje do raportu godzinowego, gdy klient
 // zaznaczy odpowiednie pola; każda inna to błąd. Słownik to Map, więc nazwy wbudowane w każdy
 // obiekt JS (constructor, toString, __proto__ i podobne) nie są znaną serią. Do raportu
-// potrzebne są tylko dwie serie „netto” (energia po zbilansowaniu): tylko one trafiają do pliku
-// wyjściowego, do kontroli godzin, zakresu i porównania plików. Cztery pozostałe (energia
-// czynna bez zbilansowania i dwie serie energii biernej) narzędzie sprawdza wiersz po wierszu
-// jak resztę pliku, ale usuwa z wyniku i podaje ich nazwy w usunieteSerie.
+// potrzebne są dwie serie: energia pobrana i oddana. O tym, które trafią do pliku wyjściowego,
+// decyduje cały plik:
+// - jest choć jeden wiersz „netto” (energia po zbilansowaniu): zostają tylko serie „netto”, a bez
+//   kompletu „netto” plik jest odrzucony;
+// - nie ma żadnego wiersza „netto”, a są obie serie energii czynnej bez zbilansowania: zostają te
+//   dwie, bez zmiany wartości, a zakres, porównanie plików i sumy liczą się z różnicy (zbilansuj).
+// Pozostałe serie narzędzie sprawdza wiersz po wierszu jak resztę pliku, ale usuwa z wyniku
+// i podaje ich nazwy w usunieteSerie.
 const SERIE = new Map([
   ["energia czynna oddana netto", "oddanie"],
   ["energia czynna pobrana netto", "pobor"],
@@ -44,6 +48,7 @@ const SERIE = new Map([
   ["energia bierna pojemnościowa pobrana", "bierna_pojemnosciowa"],
 ]);
 const CZYNNE = new Set(["oddanie", "pobor"]);
+const CZYNNE_PRZED_BILANSEM = new Set(["oddana_bez_bilansu", "pobrana_bez_bilansu"]);
 // Etykieta strefy: pierwszy znak to litera; dalej litery, cyfry 0–9, myślniki i pojedyncze
 // spacje (bez spacji na końcu); najwyżej 2 cyfry; od 2 do 40 znaków; najwyżej 8 różnych etykiet
 // w pliku. Etykiety G13 z eLicznika to nazwy stref („Reszta dnia”); etykiet innych taryf nie
@@ -81,6 +86,12 @@ function kompletnoscWZakresie(m) {
   return calosc < 100 || (calosc === 100 && !/[1-9]/.test(m[2] ?? ""));
 }
 
+// Sprawdzona kompletność w setnych częściach procenta: "87,5" -> 8750.
+function setneProcenta(kompletnosc) {
+  const m = KOMPLETNOSC.exec(kompletnosc);
+  return liczbaZCyfr(m[1]) * 100 + liczbaZCyfr((m[2] ?? "").padEnd(2, "0"));
+}
+
 const tenSamDzien = (a, b) => a.rok === b.rok && a.miesiac === b.miesiac && a.dzien === b.dzien;
 
 // Godzina 2:00–3:00 w dobie zmiany czasu na zimowy występuje dwa razy (znacznik 03:00 dwa razy).
@@ -115,6 +126,45 @@ export function przypiszWystapienia(seria) {
   for (const w of seria) w.porzadek = porzadek(w.doba, w.godzina, w.wystapienie);
 }
 
+// Bilans godzinowy serii bez zbilansowania: pobór = max(pobrana − oddana, 0), oddanie = max(oddana −
+// pobrana, 0), w Wh. Parę tworzą wiersze tej samej godziny z obu serii (pole porzadek, więc pierwsze
+// i drugie wystąpienie 03:00 w dobie zmiany czasu na zimowy to dwie godziny); gdy godzina stoi w serii
+// kilka razy, pierwszy z pierwszym, drugi z drugim. Nadmiarowy wiersz jednej serii tworzy parę z ostatnim
+// wierszem drugiej. Każda para daje wiersz w obu seriach, „pobor” i „oddanie”, więc porównanie godzin
+// (zakres.js) widzi różne różnice w jednej godzinie jako sprzeczność, tak jak w pliku „netto”. Oba wiersze
+// pary mają niższą z dwóch kompletności, w zapisie z pliku. Godzina bez żadnego wiersza w drugiej serii
+// nie ma bilansu i odpada. Wiersze wejściowe zostają bez zmian.
+function zbilansuj(wiersze) {
+  const godziny = { oddana_bez_bilansu: new Map(), pobrana_bez_bilansu: new Map() };
+  for (const w of wiersze) {
+    const mapa = godziny[w.seria];
+    if (mapa.has(w.porzadek)) mapa.get(w.porzadek).push(w);
+    else mapa.set(w.porzadek, [w]);
+  }
+  // Wiersz -> wiersze drugiej serii, z którymi tworzy pary (kilka tylko dla ostatniego wiersza godziny).
+  const pary = new Map(wiersze.map((w) => [w, []]));
+  for (const [p, oddane] of godziny.oddana_bez_bilansu) {
+    const pobrane = godziny.pobrana_bez_bilansu.get(p);
+    if (!pobrane) continue;
+    for (let i = 0; i < Math.max(oddane.length, pobrane.length); i++) {
+      const oddany = oddane[Math.min(i, oddane.length - 1)];
+      const pobrany = pobrane[Math.min(i, pobrane.length - 1)];
+      pary.get(oddany).push(pobrany);
+      pary.get(pobrany).push(oddany);
+    }
+  }
+  return wiersze.flatMap((w) => pary.get(w).map((drugi) => {
+    const { kompletnosc, niepelna } = setneProcenta(drugi.kompletnosc) < setneProcenta(w.kompletnosc) ? drugi : w;
+    return {
+      ...w,
+      seria: w.seria === "pobrana_bez_bilansu" ? "pobor" : "oddanie",
+      wh: Math.max(w.wh - drugi.wh, 0),
+      kompletnosc,
+      niepelna,
+    };
+  }));
+}
+
 export function czytajTauron(tekst) {
   const linie = podzielNaLinie(tekst);
   let i = linie.findIndex((l) => l.trim() !== "");
@@ -128,8 +178,14 @@ export function czytajTauron(tekst) {
 
   const kolumn = wariant === "surowy" ? 7 : 5;
   const przesuniecie = kolumn - 5;
-  const wyjscie = [{ tekst: NAGLOWEK_BEZ_NUMEROW, linia: i + 1 }];
-  const wiersze = [];
+  // Wiersze do pliku wyjściowego (linie) i te same wiersze do kontroli, osobno dla serii „netto” i serii
+  // bez zbilansowania. Te drugie są zbierane tylko do pierwszego wiersza „netto” (potem null): od niego
+  // wiadomo, że do wyniku nie trafią.
+  const liniaNaglowka = i + 1;
+  const zbior = () => ({ wyjscie: [{ tekst: NAGLOWEK_BEZ_NUMEROW, linia: liniaNaglowka }], wiersze: [] });
+  const netto = zbior();
+  let bezBilansu = zbior();
+  const obecne = new Set();
   const platnicy = new Set();
   const punkty = new Set();
   const usuniete = new Set();
@@ -157,24 +213,38 @@ export function czytajTauron(tekst) {
       platnicy.add(pola[0]);
       punkty.add(pola[1]);
     }
+    obecne.add(seria);
+    if (CZYNNE.has(seria)) bezBilansu = null;
+    else usuniete.add(nazwaSerii);
     // Seria, której narzędzie nie używa: wiersz poprawny, ale nie trafia do wyniku ani do kontroli.
-    if (!CZYNNE.has(seria)) {
-      usuniete.add(nazwaSerii);
-      continue;
-    }
+    const cel = CZYNNE.has(seria) ? netto : CZYNNE_PRZED_BILANSEM.has(seria) ? bezBilansu : null;
+    if (!cel) continue;
     const { doba, godzina } = godzinaZZnacznika(z);
-    wiersze.push({
+    cel.wiersze.push({
       seria, znacznik, strefa, kompletnosc, doba, godzina, wystapienie: 1,
       wh: naWh(mw),
       niepelna: liczbaZCyfr(mk[1]) < 100,
       linia: nr,
     });
-    wyjscie.push({ tekst: pola.slice(przesuniecie).join(";"), linia: nr });
+    cel.wyjscie.push({ tekst: pola.slice(przesuniecie).join(";"), linia: nr });
   }
 
-  if (!wiersze.some((w) => w.seria === "oddanie") || !wiersze.some((w) => w.seria === "pobor")) {
-    return blad("blad_brak_serii");
+  const komplet = (serie) => [...serie].every((s) => obecne.has(s));
+  // bezBilansu to null, gdy w pliku jest choć jeden wiersz „netto”.
+  const przedBilansem = bezBilansu !== null && komplet(CZYNNE_PRZED_BILANSEM);
+  if (przedBilansem) {
+    // Te dwie serie zostają w pliku, więc nie są usunięte.
+    for (const nazwa of usuniete) if (CZYNNE_PRZED_BILANSEM.has(SERIE.get(nazwa))) usuniete.delete(nazwa);
+  } else if (!komplet(CZYNNE)) {
+    // Jedna energia jest po zbilansowaniu, a druga tylko przed: w pliku są obie, więc tekst o brakującej
+    // energii byłby nieprawdą.
+    const pobrana = obecne.has("pobor") || obecne.has("pobrana_bez_bilansu");
+    const oddana = obecne.has("oddanie") || obecne.has("oddana_bez_bilansu");
+    return blad(pobrana && oddana ? "blad_serie_mieszane" : "blad_brak_serii");
   }
+  // Od tego miejsca bezpiecznik, reguły etykiet i opis pliku czytają dokładnie te wiersze, które
+  // trafią do pliku wyjściowego.
+  const { wyjscie, wiersze: wierszePliku } = przedBilansem ? bezBilansu : netto;
   if (platnicy.size > 1 || punkty.size > 1) return { ok: false, kod: "blad_wiele_ppe", blokada: true };
   // Kolumna pusta w całym pliku (klient wyczyścił ją sam): plik przechodzi, ale bez kompletu
   // numerów nie bierze udziału w porównaniu punktów poboru. Numer, który jest, idzie do
@@ -191,7 +261,7 @@ export function czytajTauron(tekst) {
   // Kolumna strefy po bezpieczniku: to, co wygląda na numer albo adres e-mail, blokuje z jego
   // komunikatem; reszta tekstu spoza dozwolonej postaci odrzuca plik.
   const etykiety = new Set();
-  for (const w of wiersze) {
+  for (const w of wierszePliku) {
     if (etykiety.has(w.strefa)) continue;
     if (w.strefa.length > MAKS_JEDNOSTEK_STREFY) return blad("blad_strefa", w.linia);
     const dlugosc = [...w.strefa].length;
@@ -201,19 +271,22 @@ export function czytajTauron(tekst) {
     if (etykiety.size > MAKS_ETYKIET) return blad("blad_strefa", w.linia);
   }
 
-  for (const s of CZYNNE) przypiszWystapienia(wiersze.filter((w) => w.seria === s));
+  // Wystąpienia przed bilansem: rozstrzyga je sąsiedni wiersz tej samej serii w pliku.
+  for (const s of przedBilansem ? CZYNNE_PRZED_BILANSEM : CZYNNE) przypiszWystapienia(wierszePliku.filter((w) => w.seria === s));
+  // Wiersze do zakresu, porównania plików i sum: zawsze energia po zbilansowaniu.
+  const wiersze = przedBilansem ? zbilansuj(wierszePliku) : wierszePliku;
 
-  // Wiersze zawierają już tylko serie „netto”.
-  const czynne = wiersze;
+  // Liczba godzin z niepełną kompletnością, liczba wierszy oraz pierwsza i ostatnia godzina opisują
+  // plik wyjściowy, a nie wiersze po bilansie.
   const uwagi = [];
-  const niepelne = new Set(czynne.filter((w) => w.niepelna).map((w) => w.porzadek));
+  const niepelne = new Set(wierszePliku.filter((w) => w.niepelna).map((w) => w.porzadek));
   if (niepelne.size > 0) uwagi.push({ kod: "UWAGA_KOMPLETNOSC", n: niepelne.size });
 
-  // Pierwsza i ostatnia godzina pliku tylko z serii „netto” i tylko z godzin istniejących
-  // (bez 03:00 doby zmiany czasu na letni), tak jak zakres. Plik bez żadnej istniejącej godziny:
-  // ze wszystkich wierszy czynnych.
-  const istniejace = czynne.filter((w) => istniejeGodzina(w.doba, w.godzina, w.wystapienie));
-  const skrajne = istniejace.length > 0 ? istniejace : czynne;
+  // Pierwsza i ostatnia godzina pliku tylko z serii, które w nim zostają, i tylko z godzin
+  // istniejących (bez 03:00 doby zmiany czasu na letni), tak jak zakres. Plik bez żadnej istniejącej
+  // godziny: ze wszystkich wierszy tych serii.
+  const istniejace = wierszePliku.filter((w) => istniejeGodzina(w.doba, w.godzina, w.wystapienie));
+  const skrajne = istniejace.length > 0 ? istniejace : wierszePliku;
   let pierwszy = skrajne[0];
   let ostatni = skrajne[0];
   for (const w of skrajne) {
@@ -226,12 +299,14 @@ export function czytajTauron(tekst) {
     wariant,
     wynik: wyjscie.map((w) => `${w.tekst}\n`).join(""),
     wiersze,
+    // Plik ma energię pobraną i oddaną przed zbilansowaniem (bez serii „netto”).
+    przedBilansem,
     identyfikatory,
     usunieteWartosci,
     usunieteKolumny: wariant === "surowy" ? [...USUNIETE_KOLUMNY] : [],
     // Nazwy usuniętych serii w kolejności alfabetycznej, jak stoją w pliku (każda raz).
     usunieteSerie: [...usuniete].sort(),
-    wierszeDanych: wiersze.length,
+    wierszeDanych: wierszePliku.length,
     pierwszyZnacznik: pierwszy.znacznik,
     ostatniZnacznik: ostatni.znacznik,
     pierwszyPorzadek: pierwszy.porzadek,

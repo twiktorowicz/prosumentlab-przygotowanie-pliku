@@ -786,9 +786,14 @@ function wpisPliku(i) {
   const w = zestaw.pliki[i];
   if (w.tryb !== "tauron" || !przyjetyPlik(w)) return w;
   const o = zestaw.tauron.wynik.pliki[zestaw.tauron.indeksy.indexOf(i)];
-  if (o.odczyt) return { ...w, stan: o.stan, wariant: o.odczyt.wariant, uwagi: o.odczyt.uwagi, usunieteSerie: o.odczyt.usunieteSerie };
+  if (o.odczyt) return { ...w, stan: o.stan, wariant: o.odczyt.wariant, uwagi: o.odczyt.uwagi, usunieteSerie: o.odczyt.usunieteSerie, przedBilansem: o.odczyt.przedBilansem };
   return { ...w, stan: o.stan, klucz: o.kod, wiersz: o.wiersz };
 }
+
+// Tekst o seriach, których narzędzie nie dołącza do zgłoszenia. Z pliku przed zbilansowaniem odpada tylko energia bierna,
+// więc tekst nie mówi, że potrzebna jest energia po zbilansowaniu.
+const tekstUsunietychSerii = ({ usunieteSerie, przedBilansem }) =>
+  t(przedBilansem ? "plik_serie_usuniete_przed" : "plik_serie_usuniete", { serie: usunieteSerie.join(", ") });
 
 // Pole wyboru operatora sieci (plik o nieznanym układzie): jedno dla całego zgłoszenia, bez wartości
 // wybranej z góry.
@@ -921,8 +926,10 @@ function pokazPliki() {
       }
     } else if (w.tryb === "tauron") {
       tresc.push(komunikat("", t(w.wariant === "surowy" ? "plik_przyjety" : "plik_bez_numerow")));
+      // Plik z energią przed zbilansowaniem: informacja, nie uwaga, bo klient nie ma nic do zrobienia.
+      if (w.przedBilansem) tresc.push(komunikat("", t("plik_przed_bilansem")));
       // Serie, których narzędzie nie dołącza do zgłoszenia (energia bez zbilansowania, energia bierna).
-      if ((w.usunieteSerie ?? []).length > 0) tresc.push(komunikat("uwaga", t("plik_serie_usuniete", { serie: w.usunieteSerie.join(", ") })));
+      if ((w.usunieteSerie ?? []).length > 0) tresc.push(komunikat("uwaga", tekstUsunietychSerii(w)));
       for (const u of w.uwagi ?? []) {
         tresc.push(komunikat("uwaga", u.kod === "UWAGA_KOMPLETNOSC" ? t("uwaga_kompletnosc", { n: u.n }) : t(u.kod.toLowerCase())));
       }
@@ -1118,8 +1125,9 @@ function trescPliku(plikWZip, odczyt, dekoder) {
   if (odczyt.usunieteKolumny.length > 0) dane.push([t("podglad_usuniete"), odczyt.usunieteKolumny.join(", ")]);
   return [
     el("dl", { klasa: "dane-pliku" }, ...dane.flatMap(([nazwa, wartosc]) => [el("dt", { tekst: nazwa }), el("dd", { tekst: wartosc })])),
-    // Usunięte serie: ten sam tekst co przy pliku w kroku 1, tuż pod usuniętymi kolumnami.
-    ...(odczyt.usunieteSerie.length > 0 ? [el("p", { klasa: "drobny", tekst: t("plik_serie_usuniete", { serie: odczyt.usunieteSerie.join(", ") }) })] : []),
+    // Energia przed zbilansowaniem i usunięte serie: te same teksty co przy pliku w kroku 1, tuż pod usuniętymi kolumnami.
+    ...(odczyt.przedBilansem ? [el("p", { klasa: "drobny", tekst: t("plik_przed_bilansem") })] : []),
+    ...(odczyt.usunieteSerie.length > 0 ? [el("p", { klasa: "drobny", tekst: tekstUsunietychSerii(odczyt) })] : []),
     el("p", { klasa: "drobny", tekst: t("podglad_pierwsze_wiersze") }),
     el("pre", { klasa: "wiersze", tekst: [naglowek, ...odczyt.pierwszeWiersze].join("\n") }),
   ];
@@ -1178,7 +1186,9 @@ function pokazPodglad() {
         [t("podglad_miesiac"), t("podglad_pobrana"), t("podglad_oddana")],
         wynik.miesiace.map((m) => [`${TEKSTY.miesiace_mianownik[m.miesiac - 1]} ${m.rok}`, kwhDoWyswietlenia(m.poborWh), kwhDoWyswietlenia(m.oddanieWh)]),
         ["", "liczba", "liczba"],
-      )));
+      ),
+      // Sumy są po zbilansowaniu, więc przy pliku sprzed zbilansowania nie dodają się z jego wierszy.
+      ...((wynik.pliki ?? []).some((p) => p.przedBilansem) ? [el("p", { klasa: "drobny", tekst: t("podglad_miesiace_przed") })] : [])));
   }
   const kontener = $("#podglad");
   const stare = new Map($$("#podglad details[data-plik]").map((d) => [d.dataset.plik, d]));

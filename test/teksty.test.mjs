@@ -1045,3 +1045,15 @@ test("wersja 0.3.9: w żadnym tekście nie ma słowa „porównamy”", () => {
   assert.ok(wszystkie.length > 300, String(wszystkie.length));
   assert.deepEqual(wszystkie.filter(([, t]) => /porównamy/i.test(t)).map(([k]) => k), []);
 });
+
+// Wersja 0.3.10: raport godzinowy z energią przed zbilansowaniem, słowo w słowo.
+const TEKSTY_PRZED_BILANSEM = {
+  plik_przed_bilansem: "W tym pliku jest energia przed zbilansowaniem: w każdej godzinie osobno cała energia pobrana i cała oddana. Nie musisz go zamieniać, bo różnicę dla każdej godziny policzymy sami.",
+  plik_serie_usuniete_przed: "W pliku były też inne rodzaje energii: {serie}. Narzędzie nie dołącza ich do zgłoszenia, bo do raportu potrzebujemy tylko energii pobranej i oddanej.",
+  podglad_miesiace_przed: "W tabeli jest energia po zbilansowaniu, czyli sama różnica z każdej godziny. Suma energii pobranej albo oddanej w Twoim pliku może być większa.",
+  blad_brak_serii: "W pliku brakuje energii pobranej albo oddanej. Zleć raport jeszcze raz i zaznacz „Energia pobrana po zbilansowaniu” oraz „Energia oddana po zbilansowaniu”.",
+  blad_serie_mieszane: "W tym pliku tylko jedna energia, pobrana albo oddana, jest po zbilansowaniu. Zleć raport jeszcze raz i zaznacz „Energia pobrana po zbilansowaniu” oraz „Energia oddana po zbilansowaniu”.",
+};
+test("wersja 0.3.10: teksty o energii przed zbilansowaniem słowo w słowo", () => {
+  for (const [klucz, tekst] of Object.entries(TEKSTY_PRZED_BILANSEM)) assert.equal(TEKSTY[klucz], tekst, klucz);
+});

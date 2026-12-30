@@ -11,12 +11,19 @@ wybierzesz „Wyślij zgłoszenie” albo „Wyślij wiadomość”.
   innych operatorów”). Jedno zgłoszenie ma jeden rodzaj plików.
 - Z raportu z eLicznika usuwa numer punktu poboru (PPE) i numer płatnika. Wartości tych numerów nie
   są nigdzie pokazywane ani zapisywane, także jako skrót.
-- Z raportu z eLicznika zostawia tylko dwie serie „netto” (energia pobrana i oddana po
-  zbilansowaniu). Wiersze pozostałych serii, które eLicznik dopisuje, gdy zaznaczysz więcej pól
-  (energia czynna bez zbilansowania i energia bierna), usuwa z pliku. Nazwy usuniętych serii
-  pokazuje w podglądzie i zapisuje w `zgloszenie.json` (`usuniete_serie` przy pliku, tylko gdy
-  coś usunięto, oraz uwaga `SERIE_USUNIETE` z numerem pliku). To samo dotyczy pliku, z którego
-  numery usunięto wcześniej.
+- Z raportu z eLicznika zostawia tylko dwie serie: energię pobraną i oddaną. O tym, które to serie,
+  decyduje cały plik:
+  - gdy są w nim serie „netto” (energia po zbilansowaniu), zostają tylko one. Muszą być obie: plik,
+    w którym jedna energia jest po zbilansowaniu, a druga tylko przed, narzędzie odrzuca;
+  - gdy serii „netto” nie ma, a są „energia czynna pobrana” i „energia czynna oddana” (przed
+    zbilansowaniem), zostają te dwie, bez zmiany wartości. Zakres danych, porównanie plików i sumy
+    miesięczne narzędzie liczy wtedy z różnicy między nimi w każdej godzinie. Godzina, która jest
+    tylko w jednej z tych serii, nie wchodzi do tych obliczeń, ale jej wiersz zostaje w pliku.
+
+  Wiersze pozostałych serii, które eLicznik dopisuje, gdy zaznaczysz więcej pól, usuwa z pliku. Nazwy
+  usuniętych serii pokazuje w podglądzie i zapisuje w `zgloszenie.json` (`usuniete_serie` przy pliku,
+  tylko gdy coś usunięto, oraz uwaga `SERIE_USUNIETE` z numerem pliku). To samo dotyczy pliku,
+  z którego numery usunięto wcześniej.
 - Sprawdza, czy w wyniku nie zostało nic, co wygląda na numer PPE, długi numer albo adres e-mail.
   Jeśli zostało, nie tworzy pliku ZIP.
 - Liczy, ile pełnych miesięcy obejmują dane, i porównuje pliki, które na siebie zachodzą.
@@ -318,6 +325,14 @@ node narzedzia/generator.mjs --od 2025-01-01 --do 2025-12-31 --dodatkowe wszystk
   --wyjscie proby/rok_2025_szesc_serii.csv
 ```
 
+Opcja `--bez-netto` zostawia w pliku tylko serie z `--dodatkowe`, bez serii „netto” (raport z energią
+przed zbilansowaniem). Na liście muszą być wtedy `pobrana` i `oddana`:
+
+```sh
+node narzedzia/generator.mjs --od 2025-01-01 --do 2025-12-31 --dodatkowe pobrana,oddana --bez-netto \
+  --wyjscie proby/rok_2025_przed_zbilansowaniem.csv
+```
+
 Generator tworzy też układy trybu ogólnego (`--uklad pge-ebok`, `elicznik-dane`, `nieznany`)
 i zestawienie godzinowe w układzie portalu operatora (`--uklad enea-portal`: arkusz XLSX albo ten
 sam układ jako CSV). Pełny opis opcji jest w `--help`. Wartości dokładne w zapisie dwójkowym
@@ -407,7 +422,11 @@ z atrapą przyjmowania zgłoszeń, a potem przechodzi narzędzie na plikach z ge
   odpowiedzi i system opustów;
 - raport z eLicznika z sześcioma seriami: tekst o usuniętych seriach w kroku 1 i w podglądzie,
   `usuniete_serie` i uwaga `SERIE_USUNIETE` w `zgloszenie.json`, pomiary w wysłanym ZIP-ie takie
-  same jak dla pliku z samymi seriami „netto”.
+  same jak dla pliku z samymi seriami „netto”;
+- raport z eLicznika tylko z energią przed zbilansowaniem: plakietka „Przyjęty” i informacja w kroku 1
+  i w podglądzie, sumy miesięczne jak dla pliku „netto” z dopiskiem pod tabelą, wiersze bez zmian
+  w wysłanym ZIP-ie, energia bierna usunięta z uwagą, ten sam miesiąc w obu postaciach bez blokady,
+  plik z mieszanymi seriami odrzucony, brak przewijania w poziomie przy 320 px.
 
 Sprawdza też, że strona nie wysyła żadnego zapytania poza własne pliki i `POST` pod
 `/zgloszenie/`, nie pisze błędów w konsoli i niczego nie zostawia w przeglądarce. Nie należy do
@@ -437,7 +456,7 @@ Opcje:
   pola, grupy taryfowe i serie dodatkowe (do pracy nad tymi ekranami; bez końcowego sprawdzenia
   sieci);
 - `--zrzuty-do katalog` kopiuje przed sprzątaniem zrzuty ekranów nowych miejsc (nowe pola, serie
-  dodatkowe, stopka) do podanego katalogu;
+  dodatkowe, energia przed zbilansowaniem, stopka) do podanego katalogu;
 - `--zostaw` zostawia katalog tymczasowy z zrzutami i plikami do obejrzenia.
 
 ## Odbiór na telefonie
@@ -447,7 +466,8 @@ domowej. Używaj wyłącznie plików z generatora. Strona podana w sieci domowej
 więc wysyłka przez stronę jest tam niedostępna, a krok 6 pokazuje od razu drogę zapasową.
 
 1. Przygotuj pliki z generatora, na przykład cały rok, drugi plik z dwoma punktami poboru do
-   sprawdzenia blokady i trzeci z sześcioma seriami do sprawdzenia usuwania serii:
+   sprawdzenia blokady, trzeci z sześcioma seriami do sprawdzenia usuwania serii i czwarty z samą
+   energią przed zbilansowaniem:
 
    ```sh
    mkdir -p proby
@@ -456,6 +476,8 @@ więc wysyłka przez stronę jest tam niedostępna, a krok 6 pokazuje od razu dr
      --wyjscie proby/dwa_punkty.csv
    node narzedzia/generator.mjs --od 2026-01-01 --do 2026-01-31 --dodatkowe wszystkie \
      --wyjscie proby/szesc_serii.csv
+   node narzedzia/generator.mjs --od 2026-01-01 --do 2026-01-31 --dodatkowe pobrana,oddana --bez-netto \
+     --wyjscie proby/przed_zbilansowaniem.csv
    ```
 
 2. Przenieś pliki na telefon (AirDrop, wiadomość do siebie, dysk w chmurze). Na iPhonie zapisz
@@ -477,6 +499,9 @@ więc wysyłka przez stronę jest tam niedostępna, a krok 6 pokazuje od razu dr
    - dodaj `szesc_serii.csv`: plakietka „Przyjęty z uwagą” i tekst o innych rodzajach energii,
      które narzędzie usunęło z pliku, z ich czterema nazwami. Usuń ten plik, zanim przejdziesz
      dalej;
+   - dodaj `przed_zbilansowaniem.csv`: plakietka „Przyjęty” i informacja, że w pliku jest energia przed
+     zbilansowaniem, a zakres to „13 pełnych miesięcy”. W kroku 5 ta sama informacja stoi w podglądzie
+     tego pliku, a pod tabelą miesięcy jest dopisek, że sumy są po zbilansowaniu;
    - kroki 2 i 3: zostaw pole obowiązkowe puste: „Dalej” zostaje w tym kroku i ustawia kursor
      w pierwszym brakującym polu, a w kroku stoi tekst z nazwami braków; wypełnij pola
      dowolnymi zmyślonymi liczbami; liczba wpisana od przecinka („,3”)

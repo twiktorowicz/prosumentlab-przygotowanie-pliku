@@ -63,6 +63,9 @@
 // Raport z eLicznika z sześcioma seriami (w obu wariantach): plik przyjęty „z uwagą” z tekstem o usuniętych
 // seriach w kroku 1 i w podglądzie, zgloszenie.json z listą usuniętych serii, w wysłanym ZIP-ie pomiary jak dla pliku
 // z samymi seriami „netto” i bez wierszy usuniętych serii.
+// Raport z eLicznika tylko z energią przed zbilansowaniem (w obu wariantach): plik „Przyjęty” z informacją w kroku 1
+// i w podglądzie, dopisek pod tabelą miesięcy, wiersze bez zmian w wysłanym ZIP-ie, energia bierna usunięta z uwagą,
+// ten sam miesiąc w obu postaciach bez blokady, plik z mieszanymi seriami odrzucony, 320 px bez przewijania w poziomie.
 // „Twoje odpowiedzi” w kroku 5 (oba warianty; tryb Taurona i w części „ogolna” plik PGE): wiersze z plików zgłoszenia,
 // „Popraw” przy każdej części, nowa cena w podsumowaniu, faktury.json i wysłanym ZIP-ie, a w trybie Taurona także
 // braki odpowiedzi i system opustów.
@@ -101,7 +104,7 @@ import { parseArgs } from "node:util";
 
 import { utworzSerwer } from "./serwer.mjs";
 import {
-  generuj, generujElicznikDane, generujEneaPortal, generujPgeEbok, generujTabele, PPE_FIKCYJNE, PLATNICY_FIKCYJNI, SERIE_DODATKOWE, ukladEneaPortal, ukladNieznany, zapiszXlsx,
+  generuj, generujElicznikDane, generujEneaPortal, generujPgeEbok, generujTabele, PPE_FIKCYJNE, PLATNICY_FIKCYJNI, SERIA_ODDANA, SERIA_ODDANIE, SERIA_POBRANA, SERIE_BIERNE, SERIE_DODATKOWE, ukladEneaPortal, ukladNieznany, zapiszXlsx,
 } from "./generator.mjs";
 import { czytajZip } from "../test/pomoc/czytnik-zip.mjs";
 import { czesciZip, zbudujZip } from "../test/pomoc/zip-warianty.mjs";
@@ -172,7 +175,7 @@ async function sprzataj() {
   if (!PRACA) return;
   if (values["zrzuty-do"]) {
     mkdirSync(values["zrzuty-do"], { recursive: true });
-    for (const nazwa of readdirSync(join(PRACA, "zrzuty")).filter((n) => ["-nowe-pola-", "-serie-", "-stopka-", "-podsumowanie-", "-uwagi-", "-zapasowa-ai-"].some((m) => n.includes(m)))) cpSync(join(PRACA, "zrzuty", nazwa), join(values["zrzuty-do"], nazwa));
+    for (const nazwa of readdirSync(join(PRACA, "zrzuty")).filter((n) => ["-nowe-pola-", "-serie-", "-przed-bilansem-", "-stopka-", "-podsumowanie-", "-uwagi-", "-zapasowa-ai-"].some((m) => n.includes(m)))) cpSync(join(PRACA, "zrzuty", nazwa), join(values["zrzuty-do"], nazwa));
   }
   if (values.zostaw) process.stdout.write(`Zrzuty i pliki: ${PRACA}\n`);
   else rmSync(PRACA, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -363,6 +366,15 @@ async function proba() {
   // wynik jest taki sam jak dla pliku stycznia z samymi seriami „netto”.
   const plikSzescSerii = plik("szesc_serii.csv", generuj({ od: "2026-01-01", do: "2026-01-31", ziarno: 5, dodatkowe: SERIE_DODATKOWE }).surowy);
   const pomiaryStycznia = Buffer.from(generuj({ od: "2026-01-01", do: "2026-01-31", ziarno: 5 }).bezNumerow);
+  // Ten sam styczeń tylko z energią pobraną i oddaną przed zbilansowaniem (także z energią bierną) oraz plik, w którym
+  // po zbilansowaniu jest tylko energia pobrana.
+  const PRZED_BILANSEM = { od: "2026-01-01", do: "2026-01-31", ziarno: 5, bezNetto: true };
+  const przedBilansem = generuj({ ...PRZED_BILANSEM, dodatkowe: [SERIA_ODDANA, SERIA_POBRANA] });
+  const plikPrzed = plik("przed_zbilansowaniem.csv", przedBilansem.surowy);
+  const pomiaryPrzed = Buffer.from(przedBilansem.bezNumerow);
+  const plikPrzedBierna = plik("przed_zbilansowaniem_bierna.csv", generuj({ ...PRZED_BILANSEM, dodatkowe: SERIE_DODATKOWE }).surowy);
+  const plikMieszany = plik("serie_mieszane.csv", new TextDecoder().decode(generuj({ od: "2026-01-01", do: "2026-01-31", ziarno: 5, dodatkowe: SERIE_DODATKOWE }).bezNumerow)
+    .split("\n").filter((l) => !l.startsWith(`${SERIA_ODDANIE};`)).join("\n"));
   const plikInnyPunkt = plik("inny_punkt.csv", generuj({ od: "2026-02-01", do: "2026-02-28", ziarno: 5, ppe: PPE_FIKCYJNE[1] }).surowy);
   const plikBezNumerow = plik("bez_numerow.csv", generuj({ od: "2026-02-01", do: "2026-02-28", ziarno: 5 }).bezNumerow);
   // Bez pełnego miesiąca „Dalej” w kroku 1 stoi (nie ma na czym sprawdzić obliczeń), więc sprawdzenia kroków 2 i 3 używają pełnego
@@ -2289,7 +2301,7 @@ async function proba() {
     await szerokosc(px);
     await otworz();
     await zrzut(`${wariant}-stopka-wersji`);
-    sprawdz(w("stopka: wersja 0.3.9"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.9. "));
+    sprawdz(w("stopka: wersja 0.3.10"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.10. "));
     const numer = await numerStrony();
     const tekstSerii = TEKSTY.plik_serie_usuniete.replace("{serie}", SERIE_DODATKOWE.join(", "));
     await dodaj([plikSzescSerii], 1);
@@ -2327,9 +2339,103 @@ async function proba() {
     sprawdz(w("wysłany ZIP: pomiary_1.csv bajt w bajt jak dla pliku z samymi seriami „netto”, bez żadnej usuniętej serii"),
       Boolean(pomiary) && Buffer.compare(Buffer.from(pomiary), pomiaryStycznia) === 0, `${pomiary?.length} B, oczekiwane ${pomiaryStycznia.length} B`);
     const wyslanyJson = zip ? jsonZip(zip, "zgloszenie.json") : null;
-    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.9"),
-      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.9", JSON.stringify(wyslanyJson?.pliki?.[0]));
+    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.10"),
+      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.10", JSON.stringify(wyslanyJson?.pliki?.[0]));
     sprawdz(w("po przyjęciu: ekran z numerem zgłoszenia"), (await stan6()).wyslane);
+  };
+
+  // Raport z eLicznika tylko z energią pobraną i oddaną przed zbilansowaniem: plik przyjęty bez uwagi, z informacją
+  // plik_przed_bilansem w kroku 1 i w podglądzie, sumy miesięczne jak dla pliku „netto” z dopiskiem pod tabelą,
+  // a w wysłanym ZIP-ie wiersze z pliku bez zmiany wartości.
+  const probaPrzedBilansem = async (wariant, px) => {
+    const w = (opis) => `${wariant}, przed zbilansowaniem: ${opis}`;
+    const rowne = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const karty = () => js(`[...document.querySelectorAll('#lista-plikow > li')].map((li) => ({ plakietka: li.querySelector('.plakietka').textContent,
+      teksty: [...li.querySelectorAll(':scope > p')].map((p) => p.textContent), uwagi: [...li.querySelectorAll('p.uwaga')].map((p) => p.textContent) }))`);
+    const miesiace = () => js(`(() => { const d = document.querySelector('#podglad details[data-plik="miesiace"]'); if (!d) return null;
+      return { wiersze: [...d.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent)), dopisek: [...d.querySelectorAll('.tabela-przewijana ~ p')].map((p) => p.textContent) }; })()`);
+    const wPodgladzie = (nazwa) => js(`(() => { const d = document.querySelector('#podglad details[data-plik="${nazwa}"]');
+      return { teksty: [...d.querySelectorAll('p.drobny')].map((p) => p.textContent), pre: d.querySelector('pre').textContent }; })()`);
+    const rozwinPodglad = async () => {
+      await js("document.querySelectorAll('#podglad details').forEach((d) => { d.open = true; })");
+      await spokoj();
+    };
+    const tekstBiernych = TEKSTY.plik_serie_usuniete_przed.replace("{serie}", SERIE_BIERNE.join(", "));
+    biezacaSzerokosc = px;
+    await szerokosc(px);
+    await otworz();
+
+    // Wzorzec: ten sam styczeń z seriami „netto”, bez dopisku pod tabelą.
+    await dodaj([plikStyczen], 1);
+    const zakresNetto = await tekstEl("#zakres");
+    sprawdz(w("plik „netto”: bez informacji o energii przed zbilansowaniem"), rowne((await karty())[0].teksty, [TEKSTY.plik_przyjety]), JSON.stringify(await karty()));
+    await naKrok(5);
+    const sumyNetto = await miesiace();
+    sprawdz(w("plik „netto”: tabela miesięcy bez dopisku"), sumyNetto?.wiersze.length === 1 && sumyNetto.dopisek.length === 0, JSON.stringify(sumyNetto));
+
+    // Sam plik przed zbilansowaniem.
+    await zamienPliki([plikPrzed]);
+    await naKrok(1);
+    let k = await karty();
+    sprawdz(w("krok 1: plakietka „Przyjęty”, pod plik_przyjety stoi plik_przed_bilansem, bez żadnej uwagi"),
+      k.length === 1 && k[0].plakietka === TEKSTY.plik_stan_przyjety && rowne(k[0].teksty, [TEKSTY.plik_przyjety, TEKSTY.plik_przed_bilansem]) && k[0].uwagi.length === 0, JSON.stringify(k));
+    sprawdz(w("krok 1: zakres taki sam jak dla pliku „netto”"), (await tekstEl("#zakres")) === zakresNetto, await tekstEl("#zakres"));
+    await szerokosc(320);
+    sprawdz(w("krok 1: 320 px bez poziomego przewijania"), await bezPrzewijaniaWPoziomie(320));
+    await szerokosc(px);
+    await zrzut(`${wariant}-przed-bilansem-krok1`);
+    sprawdz(w("do kroku 5"), await naKrok(5));
+    await rozwinPodglad();
+    const p = await wPodgladzie("pomiary_1.csv");
+    sprawdz(w("podgląd pliku: plik_przed_bilansem nad pierwszymi wierszami, wiersze takie jak w pliku"),
+      rowne(p.teksty, [TEKSTY.plik_przed_bilansem, TEKSTY.podglad_pierwsze_wiersze]) && p.pre === pomiaryPrzed.toString("utf8").split("\n").slice(0, 6).join("\n"), JSON.stringify(p));
+    let m = await miesiace();
+    sprawdz(w("tabela miesięcy: sumy jak dla pliku „netto”, pod tabelą podglad_miesiace_przed"), rowne(m?.wiersze, sumyNetto?.wiersze) && rowne(m?.dopisek, [TEKSTY.podglad_miesiace_przed]), JSON.stringify(m));
+    await szerokosc(320);
+    sprawdz(w("krok 5 z rozwiniętym podglądem: 320 px bez poziomego przewijania"), await bezPrzewijaniaWPoziomie(320));
+    await szerokosc(px);
+    await zrzut(`${wariant}-przed-bilansem-podglad`);
+    sprawdz(w("do kroku 6"), await naKrok(6));
+    const wyslane = await wyslijZAdresem(`jan@${D}`);
+    const zip = await zipZadania();
+    const pomiary = zip?.find((x) => x.nazwa === "pomiary_1.csv")?.bajty;
+    sprawdz(w("wysłany ZIP: jedno żądanie, pomiary_1.csv bajt w bajt jak wiersze pliku bez numerów"),
+      wyslane === 1 && Boolean(pomiary) && Buffer.compare(Buffer.from(pomiary), pomiaryPrzed) === 0, `${wyslane}, ${pomiary?.length} B, oczekiwane ${pomiaryPrzed.length} B`);
+    const z = zip ? jsonZip(zip, "zgloszenie.json") : null;
+    sprawdz(w("wysłany ZIP: zgloszenie.json bez usuniete_serie i bez uwag o pliku"),
+      Boolean(z) && !("usuniete_serie" in z.pliki[0]) && !(z.uwagi ?? []).some((u) => u.gdzie.startsWith("pliki[")), JSON.stringify([z?.pliki, z?.uwagi]));
+
+    // Z energią bierną: „Przyjęty z uwagą” i oba teksty.
+    await otworz();
+    await dodaj([plikPrzedBierna], 1);
+    k = await karty();
+    sprawdz(w("energia bierna: plakietka „Przyjęty z uwagą”, plik_przed_bilansem i plik_serie_usuniete_przed z dwiema nazwami"),
+      k[0].plakietka === TEKSTY.plik_stan_uwaga && rowne(k[0].teksty, [TEKSTY.plik_przyjety, TEKSTY.plik_przed_bilansem, tekstBiernych]) && rowne(k[0].uwagi, [tekstBiernych]), JSON.stringify(k));
+    await naKrok(5);
+    sprawdz(w("energia bierna: oba teksty także w podglądzie pliku"),
+      rowne((await wPodgladzie("pomiary_1.csv")).teksty, [TEKSTY.plik_przed_bilansem, tekstBiernych, TEKSTY.podglad_pierwsze_wiersze]), JSON.stringify(await wPodgladzie("pomiary_1.csv")));
+
+    // Ten sam miesiąc w pliku „netto” i przed zbilansowaniem, potem usunięcie tego drugiego.
+    await zamienPliki([plikStyczen, plikPrzed]);
+    await naKrok(1);
+    k = await karty();
+    sprawdz(w("ten sam miesiąc w obu postaciach: oba pliki „Przyjęty”, bez blokady, zakres jak dla jednego"),
+      rowne(k.map((x) => x.plakietka), [TEKSTY.plik_stan_przyjety, TEKSTY.plik_stan_przyjety]) && (await tekstEl("#blokady")) === "" && (await tekstEl("#zakres")) === zakresNetto, JSON.stringify([k, await tekstEl("#blokady")]));
+    await naKrok(5);
+    m = await miesiace();
+    sprawdz(w("ten sam miesiąc w obu postaciach: energia policzona raz, dopisek pod tabelą"), rowne(m?.wiersze, sumyNetto?.wiersze) && rowne(m?.dopisek, [TEKSTY.podglad_miesiace_przed]), JSON.stringify(m));
+    await naKrok(1);
+    await js("document.querySelectorAll('#lista-plikow > li')[1].querySelector('.plik-naglowek button').click()");
+    await poOdczycie();
+    await naKrok(5);
+    m = await miesiace();
+    sprawdz(w("po usunięciu pliku przed zbilansowaniem: dopisek pod tabelą znika, sumy bez zmian"), rowne(m?.wiersze, sumyNetto?.wiersze) && m?.dopisek.length === 0, JSON.stringify(m));
+
+    // Jedna energia po zbilansowaniu, druga tylko przed.
+    await otworz();
+    await dodaj([plikMieszany], 1);
+    k = await karty();
+    sprawdz(w("jedna energia po zbilansowaniu, druga tylko przed: „Odrzucony” i blad_serie_mieszane"), k[0].plakietka === TEKSTY.plik_stan_odrzucony && rowne(k[0].teksty, [TEKSTY.blad_serie_mieszane]), JSON.stringify(k));
   };
 
   // Opis układu plików w wiadomości bez pliku: starsze liczenie, które kończy się po nowszym, nie nadpisuje jego
@@ -2884,6 +2990,7 @@ async function proba() {
       await probaWiadomosci(wariant, px);
       await probaNowychPol(wariant, px);
       await probaSerii(wariant, px);
+      await probaPrzedBilansem(wariant, px);
       await probaUwagNieznanego(wariant, px);
       await probaOdpowiedzi(wariant, px, { nazwa: "pge", plikDanych: plikPge, operator: "PGE Dystrybucja", grupa: "g12", strefy: TEKSTY.strefy_g12 });
       if (!dotyk) {
@@ -2917,6 +3024,7 @@ async function proba() {
       if (dotyk) await strona("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
       await probaNowychPol(wariant, px);
       await probaSerii(wariant, px);
+      await probaPrzedBilansem(wariant, px);
       if (!dotyk) await probaWyscigu();
       if (dotyk) await strona("Emulation.setTouchEmulationEnabled", { enabled: false });
     }
@@ -2936,14 +3044,14 @@ async function proba() {
   sprawdz("powód w kroku 6: brak plików", (await tekstEl("#zapis-powod")) === "Najpierw wybierz plik godzinowy.");
   sprawdz("bez uwagi o brakujących polach na pustej stronie", await js("document.querySelector('#faktura-brak').hidden"));
   const odnosniki = await js("[...document.querySelectorAll('#plik-instrukcja a, #zgoda-wiecej a, #wersja a')].map(a => [a.getAttribute('href'), a.target, a.rel])");
-  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.9", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.9"), String(odnosniki[2]?.[0]));
+  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.10", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.10"), String(odnosniki[2]?.[0]));
   sprawdz("odnośniki instrukcji, zgody i repozytorium w nowej karcie", odnosniki.length === 3 && odnosniki.every(([, t, r]) => t === "_blank" && r === "noopener noreferrer"), JSON.stringify(odnosniki));
   sprawdz("krok 1: „jak go pobrać od swojego operatora” prowadzi do /jak-pobrac-dane-z-licznika/, pod zdaniem o wyborze pliku", await js(`(() => { const p = document.querySelector('#plik-instrukcja'); const a = p.querySelector('a');
     return p.previousElementSibling.dataset.tekst === 'pliki_wybor' && !document.querySelector('[data-tekst="pliki_wybor_inny"]') &&
       p.textContent === 'Nie masz jeszcze pliku? Zobacz, jak go pobrać od swojego operatora.' && a.textContent === 'jak go pobrać od swojego operatora' && a.getAttribute('href') === '/jak-pobrac-dane-z-licznika/'; })()`));
   sprawdz("odnośnik zgody poza etykietą pola", await js("!document.querySelector('#zgoda-etykieta a') && document.querySelector('#zgoda-wiecej a').getAttribute('href') === '/prywatnosc/#punkt-3'"));
   sprawdz("zakres przed dodaniem pliku: zakres_pusty", (await tekstEl("#zakres")) === "Zakres pojawi się tu po dodaniu pliku.");
-  sprawdz("stopka: tekst wersji z numerem 0.3.9 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.9. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
+  sprawdz("stopka: tekst wersji z numerem 0.3.10 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.10. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
   const panel = await js(`(() => { const d = document.querySelector('#krok-pliki details.panel');
     return { otwarty: d.open, napis: d.querySelector('summary').textContent, trafia: [...d.querySelectorAll('ul')][1].children.length, ostatni: [...d.querySelectorAll('ul')][1].lastElementChild.textContent }; })()`);
   sprawdz("krok 1: „Co zostaje u Ciebie, a co trafia do nas?” zwinięte, adres e-mail na liście „Trafia do nas”",
@@ -3555,7 +3663,7 @@ async function proba() {
         JSON.stringify(zawartosc.map((p) => [p.nazwa, p.metoda, p.skompresowany, p.rozmiar])));
       sprawdz(w("rozmiar w podglądzie równy rozmiarowi zapisanego ZIP-a"), (await tekstEl("#podglad-rozmiar")) === `Rozmiar zgłoszenia: ${rozmiarDoWyswietlenia(bajty.length)}.`, `${await tekstEl("#podglad-rozmiar")} / ${bajty.length} B`);
       const z = JSON.parse(new TextDecoder().decode(zawartosc[0].bajty));
-      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.9"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.9", JSON.stringify(z).slice(0, 200));
+      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.10"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.10", JSON.stringify(z).slice(0, 200));
       const tekstZip = bajty.toString("latin1");
       sprawdz(w("w ZIP-ie nie ma numerów PPE ani płatnika ani nazw plików ani adresu e-mail"), !tekstZip.includes(PPE_FIKCYJNE[0]) && !tekstZip.includes(PLATNICY_FIKCYJNI[0]) && !tekstZip.includes("eLicznik") && !tekstZip.includes(D));
       const fak = JSON.parse(new TextDecoder().decode(zawartosc[1].bajty));
@@ -5242,6 +5350,7 @@ async function proba() {
     await probaWiadomosci("komputer", 1280);
     await probaNowychPol("komputer", 1280);
     await probaSerii("komputer", 1280);
+    await probaPrzedBilansem("komputer", 1280);
     await probaUwagNieznanego("komputer", 1280);
     await probaOdpowiedzi("komputer", 1280, { nazwa: "pge", plikDanych: plikPge, operator: "PGE Dystrybucja", grupa: "g12", strefy: TEKSTY.strefy_g12 });
     await probaWyscigu();
@@ -5268,6 +5377,7 @@ async function proba() {
     await probaWiadomosci("telefon", 390);
     await probaNowychPol("telefon", 390);
     await probaSerii("telefon", 390);
+    await probaPrzedBilansem("telefon", 390);
     await probaUwagNieznanego("telefon", 390);
     await probaOdpowiedzi("telefon", 390, { nazwa: "pge", plikDanych: plikPge, operator: "PGE Dystrybucja", grupa: "g12", strefy: TEKSTY.strefy_g12 });
   }
