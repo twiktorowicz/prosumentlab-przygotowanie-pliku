@@ -186,7 +186,7 @@ const TEKSTY_0_2_0 = {
   panel_trafia_tytul: "Trafia do nas, gdy wyślesz zgłoszenie",
   panel_trafia_lista: ["godziny i ilości energii z licznika", "liczby i nazwy przepisane z faktury", "odpowiedzi o instalacji", "numer zgłoszenia", "adres e-mail, który wpiszesz w ostatnim kroku"],
   plik_przyjety: "Narzędzie odczytało plik. Do zgłoszenia trafi jego kopia bez numeru punktu poboru i numeru płatnika. Twój oryginalny plik zostaje bez zmian i nie jest wysyłany.",
-  instalacja_wstep: "Te dane pomogą nam dokładniej opisać wyniki w raporcie. Jeśli nie chcesz ich podawać, przejdź dalej.",
+  instalacja_wstep: "Te odpowiedzi nie są obowiązkowe, ale bez nich raport pokaże mniej. Jeśli nie chcesz ich podawać, przejdź dalej.",
   instalacja_zmiany: "Czy w okresie objętym plikami coś się zmieniło? Zaznacz i podaj miesiąc.",
   opcje_zmiany: { pompa_ciepla: "doszła pompa ciepła", samochod_elektryczny: "doszedł samochód elektryczny", rozbudowa_pv: "rozbudowa instalacji fotowoltaicznej" },
   instalacja_rozbudowa_od: "Od kiedy działa większa instalacja",
@@ -196,20 +196,20 @@ const TEKSTY_0_2_0 = {
   podglad_tytul: "Pliki zgłoszenia",
   podglad_rozmiar: "Rozmiar zgłoszenia: {rozmiar}.",
   wysylka_adres: "Twój adres e-mail",
-  wysylka_adres_pomoc: "Na ten adres wyślemy potwierdzenie i raport. Sprawdź go dokładnie: bez poprawnego adresu nie odpiszemy.",
+  wysylka_adres_pomoc: "Na ten adres wyślemy potwierdzenie, a w ciągu 10 dni roboczych raport. Sprawdź go dokładnie, bo bez poprawnego adresu nie odpiszemy.",
   wysylka_adres_blad: "Wpisz adres e-mail w postaci nazwa@domena.pl.",
   wysylka_przycisk: "Wyślij zgłoszenie",
   wysylka_trwa: "Wysyłanie…",
-  wysylka_zapasowa_pokaz: "Wolę zapisać plik i wysłać go sam",
-  wysylka_za_duzy: "Przygotowany plik zgłoszenia jest za duży, żeby wysłać go przez stronę. Zapisz plik i wyślij go sam.",
+  wysylka_zapasowa_pokaz: "Wolę zapisać plik i wysłać go e-mailem",
+  wysylka_za_duzy: "Przygotowany plik zgłoszenia jest za duży, żeby wysłać go przez stronę. Zapisz plik i wyślij go e-mailem.",
   wysylka_czekanie: "Czekamy na odpowiedź, jeszcze najwyżej {sekundy} s.",
   zip_blad: "Nie udało się przygotować plików zgłoszenia. Wybierz „Wstecz”, a potem „Dalej”, żeby spróbować jeszcze raz.",
   sprawdzenie_dalej: "Wybranie „Dalej” jeszcze niczego nie wysyła. W następnym kroku podasz adres e-mail i wyślesz zgłoszenie.",
   faktura_ceny_kolejnosc: "Te ceny wyglądają na zamienione. Sprawdź, czy każda jest we właściwym polu. Zwykle najwyższa cena jest w polu „{najdrozsza}”, a najniższa w polu „{najtansza}”.",
-  wysylka_blad_sieci: "Nie udało się wysłać zgłoszenia. Sprawdź połączenie z internetem i spróbuj jeszcze raz albo zapisz plik i wyślij go sam.",
-  wysylka_blad_serwera: "Nie udało się przyjąć zgłoszenia. Spróbuj za kilka minut albo zapisz plik i wyślij go sam.",
-  wysylka_niedostepna: "Wysyłka przez stronę działa tylko pod adresem prosumentlab.pl. Zapisz plik i wyślij go sam.",
-  zapasowa_tytul: "Zapisz plik i wyślij go sam",
+  wysylka_blad_sieci: "Nie udało się wysłać zgłoszenia. Sprawdź połączenie z internetem i spróbuj jeszcze raz albo zapisz plik i wyślij go e-mailem.",
+  wysylka_blad_serwera: "Nie udało się przyjąć zgłoszenia. Spróbuj za kilka minut albo zapisz plik i wyślij go e-mailem.",
+  wysylka_niedostepna: "Wysyłka przez stronę działa tylko pod adresem prosumentlab.pl. Zapisz plik i wyślij go e-mailem.",
+  zapasowa_tytul: "Zapisz plik i wyślij go e-mailem",
   zapasowa_wroc: "Wróć do wysyłki przez stronę",
   wyslane_tytul: "Zgłoszenie wysłane",
   wyslane_numer: "Numer zgłoszenia",
@@ -450,7 +450,7 @@ const TEKSTY_A4B = {
   "komentarz_blad": "Nie udało się wysłać wiadomości. Spróbuj za kilka minut albo napisz na raporty@prosumentlab.pl.",
   "wyslane_komentarz": "Potwierdzenie wysłaliśmy na adres {adres}. Odpiszemy na ten sam adres.",
   "wyslane_komentarz_bez_potwierdzenia": "Wiadomość do nas dotarła, ale nie udało się wysłać potwierdzenia na adres {adres}. Jeśli adres jest błędny, popraw go i wyślij wiadomość jeszcze raz.",
-  "wysylka_blad_trwaly": "Nie udało się przyjąć zgłoszenia i ponowna próba tego nie zmieni. Zapisz plik i wyślij go sam.",
+  "wysylka_blad_trwaly": "Nie udało się przyjąć zgłoszenia i ponowna próba tego nie zmieni. Zapisz plik i wyślij go e-mailem.",
   "zgloszenie_za_duzy_opis": "Te pliki mają za dużo kolumn, żeby wysłać je w jednym zgłoszeniu. Usuń część plików i wyślij je osobno.",
   "ogolny_potwierdzenie_brak": "Zaznacz potwierdzenie pod podglądem, żeby przejść dalej.",
   "ogolny_kod_pocztowy": "W kolumnie „{kolumna}” jest coś, co wygląda na kod pocztowy. Jeśli to część adresu, usuń tę kolumnę.",
@@ -490,12 +490,12 @@ const TEKSTY_KREATOR_0_3_0 = {
   "ogolny_zakres_brak": "Pliki nie obejmują żadnego pełnego miesiąca. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. Te pliki możesz wysłać i tak. Obejrzymy je i napiszemy, czy przygotujemy z nich raport.",
   "ogolny_podglad_tytul": "Początek pliku, który trafi do zgłoszenia",
   "ogolny_co_dalej": "Obsługę plików w tym układzie dopiero przygotowujemy, dlatego najpierw je obejrzymy. Potem napiszemy, czy i kiedy przygotujemy z nich raport.",
-  "ogolny_potwierdzenie": "Potwierdzam, że w podglądzie nie ma moich danych osobowych, na przykład nazwiska, adresu ani numeru licznika.",
+  "ogolny_potwierdzenie": "Potwierdzam, że w podglądzie nie widzę nazwiska, adresu ani numerów, na przykład numeru licznika, klienta albo umowy.",
   "ogolny_role_wstep": "Przy każdej kolumnie narzędzie napisało, co w niej rozpoznało. Popraw, jeśli coś się nie zgadza. Ten opis trafi do nas razem z plikiem, a samych danych narzędzie nie zmienia.",
   "ogolny_rola_etykieta": "Co jest w tej kolumnie?",
   "ogolny_jednostka": "W jakiej jednostce są ilości energii?",
   "faktura_wstep_ogolny": "Przepisz dane z najnowszej faktury rozliczeniowej, najlepiej za jeden miesiąc z okresu, który obejmuje plik z licznika. Faktura prognozowa się nie nadaje.",
-  "pomoc_system_ogolny": "W net-billingu sprzedawca wycenia energię oddaną według rynkowej ceny energii: godzinowej (RCE) albo miesięcznej (RCEm). Kto zaczął rozliczać się w net-billingu przed 1 lipca 2024 r., ma zwykle RCEm, ale mógł przejść na RCE. W systemie opustów energię oddaną rozlicza się w kWh i na fakturze nie ma depozytu prosumenckiego.",
+  "pomoc_system_ogolny": "W net-billingu sprzedawca wycenia energię oddaną według rynkowej ceny energii (RCE), która zmienia się w ciągu doby, albo według miesięcznej rynkowej ceny energii (RCEm), jednej na cały miesiąc. Kto zaczął rozliczać się w net-billingu przed 1 lipca 2024 r., ma zwykle RCEm, ale mógł przejść na RCE. W systemie opustów energię oddaną rozlicza się w kWh i na fakturze nie ma depozytu prosumenckiego.",
   "wysylka_co_ogolny": "Do ProsumentLab trafią pliki przygotowane przez narzędzie (zgłoszenie {numer}), bez kolumn usuniętych w pierwszym kroku, oraz Twój adres e-mail. Plik pobrany od operatora i faktura zostają u Ciebie.",
   "wyslane_potwierdzenie_ogolny": "Potwierdzenie wysłaliśmy na adres {adres}. W ciągu 10 dni roboczych napiszemy na ten adres, czy z Twoich plików przygotujemy raport i kiedy.",
   "komentarz_etykieta": "Twoje uwagi (nieobowiązkowe)",
@@ -506,7 +506,7 @@ const TEKSTY_KREATOR_0_3_0 = {
   "komentarz_tylko_pole": "Twoja wiadomość",
   "komentarz_odcisk": "Dołącz opis układu pliku, czyli nazwy kolumn i rodzaj danych w każdej z nich, bez żadnych wartości z pliku.",
   "komentarz_odcisk_pokaz": "Pokaż, co zostanie dołączone",
-  "komentarz_tylko_co": "Do ProsumentLab trafi Twoja wiadomość, adres e-mail i, jeśli zaznaczysz, opis układu pliku. Sam plik zostaje u Ciebie.",
+  "komentarz_tylko_co": "Do ProsumentLab trafi Twoja wiadomość i adres e-mail, a jeśli wybierzesz operatora, także jego nazwa. Sam plik zostaje u Ciebie.",
   "komentarz_tylko_przycisk": "Wyślij wiadomość",
   "komentarz_wroc": "Wróć do dodawania pliku",
   "komentarz_niedostepny": "Wiadomość z narzędzia można wysłać tylko pod adresem prosumentlab.pl. Napisz na raporty@prosumentlab.pl.",
@@ -518,7 +518,7 @@ const TEKSTY_KREATOR_0_3_0 = {
   "wyslane_bez_potwierdzenia_ogolny": "Zgłoszenie do nas dotarło, ale nie udało się wysłać potwierdzenia na adres {adres}. W ciągu 10 dni roboczych napiszemy na ten adres, czy z Twoich plików przygotujemy raport. Jeśli adres jest błędny, popraw go i wyślij zgłoszenie jeszcze raz.",
   "wyslane_numer_pomoc_komentarz": "Podaj go, gdy będziesz do nas pisać w tej sprawie.",
   "wysylka_blad_limit_komentarz": "Z tego urządzenia albo na ten adres wysłano w ciągu ostatnich 24 godzin kilka wiadomości. Spróbuj później.",
-  "wysylka_blad_limit": "Z tego urządzenia albo na ten adres wysłano w ciągu ostatnich 24 godzin kilka zgłoszeń. Spróbuj później albo zapisz plik i wyślij go sam.",
+  "wysylka_blad_limit": "Z tego urządzenia albo na ten adres wysłano w ciągu ostatnich 24 godzin kilka zgłoszeń. Spróbuj później albo zapisz plik i wyślij go e-mailem.",
   "komentarz_tylko_za_dlugi": "Wiadomość może mieć najwyżej 1000 znaków.",
   "komentarz_licznik": "{n} / 1000",
   "wersja": "To jest wersja {wersja}. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.",
@@ -587,7 +587,7 @@ const TEKSTY_POLA_0_3_0 = {
   "instalacja_produkcja_pomoc": "Znajdziesz ją w aplikacji falownika. Wpisz, jeśli ją znasz. Bez niej oszacujemy produkcję z mocy instalacji.",
   "instalacja_produkcja_okres": "Za jaki okres jest ta produkcja?",
   "opcje_produkcja_okres": { ostatnie_12_miesiecy: "ostatnie 12 miesięcy", rok: "rok {rok}" },
-  "instalacja_oferta": "Masz ofertę na magazyn energii? Wpisz pojemność i cenę z oferty. Dzięki temu będziemy wiedzieć, jaki magazyn rozważasz.",
+  "instalacja_oferta": "Masz ofertę na magazyn energii? Wpisz pojemność i cenę z oferty. Raport sprawdzi, czy ten magazyn się zwróci. Bez oferty pokaże tylko, ile najwyżej może kosztować magazyn, żeby się zwrócił. Tak jest w net-billingu, gdy dane z licznika obejmują 12 pełnych miesięcy.",
   "instalacja_oferta_pojemnosc": "Pojemność magazynu z oferty w kWh",
   "instalacja_oferta_cena": "Cena z montażem w zł brutto",
   "faktura_rodzaj_umowy": "Czy cenę energii masz z taryfy sprzedawcy zatwierdzonej przez Prezesa Urzędu Regulacji Energetyki?",
@@ -700,7 +700,7 @@ test("wersja 0.3.1: faktura_taryfa_niezgodna słowo w słowo, bez nazwy grupy z 
 test("wersja 0.3.2: punkty 5, 6, 10 i 11 legendy faktury i pomoc o systemie słowo w słowo", () => {
   assert.equal(
     TEKSTY.faktura_legenda[4],
-    "Sposób wyceny energii oddanej opisuje akapit na górze drugiej strony, który zaczyna się od słów „Depozyt prosumencki wyliczany jest”. Jeśli są w nim słowa „rynkowej miesięcznej ceny”, wybierz „net-billing, cena miesięczna (RCEm)”. Jeśli jest w nim tylko „rynkowych cen RCE”, wybierz „net-billing, cena godzinowa (RCE)”.",
+    "Sposób wyceny energii oddanej opisuje akapit na górze drugiej strony, który zaczyna się od słów „Depozyt prosumencki wyliczany jest”. Jeśli są w nim słowa „rynkowej miesięcznej ceny”, wybierz „net-billing, cena miesięczna (RCEm)”. Jeśli jest w nim tylko „rynkowych cen RCE”, wybierz „net-billing, cena zmienna w ciągu doby (RCE)”.",
   );
   assert.equal(
     TEKSTY.faktura_legenda[5],
@@ -716,7 +716,7 @@ test("wersja 0.3.2: punkty 5, 6, 10 i 11 legendy faktury i pomoc o systemie sło
   );
   assert.equal(
     TEKSTY.pomoc_system,
-    "W net-billingu sprzedawca wycenia energię oddaną według rynkowej ceny energii: godzinowej (RCE) albo miesięcznej (RCEm). Na fakturze Taurona jest to w akapicie o depozycie prosumenckim (punkt 5 na rysunku): „rynkowych cen RCE” albo „rynkowej miesięcznej ceny”. Kto zaczął rozliczać się w net-billingu przed 1 lipca 2024 r., ma zwykle RCEm, ale mógł przejść na RCE. W systemie opustów energię oddaną rozlicza się w kWh i na fakturze nie ma depozytu prosumenckiego.",
+    "W net-billingu sprzedawca wycenia energię oddaną według rynkowej ceny energii (RCE), która zmienia się w ciągu doby, albo według miesięcznej rynkowej ceny energii (RCEm), jednej na cały miesiąc. Na fakturze Taurona jest to w akapicie o depozycie prosumenckim (punkt 5 na rysunku): „rynkowych cen RCE” albo „rynkowej miesięcznej ceny”. Kto zaczął rozliczać się w net-billingu przed 1 lipca 2024 r., ma zwykle RCEm, ale mógł przejść na RCE. W systemie opustów energię oddaną rozlicza się w kWh i na fakturze nie ma depozytu prosumenckiego.",
   );
   assert.equal(TEKSTY.faktura_legenda.length, 12);
 });
@@ -729,13 +729,13 @@ test("wersja 0.3.2: żaden tekst w teksty.js nie zawiera „ceny RCEm”", () =>
 // Wersja 0.3.3, Pstryk i ujemna cena dynamiczna: teksty zatwierdzone przez właściciela, słowo w słowo.
 const TEKSTY_PSTRYK = {
   pstryk_faktura: "Na fakturze Pstryka w polu „Sprzedawca” jest Bankilo Obrót S.A., a miesiąc znajdziesz w polu „Za okres”. Faktury Pstryka mają tytuł „Faktura prognozowana”. Mimo to przepisz dane z najnowszej z nich.",
-  pstryk_system: "Pstryk wycenia energię oddaną według godzinowych cen z giełdy energii, więc wybierz „net-billing, cena godzinowa (RCE)”.",
+  pstryk_system: "Pstryk wycenia energię oddaną według cen z giełdy energii, osobnych dla każdej godziny, więc wybierz „net-billing, cena zmienna w ciągu doby (RCE)”.",
   pstryk_taryfa: "Na fakturach Pstryka, które widzieliśmy, nie ma grupy taryfowej. Znajdziesz ją na fakturze od poprzedniego sprzedawcy, przy danych punktu poboru.",
   pstryk_cena: "Na fakturze Pstryka średnią cenę znajdziesz w tabeli „Pobrana energia”, w wierszu „Pobrana energia”, w kolumnie „Cena netto”. Jeśli jest ujemna, wpisz ją z minusem. Nie wpisuj „średnioważonego kosztu energii” z osobnej ramki, bo to cena brutto razem z opłatą za obsługę.",
   pstryk_oplaty: "Opłat stałych z faktury Pstryka nie przepisuj. Opłaty za dystrybucję są tam jedną kwotą, opłata za obsługę zależy od ilości pobranej energii, a opłata aktywacyjna jest jednorazowa.",
 };
 
-test("wersja 0.3.3: pięć podpowiedzi Pstryka, i błąd ujemnej ceny stałej słowo w słowo", () => {
+test("wersja 0.3.3: pięć podpowiedzi Pstryka i błąd ujemnej ceny stałej słowo w słowo", () => {
   for (const [klucz, tekst] of Object.entries(TEKSTY_PSTRYK)) assert.equal(TEKSTY[klucz], tekst, klucz);
   assert.equal(TEKSTY.faktura_cena_ujemna, "Ujemna może być tylko cena dynamiczna. Jeśli płacisz według ceny dynamicznej, zmień odpowiedź w pytaniu o rodzaj ceny.");
 });
@@ -845,7 +845,7 @@ test("wersja 0.3.3 (zgłoszenia bez raportu): sześć nowych tekstów „bez rap
     TEKSTY.zgoda_bez_bez_raportu,
     "Bez tej zgody też nam pomagasz, bo porównamy obliczenia z danymi z faktury. Bez zgody plik i liczby z faktury usuniemy najpóźniej 3 miesiące po zgłoszeniu.",
   );
-  assert.equal(TEKSTY.wysylka_adres_pomoc_bez_raportu, "Na ten adres wyślemy potwierdzenie. Sprawdź go dokładnie.");
+  assert.equal(TEKSTY.wysylka_adres_pomoc_bez_raportu, "Na ten adres wyślemy tylko potwierdzenie, bo z tego zgłoszenia nie przygotujemy raportu. Sprawdź go dokładnie.");
   assert.equal(
     TEKSTY.wyslane_potwierdzenie_bez_raportu,
     "Potwierdzenie wysłaliśmy na adres {adres}. Z tego zgłoszenia nie przygotujemy raportu, ale porównamy z nim nasze obliczenia. Dziękujemy.",
@@ -855,8 +855,8 @@ test("wersja 0.3.3 (zgłoszenia bez raportu): sześć nowych tekstów „bez rap
     "Zgłoszenie do nas dotarło, ale nie udało się wysłać potwierdzenia na adres {adres}. Z tego zgłoszenia nie przygotujemy raportu, ale porównamy z nim nasze obliczenia. Jeśli adres jest błędny, popraw go i wyślij zgłoszenie jeszcze raz.",
   );
   // Teksty podstawowe, które „bez raportu” zastępuje, zostają bez zmian.
-  assert.equal(TEKSTY.instalacja_wstep, "Te dane pomogą nam dokładniej opisać wyniki w raporcie. Jeśli nie chcesz ich podawać, przejdź dalej.");
-  assert.equal(TEKSTY.wysylka_adres_pomoc, "Na ten adres wyślemy potwierdzenie i raport. Sprawdź go dokładnie: bez poprawnego adresu nie odpiszemy.");
+  assert.equal(TEKSTY.instalacja_wstep, "Te odpowiedzi nie są obowiązkowe, ale bez nich raport pokaże mniej. Jeśli nie chcesz ich podawać, przejdź dalej.");
+  assert.equal(TEKSTY.wysylka_adres_pomoc, "Na ten adres wyślemy potwierdzenie, a w ciągu 10 dni roboczych raport. Sprawdź go dokładnie, bo bez poprawnego adresu nie odpiszemy.");
   // Wstawka {adres} stoi raz w obu tekstach ekranu po wysłaniu (strona dzieli tekst w tym miejscu).
   for (const k of ["wyslane_potwierdzenie_bez_raportu", "wyslane_bez_potwierdzenia_bez_raportu"]) assert.equal(TEKSTY[k].split("{adres}").length, 2, k);
 });
@@ -919,7 +919,7 @@ test("wersja 0.3.6: dwa nowe teksty i dwa zmienione słowo w słowo", () => {
   );
   assert.equal(
     TEKSTY.wysylka_adres_pomoc_nieznany,
-    "Na ten adres wyślemy potwierdzenie, a potem wiadomość, czy i kiedy przygotujemy raport. Sprawdź adres dokładnie: bez poprawnego nie odpiszemy.",
+    "Na ten adres wyślemy potwierdzenie, a w ciągu 10 dni roboczych napiszemy, czy i kiedy przygotujemy raport. Sprawdź adres dokładnie, bo bez poprawnego nie odpiszemy.",
   );
   assert.equal(TEKSTY.instalacja_pojemnosc_brak, "Pojemność magazynu nie jest obowiązkowa. Jeśli jej nie znasz, zostaw to pole puste.");
   const OSTATNIE = "Te dane możesz wysłać i tak, razem z danymi z faktury za jeden z tych miesięcy, bo pomogą nam sprawdzić obliczenia.";
@@ -981,4 +981,45 @@ test("wersja 0.3.7: miejsce i warunki zdania o opłacie handlowej i wskazówek s
   assert.match(html, /<div data-warunek="rodzaj_ceny=stala" hidden>\s*<div data-warunek="rodzaj_umowy!=taryfa_ure" hidden>\s*<p class="podpowiedz" data-tekst="faktura_oplata_handlowa" data-warunek="sprzedawca!=pstryk" hidden><\/p>\s*<\/div>\s*<\/div>\s*<details class="oplaty">/);
   assert.equal(html.split('data-tekst="faktura_oplata_handlowa"').length - 1, 1);
   assert.match(html, /<p class="podpowiedz" id="strefy-nazwy-pomoc" data-tekst="strefy_nazwy_pomoc" hidden><\/p>\s*<p class="podpowiedz" id="strefy-nazwy-pomoc-3" data-tekst="strefy_nazwy_pomoc_3" hidden><\/p>/);
+});
+
+// Wersja 0.3.8: brzmienia po audycie, słowo w słowo.
+const TEKSTY_0_3_8 = {
+  faktura_wstep_pstryk: "Przepisz dane z najnowszej faktury, najlepiej za jeden miesiąc z okresu, który obejmuje plik z licznika.",
+  pstryk_system: "Pstryk wycenia energię oddaną według cen z giełdy energii, osobnych dla każdej godziny, więc wybierz „net-billing, cena zmienna w ciągu doby (RCE)”.",
+  pstryk_rcem: "Wybrana odpowiedź to „net-billing, cena miesięczna (RCEm)”, a Pstryk rozlicza energię oddaną po cenach z każdej godziny. Jeśli to pomyłka, popraw odpowiedź. Jeśli ją zostawisz, raport i tak policzymy z cen z każdej godziny.",
+  instalacja_wstep: "Te odpowiedzi nie są obowiązkowe, ale bez nich raport pokaże mniej. Jeśli nie chcesz ich podawać, przejdź dalej.",
+  instalacja_moc_pomoc: "Od mocy instalacji zależy, jak duży musi być magazyn, żeby dostać dotację. Jeśli jej nie podasz, raport nie wskaże tej pojemności.",
+  instalacja_oferta: "Masz ofertę na magazyn energii? Wpisz pojemność i cenę z oferty. Raport sprawdzi, czy ten magazyn się zwróci. Bez oferty pokaże tylko, ile najwyżej może kosztować magazyn, żeby się zwrócił. Tak jest w net-billingu, gdy dane z licznika obejmują 12 pełnych miesięcy.",
+  instalacja_oferta_cena_pomoc: "Wpisz cenę całej oferty z montażem. Jeśli do sprawdzenia limitu dotacji będzie potrzebna cena samego magazynu, napiszemy o tym w raporcie.",
+  ogolny_potwierdzenie: "Potwierdzam, że w podglądzie nie widzę nazwiska, adresu ani numerów, na przykład numeru licznika, klienta albo umowy.",
+  wysylka_adres_pomoc: "Na ten adres wyślemy potwierdzenie, a w ciągu 10 dni roboczych raport. Sprawdź go dokładnie, bo bez poprawnego adresu nie odpiszemy.",
+  wysylka_adres_pomoc_nieznany: "Na ten adres wyślemy potwierdzenie, a w ciągu 10 dni roboczych napiszemy, czy i kiedy przygotujemy raport. Sprawdź adres dokładnie, bo bez poprawnego nie odpiszemy.",
+  wysylka_adres_pomoc_bez_raportu: "Na ten adres wyślemy tylko potwierdzenie, bo z tego zgłoszenia nie przygotujemy raportu. Sprawdź go dokładnie.",
+  wysylka_ai: "Narzędzie działa w przeglądarce i wysyła zgłoszenie tylko do ProsumentLab, nie do usług AI. Gdy przygotowujemy raport i sprawdzamy obliczenia, możemy używać narzędzia programistycznego AI. Trafiają do niego dane z licznika, z faktury i o instalacji, ale nie Twój adres e-mail ani uwagi. Więcej: informacja o przetwarzaniu danych, punkt 2.",
+  wysylka_zapasowa_pokaz: "Wolę zapisać plik i wysłać go e-mailem",
+  zapasowa_tytul: "Zapisz plik i wyślij go e-mailem",
+  komentarz_tylko_co: "Do ProsumentLab trafi Twoja wiadomość i adres e-mail, a jeśli wybierzesz operatora, także jego nazwa. Sam plik zostaje u Ciebie.",
+  komentarz_tylko_co_opis: "Do ProsumentLab trafi Twoja wiadomość i adres e-mail, a jeśli wybierzesz operatora, także jego nazwa. Jeśli zaznaczysz pole wyżej, narzędzie dołączy też opis układu pliku. Sam plik zostaje u Ciebie.",
+};
+
+test("wersja 0.3.8: nowe i zmienione teksty słowo w słowo", () => {
+  for (const [klucz, tekst] of Object.entries(TEKSTY_0_3_8)) assert.equal(TEKSTY[klucz], tekst, klucz);
+  assert.equal(TEKSTY.opcje_system.net_billing_rce, "net-billing, cena zmienna w ciągu doby (RCE)");
+  assert.ok(TEKSTY.faktura_legenda[4].endsWith("wybierz „net-billing, cena zmienna w ciągu doby (RCE)”."));
+  const PIERWSZE = "W net-billingu sprzedawca wycenia energię oddaną według rynkowej ceny energii (RCE), która zmienia się w ciągu doby, albo według miesięcznej rynkowej ceny energii (RCEm), jednej na cały miesiąc. ";
+  assert.equal(TEKSTY.pomoc_system, PIERWSZE + "Na fakturze Taurona jest to w akapicie o depozycie prosumenckim (punkt 5 na rysunku): „rynkowych cen RCE” albo „rynkowej miesięcznej ceny”. Kto zaczął rozliczać się w net-billingu przed 1 lipca 2024 r., ma zwykle RCEm, ale mógł przejść na RCE. W systemie opustów energię oddaną rozlicza się w kWh i na fakturze nie ma depozytu prosumenckiego.");
+  assert.equal(TEKSTY.pomoc_system_ogolny, PIERWSZE + "Kto zaczął rozliczać się w net-billingu przed 1 lipca 2024 r., ma zwykle RCEm, ale mógł przejść na RCE. W systemie opustów energię oddaną rozlicza się w kWh i na fakturze nie ma depozytu prosumenckiego.");
+});
+
+test("wersja 0.3.8: droga zapasowa mówi o e-mailu, a przy RCE nie ma „godzinowej”", () => {
+  for (const klucz of ["wysylka_za_duzy", "wysylka_blad_sieci", "wysylka_blad_limit", "wysylka_blad_serwera", "wysylka_niedostepna", "wysylka_blad_trwaly"]) {
+    assert.ok(TEKSTY[klucz].endsWith("wyślij go e-mailem."), klucz);
+  }
+  for (const [klucz, t] of wszystkie()) {
+    assert.doesNotMatch(t, /go sam\b(?!i)/, klucz);
+    if (t.includes("RCE")) assert.doesNotMatch(t, /godzinow[^.]*\bRCE\b/, klucz);
+  }
+  assert.doesNotMatch(ZRODLO, /go sam[.”" ]/);
+  assert.doesNotMatch(ZRODLO, /cena godzinowa|godzinowej \(RCE\)/);
 });

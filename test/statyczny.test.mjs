@@ -238,10 +238,10 @@ test("wyjątki od reguł wyjścia danych: każdy fragment jest w pliku dokładni
 const LICZNIK_HREF = /(?<![\w$.-])["'`]?href["'`]?\s*:/;
 
 test("odnośniki budowane w kodzie (el(\"a\", …)): href tylko z listy", () => {
-  // Wartości href w el("a", …): dwie strony serwisu w nowej karcie, repozytorium, odnośnik mailto:
+  // Wartości href w el("a", …): dwie strony serwisu (informacja o danych z kotwicą punktu) w nowej karcie, repozytorium, odnośnik mailto:
   // po zapisie pliku (adres zgłoszeń z tematem i treścią) i adres blob: pliku ZIP przy zapisie.
   assert.ok(LICZNIK_HREF.test('el("a", { "href": adres })') && LICZNIK_HREF.test("{ href: a }") && !LICZNIK_HREF.test("a.href = x"), "liczenie kluczy href łapie też klucz w cudzysłowie");
-  const DOZWOLONE = ['"/prywatnosc/"', '"/jak-pobrac-dane-z-licznika/"', "ADRES_REPOZYTORIUM", "mailto", "adres"];
+  const DOZWOLONE = ['"/prywatnosc/#punkt-2"', '"/prywatnosc/#punkt-3"', '"/jak-pobrac-dane-z-licznika/"', "ADRES_REPOZYTORIUM", "mailto", "adres"];
   const main = readFileSync(join(APP, "main.js"), "utf8");
   const wartosci = [...main.matchAll(/el\("a", \{[^}]*?["'`]?\bhref["'`]?\s*:\s*([^,}]+)/g)].map((m) => m[1].trim());
   assert.deepEqual(wartosci.sort(), [...DOZWOLONE].sort());
@@ -378,7 +378,7 @@ test("N21: reguły adresów łapią literały szablonowe i setAttribute", () => 
 
 test("N21: odnośniki do stron serwisu tylko do /, /prywatnosc/ i /jak-pobrac-dane-z-licznika/ (strona wspólna instrukcji pobrania pliku)", () => {
   // „/” to strona główna z napisu w nagłówku, otwierana w nowej karcie (wczytane pliki zostają).
-  const DOZWOLONE = new Set(["/", "/prywatnosc/", "/jak-pobrac-dane-z-licznika/"]);
+  const DOZWOLONE = new Set(["/", "/prywatnosc/#punkt-2", "/prywatnosc/#punkt-3", "/jak-pobrac-dane-z-licznika/"]);
   const znalezione = new Set();
   const zle = [];
   for (const sciezka of pliki()) {
@@ -392,5 +392,5 @@ test("N21: odnośniki do stron serwisu tylko do /, /prywatnosc/ i /jak-pobrac-da
     }
   }
   assert.deepEqual(zle, []);
-  assert.deepEqual([...znalezione].sort(), ["/", "/jak-pobrac-dane-z-licznika/", "/prywatnosc/"]);
+  assert.deepEqual([...znalezione].sort(), ["/", "/jak-pobrac-dane-z-licznika/", "/prywatnosc/#punkt-2", "/prywatnosc/#punkt-3"]);
 });

@@ -145,7 +145,7 @@ test("N63: odpowiedzi 400 zly_zip, 403 i 415 to błąd trwały: ponowna próba n
   // 400 zly_adres to nadal błąd przy polu adresu, a 400 zly_zip bez JSON-a (warstwa przed hostingiem) błąd serwera.
   assert.equal(wynikWysylki({ status: 400, json: { stan: "zly_adres" } }).klucz, "wysylka_adres_blad");
   assert.equal(wynikWysylki({ status: 400, json: null }).klucz, "wysylka_blad_serwera");
-  assert.equal(TEKSTY.wysylka_blad_trwaly, "Nie udało się przyjąć zgłoszenia i ponowna próba tego nie zmieni. Zapisz plik i wyślij go sam.");
+  assert.equal(TEKSTY.wysylka_blad_trwaly, "Nie udało się przyjąć zgłoszenia i ponowna próba tego nie zmieni. Zapisz plik i wyślij go e-mailem.");
 });
 
 test("N79: wiadomość bez pliku: 400 zly_adres przy polu, 200 z potwierdzeniem i bez, każda inna odpowiedź komentarz_blad", () => {

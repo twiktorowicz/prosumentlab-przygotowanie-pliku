@@ -67,8 +67,8 @@
 // POST pod /zgloszenie/, nie pisze w konsoli błędów i nie zostawia niczego w przeglądarce.
 //
 // Czas i podział na dwa zadania CI: próba czeka na stan strony (czekajNaStan, spokoj, zdarzenia przeglądarki), nie na
-// stałe przerwy, więc pełna próba trwa lokalnie około minuty (części „kreator” około 45 s i „ogolna” około 20 s, każda
-// uruchomiona osobno). Ponad połowę tego czasu próba zostawia celowo: odliczanie przy braku odpowiedzi na dwóch szerokościach,
+// stałe przerwy. Zmierzone lokalnie przy obu częściach uruchomionych równolegle: „kreator” około 95 s, „ogolna” około
+// 65 s; pełna próba bez --czesc biegnie po kolei, więc trwa dłużej. Część tego czasu próba zostawia celowo: odliczanie przy braku odpowiedzi na dwóch szerokościach,
 // odpowiedzi „brak-odpowiedzi” z limitem skróconym do 2 s i przygotowanie plików wejściowych na starcie. To stałe czasy
 // wybrane przez próbę, nie przez stronę: limit 2 s (podmiana `setTimeout`), limit 10 s w próbie odliczania
 // (window.__probaLimitWysylki) i czas przygotowania plików (generator) ustawia próba; strona narzuca tylko 5 s do
@@ -254,6 +254,8 @@ function strukturaStrony() {
   ciag("produkcja: etykieta, pole, podpowiedź, zdanie o okresie (ukryte i puste na starcie), błąd", q("[data-pole='produkcja_roczna_kwh']"),
     ["label[for='p-produkcja_roczna_kwh']", "input#p-produkcja_roczna_kwh[aria-describedby='produkcja-pomoc produkcja-podpowiedz']", "p#produkcja-pomoc.podpowiedz", "p#produkcja-podpowiedz.podpowiedz[hidden]", "p.blad"]);
   if (q("#produkcja-podpowiedz")?.textContent !== "") bledy.push("zdanie o okresie produkcji na starcie jest puste");
+  ciag("moc instalacji: etykieta, pole, podpowiedź, błąd", q("[data-pole='moc_pv_kwp']"), ["label[for='p-moc_pv_kwp']", "input#p-moc_pv_kwp[aria-describedby='moc-pomoc']", "p#moc-pomoc.podpowiedz", "p.blad"]);
+  ciag("cena oferty: etykieta, pole, podpowiedź, uwaga, błąd", q("[data-pole='oferta_magazyn_cena_brutto_zl']"), ["label[for='p-oferta_magazyn_cena_brutto_zl']", "input#p-oferta_magazyn_cena_brutto_zl[aria-describedby='oferta-cena-pomoc']", "p#oferta-cena-pomoc.podpowiedz", "p#oferta-nietypowa.uwaga", "p.blad"]);
   ciag("okres produkcji: etykieta, lista, błąd", q("[data-pole='produkcja_okres']"), ["label[for='p-produkcja_okres']", "select#p-produkcja_okres", "p.blad"]);
   ciag("oferta na magazyn: tekst, pojemność, cena", q("div.oferta"), ["p#oferta-opis", "div.pole[data-pole='oferta_magazyn_pojemnosc_kwh']", "div.pole[data-pole='oferta_magazyn_cena_brutto_zl']"]);
   if (q("div.oferta")?.getAttribute("role") !== "group" || q("div.oferta")?.getAttribute("aria-labelledby") !== "oferta-opis") bledy.push("oferta na magazyn: grupa nazwana tekstem instalacja_oferta");
@@ -312,7 +314,7 @@ function strukturaStrony() {
   // Krok 6: tytuł, powód blokady, trzy widoki; w wysyłce formularz z adresem, ramką, przyciskiem.
   ciag("krok 6: tytuł, powód blokady, widoki", q("#krok-wysylka"), ["h1#wysylka-tytul", "p#zapis-powod[aria-live='polite']", "#widok-wysylka", "#widok-zapasowa", "#widok-wyslane"]);
   ciag("krok 6: wysyłka niedostępna, formularz, droga zapasowa", q("#widok-wysylka"), ["p#wysylka-niedostepna", "#wysylka-formularz", "button#zapasowa-pokaz"]);
-  ciag("krok 6: adres, ramka, komunikat, przycisk, czekanie", q("#wysylka-formularz"), ["div.pole[data-pole='adres']", "p#wysylka-co", "p#wysylka-komunikat[role='alert']", "button#wyslij", "p#wysylka-czekanie"]);
+  ciag("krok 6: adres, ramka, komunikat, przycisk, czekanie", q("#wysylka-formularz"), ["div.pole[data-pole='adres']", "p#wysylka-co", "p#wysylka-ai.podpowiedz", "p#wysylka-komunikat[role='alert']", "button#wyslij", "p#wysylka-czekanie"]);
   ciag("krok 6: pole adresu", q("[data-pole='adres']"),
     ["label[for='p-adres']", "input#p-adres[type='email'][autocomplete='email'][inputmode='email'][aria-describedby='adres-pomoc']", "p#adres-pomoc", "p#adres-blad[role='alert']"]);
   // Droga zapasowa: tytuł, dwa kroki (zapis, wiadomość), powrót.
@@ -867,10 +869,10 @@ async function proba() {
   };
   const numerStrony = async () => (await tekstEl("#numer")).match(/[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}/)?.[0] ?? "";
   const D = "example.invalid";
-  const SIEC = "Nie udało się wysłać zgłoszenia. Sprawdź połączenie z internetem i spróbuj jeszcze raz albo zapisz plik i wyślij go sam.";
-  const SERWER = "Nie udało się przyjąć zgłoszenia. Spróbuj za kilka minut albo zapisz plik i wyślij go sam.";
-  const LIMIT = "Z tego urządzenia albo na ten adres wysłano w ciągu ostatnich 24 godzin kilka zgłoszeń. Spróbuj później albo zapisz plik i wyślij go sam.";
-  const ZA_DUZY = "Przygotowany plik zgłoszenia jest za duży, żeby wysłać go przez stronę. Zapisz plik i wyślij go sam.";
+  const SIEC = "Nie udało się wysłać zgłoszenia. Sprawdź połączenie z internetem i spróbuj jeszcze raz albo zapisz plik i wyślij go e-mailem.";
+  const SERWER = "Nie udało się przyjąć zgłoszenia. Spróbuj za kilka minut albo zapisz plik i wyślij go e-mailem.";
+  const LIMIT = "Z tego urządzenia albo na ten adres wysłano w ciągu ostatnich 24 godzin kilka zgłoszeń. Spróbuj później albo zapisz plik i wyślij go e-mailem.";
+  const ZA_DUZY = "Przygotowany plik zgłoszenia jest za duży, żeby wysłać go przez stronę. Zapisz plik i wyślij go e-mailem.";
   const ADRES_BLAD = `Wpisz adres e-mail w postaci nazwa${"@"}domena.pl.`;
 
   // --- Tryb ogólny i wiadomość bez pliku ---------------------------------------------------------
@@ -1275,6 +1277,15 @@ async function proba() {
     await spokoj();
     widokSp = await widokSprzedawcy();
     sprawdz(w("nieznany, operator Tauron Dystrybucja, bez wybranego sprzedawcy: rysunek i numery pól znów widoczne"), widokSp.rysunek && widokSp.numery && widokSp.wstep && widokSp.system, JSON.stringify(widokSp));
+    // Tryb ogólny: przy Pstryku wstęp kroku 2 to faktura_wstep_pstryk, a po zmianie sprzedawcy wraca brzmienie ogólne.
+    const wstepKroku2 = () => tekstEl('#krok-faktura [data-tekst="faktura_wstep"]');
+    await klik('input[name="sprzedawca"][value="pstryk"]');
+    const wstepPstryk = await wstepKroku2();
+    await klik('input[name="sprzedawca"][value="pge_obrot"]');
+    sprawdz(w("nieznany: wstęp kroku 2 po wyborze Pstryka to faktura_wstep_pstryk, po zmianie sprzedawcy faktura_wstep_ogolny"),
+      wstepPstryk === TEKST.faktura_wstep_pstryk && (await wstepKroku2()) === TEKST.faktura_wstep_ogolny, wstepPstryk);
+    await js("(() => { const r = document.querySelector('input[name=\"sprzedawca\"]:checked'); r.checked = false; r.dispatchEvent(new Event('change', { bubbles: true })); })()");
+    await spokoj();
     await naKrok(3);
     sprawdz(w("nieznany, operator Tauron Dystrybucja, krok 3: rysunek i numery pól widoczne, pomoc_taryfa i pomoc_cena_stala z odwołaniem do rysunku"),
       (await widoczny("#krok-cena details.rysunek-pokaz")) && (await numeryWidoczne()) && (await tekstEl('#krok-cena [data-tekst="pomoc_taryfa"]')) === TEKST.pomoc_taryfa &&
@@ -1612,6 +1623,7 @@ async function proba() {
     sprawdz(w("po próbie dodania pliku: pole wyboru opisu układu widoczne, niezaznaczone, z tekstem komentarz_odcisk i przyciskiem „Pokaż, co zostanie dołączone”"),
       v.odcisk && (await js("document.querySelector('#w-odcisk').checked")) === false && (await tekstEl("#wiadomosc-odcisk .opcja-zgody span")) === TEKSTY.komentarz_odcisk && (await tekstEl("#w-odcisk-pokaz")) === TEKSTY.komentarz_odcisk_pokaz &&
       (await js("document.querySelector('#w-odcisk-pokaz').getAttribute('aria-expanded')")) === "false" && !(await widoczny("#w-odcisk-tresc")), JSON.stringify(v));
+    sprawdz(w("pole opisu układu widoczne i aktywne: komentarz_tylko_co_opis"), (await tekstEl("#wiadomosc-co")) === TEKSTY.komentarz_tylko_co_opis, await tekstEl("#wiadomosc-co"));
     await klik("#w-odcisk-pokaz");
     sprawdz(w("zgoda na opis układu aktywna dopiero po przygotowaniu opisu (tu: opis jest gotowy i zgoda aktywna, niezaznaczona)"), v.odciskAktywny && !v.odciskZaznaczony, JSON.stringify(v));
     const opis = await tekstEl("#w-odcisk-tresc");
@@ -2261,7 +2273,7 @@ async function proba() {
     await szerokosc(px);
     await otworz();
     await zrzut(`${wariant}-stopka-wersji`);
-    sprawdz(w("stopka: wersja 0.3.7"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.7. "));
+    sprawdz(w("stopka: wersja 0.3.8"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.8. "));
     const numer = await numerStrony();
     const tekstSerii = TEKSTY.plik_serie_usuniete.replace("{serie}", SERIE_DODATKOWE.join(", "));
     await dodaj([plikSzescSerii], 1);
@@ -2299,8 +2311,8 @@ async function proba() {
     sprawdz(w("wysłany ZIP: pomiary_1.csv bajt w bajt jak dla pliku z samymi seriami „netto”, bez żadnej usuniętej serii"),
       Boolean(pomiary) && Buffer.compare(Buffer.from(pomiary), pomiaryStycznia) === 0, `${pomiary?.length} B, oczekiwane ${pomiaryStycznia.length} B`);
     const wyslanyJson = zip ? jsonZip(zip, "zgloszenie.json") : null;
-    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.7"),
-      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.7", JSON.stringify(wyslanyJson?.pliki?.[0]));
+    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.8"),
+      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.8", JSON.stringify(wyslanyJson?.pliki?.[0]));
     sprawdz(w("po przyjęciu: ekran z numerem zgłoszenia"), (await stan6()).wyslane);
   };
 
@@ -2324,11 +2336,13 @@ async function proba() {
     await klik("#komentarz-tylko-pokaz");
     let z = await zgoda();
     sprawdz(w("pierwsze liczenie czeka na odczyt pliku: zgoda na opis układu nieaktywna"), !z.aktywna && z.tresc === "", JSON.stringify(z));
+    sprawdz(w("pole opisu układu widoczne, ale nieaktywne: komentarz_tylko_co"), (await widoczny("#wiadomosc-odcisk")) && (await tekstEl("#wiadomosc-co")) === TEKSTY.komentarz_tylko_co, await tekstEl("#wiadomosc-co"));
     // Klient wraca, dodaje drugi plik i wchodzi na ekran ponownie: nowsze liczenie (dwa pliki) kończy się od razu.
     await klik("#w-wroc");
     await dodaj([plikPge], 2);
     await klik("#komentarz-tylko-pokaz");
     sprawdz(w("nowsze liczenie (dwa pliki) kończy się, zgoda na opis układu aktywna"), await czekajNa(async () => (await zgoda()).aktywna, 15000));
+    sprawdz(w("po aktywacji pola zgody: komentarz_tylko_co_opis"), (await tekstEl("#wiadomosc-co")) === TEKSTY.komentarz_tylko_co_opis, await tekstEl("#wiadomosc-co"));
     // Teraz kończy się starsze liczenie: wynik nowszego zostaje.
     await js("window.__probaZwolnij()");
     await czekajNaStan("window.__probaStareGotowe === true", 15000);
@@ -2505,14 +2519,14 @@ async function proba() {
   sprawdz("powód w kroku 6: brak plików", (await tekstEl("#zapis-powod")) === "Najpierw wybierz plik godzinowy.");
   sprawdz("bez uwagi o brakujących polach na pustej stronie", await js("document.querySelector('#faktura-brak').hidden"));
   const odnosniki = await js("[...document.querySelectorAll('#plik-instrukcja a, #zgoda-wiecej a, #wersja a')].map(a => [a.getAttribute('href'), a.target, a.rel])");
-  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.7", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.7"), String(odnosniki[2]?.[0]));
+  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.8", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.8"), String(odnosniki[2]?.[0]));
   sprawdz("odnośniki instrukcji, zgody i repozytorium w nowej karcie", odnosniki.length === 3 && odnosniki.every(([, t, r]) => t === "_blank" && r === "noopener noreferrer"), JSON.stringify(odnosniki));
   sprawdz("krok 1: „jak go pobrać od swojego operatora” prowadzi do /jak-pobrac-dane-z-licznika/, pod zdaniem o wyborze pliku", await js(`(() => { const p = document.querySelector('#plik-instrukcja'); const a = p.querySelector('a');
     return p.previousElementSibling.dataset.tekst === 'pliki_wybor' && !document.querySelector('[data-tekst="pliki_wybor_inny"]') &&
       p.textContent === 'Nie masz jeszcze pliku? Zobacz, jak go pobrać od swojego operatora.' && a.textContent === 'jak go pobrać od swojego operatora' && a.getAttribute('href') === '/jak-pobrac-dane-z-licznika/'; })()`));
-  sprawdz("odnośnik zgody poza etykietą pola", await js("!document.querySelector('#zgoda-etykieta a') && document.querySelector('#zgoda-wiecej a').getAttribute('href') === '/prywatnosc/'"));
+  sprawdz("odnośnik zgody poza etykietą pola", await js("!document.querySelector('#zgoda-etykieta a') && document.querySelector('#zgoda-wiecej a').getAttribute('href') === '/prywatnosc/#punkt-3'"));
   sprawdz("zakres przed dodaniem pliku: zakres_pusty", (await tekstEl("#zakres")) === "Zakres pojawi się tu po dodaniu pliku.");
-  sprawdz("stopka: tekst wersji z numerem 0.3.7 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.7. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
+  sprawdz("stopka: tekst wersji z numerem 0.3.8 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.8. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
   const panel = await js(`(() => { const d = document.querySelector('#krok-pliki details.panel');
     return { otwarty: d.open, napis: d.querySelector('summary').textContent, trafia: [...d.querySelectorAll('ul')][1].children.length, ostatni: [...d.querySelectorAll('ul')][1].lastElementChild.textContent }; })()`);
   sprawdz("krok 1: „Co zostaje u Ciebie, a co trafia do nas?” zwinięte, adres e-mail na liście „Trafia do nas”",
@@ -2782,7 +2796,7 @@ async function proba() {
     // Krok 4: dodatkowe dane.
     st = await stanKreatora();
     sprawdz(w("krok 4 „Dodatkowe dane” ze wstępem"), st.krok === 4 && (await tekstEl("#krok-dodatkowe h1")) === "Dodatkowe dane" &&
-      (await tekstEl('[data-tekst="instalacja_wstep"]')) === "Te dane pomogą nam dokładniej opisać wyniki w raporcie. Jeśli nie chcesz ich podawać, przejdź dalej.", JSON.stringify(st));
+      (await tekstEl('[data-tekst="instalacja_wstep"]')) === "Te odpowiedzi nie są obowiązkowe, ale bez nich raport pokaże mniej. Jeśli nie chcesz ich podawać, przejdź dalej.", JSON.stringify(st));
     const opcjeZmian = await js("[...document.querySelectorAll('[data-zmiana] .opcja span')].map(s => s.textContent)");
     sprawdz(w("opcje zmian w nowym brzmieniu"), JSON.stringify(opcjeZmian) === JSON.stringify(["doszła pompa ciepła", "doszedł samochód elektryczny", "rozbudowa instalacji fotowoltaicznej"]), JSON.stringify(opcjeZmian));
     await js(`(() => {
@@ -2897,11 +2911,14 @@ async function proba() {
     sprawdz(w("krok 6 na serwerze próbnym (127.0.0.1): pole adresu, przycisk aktywny, odnośnik do drogi zapasowej, bez wysylka_niedostepna"),
       s6.wysylka && s6.formularz && !s6.zapasowa && s6.niedostepna === false && s6.przycisk === "Wyślij zgłoszenie" && s6.aktywny && s6.pokazZapasowa, JSON.stringify(s6));
     const pole = await js("(() => { const p = document.querySelector('#p-adres'); return [p.type, p.autocomplete, p.inputMode, document.querySelector('label[for=\"p-adres\"]').textContent, document.querySelector('#adres-pomoc').textContent]; })()");
-    sprawdz(w("pole adresu: type=email, autocomplete=email, inputmode=email, etykieta i podpowiedź"), JSON.stringify(pole) === JSON.stringify(["email", "email", "email", "Twój adres e-mail", "Na ten adres wyślemy potwierdzenie i raport. Sprawdź go dokładnie: bez poprawnego adresu nie odpiszemy."]), JSON.stringify(pole));
+    sprawdz(w("pole adresu: type=email, autocomplete=email, inputmode=email, etykieta i podpowiedź"), JSON.stringify(pole) === JSON.stringify(["email", "email", "email", "Twój adres e-mail", "Na ten adres wyślemy potwierdzenie, a w ciągu 10 dni roboczych raport. Sprawdź go dokładnie, bo bez poprawnego adresu nie odpiszemy."]), JSON.stringify(pole));
     sprawdz(w("ramka wysylka_co z numerem zgłoszenia czcionką o stałej szerokości"),
       (await tekstEl("#wysylka-co")) === `Do ProsumentLab trafią pliki przygotowane przez narzędzie (zgłoszenie ${numer}), bez numeru PPE i numeru płatnika, oraz Twój adres e-mail. Plik pobrany od operatora i faktura zostają u Ciebie.` &&
       (await js("document.querySelector('#wysylka-co .numer-zgloszenia')?.textContent")) === numer);
-    sprawdz(w("odnośnik do drogi zapasowej: wysylka_zapasowa_pokaz"), (await tekstEl("#zapasowa-pokaz")) === "Wolę zapisać plik i wysłać go sam");
+    const ai = await js("(() => { const p = document.querySelector('#wysylka-ai'); const a = p.querySelector('a'); return [p.textContent, a.textContent, a.getAttribute('href'), a.target, a.rel]; })()");
+    sprawdz(w("pod ramką: wysylka_ai, odnośnik bez kropki do /prywatnosc/#punkt-2 w nowej karcie"),
+      (await widoczny("#wysylka-ai")) && JSON.stringify(ai) === JSON.stringify([TEKSTY.wysylka_ai, "informacja o przetwarzaniu danych, punkt 2", "/prywatnosc/#punkt-2", "_blank", "noopener noreferrer"]), JSON.stringify(ai));
+    sprawdz(w("odnośnik do drogi zapasowej: wysylka_zapasowa_pokaz"), (await tekstEl("#zapasowa-pokaz")) === "Wolę zapisać plik i wysłać go e-mailem");
     sprawdz(w(`krok 6, ${px} px: bez poziomego przewijania`), await bezPrzewijaniaWPoziomie(px));
     await zrzut(`${wariant}-6-wysylka`);
 
@@ -3072,7 +3089,7 @@ async function proba() {
         href: m.hasAttribute('href'), aria: m.getAttribute('aria-disabled'), wroc: document.querySelector('#zapasowa-wroc').textContent,
         gdzie: document.querySelector('[data-tekst="zapis_gdzie"]').textContent }; })()`);
     sprawdz(w("droga zapasowa: zapasowa_tytul, krok 1 zapis i krok 2 wiadomość, „Napisz nową wiadomość” nieaktywne, zapasowa_wroc; fokus na tytule"),
-      s6.zapasowa && !s6.wysylka && s6.wroc && s6.zapisz && s6.fokus === "zapasowa-tytul" && zapasowa.tytul === "Zapisz plik i wyślij go sam" &&
+      s6.zapasowa && !s6.wysylka && s6.wroc && s6.zapisz && s6.fokus === "zapasowa-tytul" && zapasowa.tytul === "Zapisz plik i wyślij go e-mailem" &&
       JSON.stringify(zapasowa.kroki) === JSON.stringify(["Krok 1. Zapisz plik na tym urządzeniu.", "Krok 2. Napisz wiadomość i dołącz zapisany plik."]) && !zapasowa.href && zapasowa.aria === "true" &&
       zapasowa.wroc === "Wróć do wysyłki przez stronę", JSON.stringify({ s6, zapasowa }));
     const ZAPISANO = `Zapisano plik prosumentlab_${numer}.zip.`;
@@ -3115,7 +3132,7 @@ async function proba() {
         JSON.stringify(zawartosc.map((p) => [p.nazwa, p.metoda, p.skompresowany, p.rozmiar])));
       sprawdz(w("rozmiar w podglądzie równy rozmiarowi zapisanego ZIP-a"), (await tekstEl("#podglad-rozmiar")) === `Rozmiar zgłoszenia: ${rozmiarDoWyswietlenia(bajty.length)}.`, `${await tekstEl("#podglad-rozmiar")} / ${bajty.length} B`);
       const z = JSON.parse(new TextDecoder().decode(zawartosc[0].bajty));
-      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.7"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.7", JSON.stringify(z).slice(0, 200));
+      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.8"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.8", JSON.stringify(z).slice(0, 200));
       const tekstZip = bajty.toString("latin1");
       sprawdz(w("w ZIP-ie nie ma numerów PPE ani płatnika ani nazw plików ani adresu e-mail"), !tekstZip.includes(PPE_FIKCYJNE[0]) && !tekstZip.includes(PLATNICY_FIKCYJNI[0]) && !tekstZip.includes("eLicznik") && !tekstZip.includes(D));
       const fak = JSON.parse(new TextDecoder().decode(zawartosc[1].bajty));
@@ -3183,7 +3200,7 @@ async function proba() {
   let s6 = await stan6();
   sprawdz("inna nazwa serwera: bez pola adresu i przycisku, wysylka_niedostepna, od razu droga zapasowa bez powrotu do wysyłki",
     s6.wysylka && !s6.formularz && !s6.pokazZapasowa && s6.zapasowa && !s6.wroc && s6.zapisz &&
-    s6.niedostepna === "Wysyłka przez stronę działa tylko pod adresem prosumentlab.pl. Zapisz plik i wyślij go sam.", JSON.stringify(s6));
+    s6.niedostepna === "Wysyłka przez stronę działa tylko pod adresem prosumentlab.pl. Zapisz plik i wyślij go e-mailem.", JSON.stringify(s6));
   await zrzut("komputer-9-niedostepna");
   // Funkcja wysyłki sama sprawdza, czy wysyłka jest dostępna: kliknięcie ukrytego, aktywnego
   // przycisku z poprawnym adresem nie wysyła żądania.
@@ -3716,7 +3733,7 @@ async function proba() {
       };
     };
     // Brzmienie wstępu i pomocy o systemie w kroku 2: ogólne, gdy rysunku nie ma; z odsyłaczem do rysunku, gdy jest (w kroku 3 bez sprawdzenia).
-    const brzmienieKroku2 = (st, bezRysunku) => st.wstep === null || (st.wstep === TEKST[bezRysunku ? "faktura_wstep_ogolny" : "faktura_wstep"] &&
+    const brzmienieKroku2 = (st, bezRysunku, pstryk = false) => st.wstep === null || (st.wstep === TEKST[pstryk ? "faktura_wstep_pstryk" : bezRysunku ? "faktura_wstep_ogolny" : "faktura_wstep"] &&
       st.system === TEKST[bezRysunku ? "pomoc_system_ogolny" : "pomoc_system"]);
     // Pomoc o cenie dynamicznej w kroku 3: brzmienie _ogolny, gdy rysunku nie ma (Pstryk, PGE Obrót, Enea); podstawowe, gdy jest.
     const brzmienieCeny = (st, bezRysunku) => st.cenaDynamiczna === null || st.cenaDynamiczna === TEKST[bezRysunku ? "pomoc_cena_dynamiczna_ogolny" : "pomoc_cena_dynamiczna"];
@@ -3731,8 +3748,23 @@ async function proba() {
     for (const n of [2, 3]) {
       const st = await widokKroku(n);
       sprawdz(w(`Pstryk, krok ${n}: rysunek faktury Taurona i numery pól schowane, pomoc, faktura_wstep, pomoc_system i pomoc_cena_dynamiczna bez odsyłacza do rysunku (brzmienie _ogolny), podpowiedzi Pstryka widoczne ze swoim tekstem`),
-        !st.rysunek && !st.numeryWidoczne && st.pomoc === TEKST[n === 2 ? "pomoc_okres_ogolny" : "pomoc_taryfa_ogolny"] && brzmienieKroku2(st, true) && brzmienieCeny(st, true) && podpowiedziSprzedawcy(st, "pstryk"), JSON.stringify(st));
+        !st.rysunek && !st.numeryWidoczne && st.pomoc === TEKST[n === 2 ? "pomoc_okres_ogolny" : "pomoc_taryfa_ogolny"] && brzmienieKroku2(st, true, true) && brzmienieCeny(st, true) && podpowiedziSprzedawcy(st, "pstryk"), JSON.stringify(st));
     }
+    // Uwaga pstryk_rcem: tylko przy Pstryku z RCEm, pod pstryk_system; nie zatrzymuje „Dalej” i nie zmienia odpowiedzi.
+    await naKrok(2);
+    const uwagaRcem = '#krok-faktura [data-tekst="pstryk_rcem"]';
+    for (const odpowiedz of ["net_billing_rce", "nie_wiem", "opusty", "net_billing_rcem"]) {
+      await klik(`input[name="system_rozliczenia"][value="${odpowiedz}"]`);
+      const widac = await widoczny(uwagaRcem);
+      sprawdz(w(`Pstryk, odpowiedź ${odpowiedz}: uwaga pstryk_rcem ${odpowiedz === "net_billing_rcem" ? "widoczna pod pstryk_system" : "schowana"}`),
+        widac === (odpowiedz === "net_billing_rcem") && (!widac || ((await tekstEl(uwagaRcem)) === TEKST.pstryk_rcem && (await js(`document.querySelector('[data-tekst="pstryk_system"]').nextElementSibling.contains(document.querySelector('[data-tekst="pstryk_rcem"]'))`)))), String(widac));
+    }
+    sprawdz(w("Pstryk z RCEm: „Dalej” przechodzi, odpowiedź zostaje"), (await naKrok(3)) && (await js("document.querySelector('input[name=\"system_rozliczenia\"]:checked').value")) === "net_billing_rcem");
+    await naKrok(2);
+    await klik('input[name="sprzedawca"][value="tauron_sprzedaz"]');
+    sprawdz(w("Tauron z RCEm: uwaga pstryk_rcem schowana"), !(await widoczny(uwagaRcem)));
+    await klik('input[name="system_rozliczenia"][value="net_billing_rce"]');
+    await klik('input[name="sprzedawca"][value="pstryk"]');
     await klik('input[name="sprzedawca"][value="tauron_sprzedaz"]');
     for (const n of [3, 2]) {
       const st = await widokKroku(n);
@@ -4315,7 +4347,8 @@ async function proba() {
     await js("document.querySelectorAll('.plik')[0].querySelector('button').click()");
     await poOdczycie();
     t = await teksty();
-    sprawdz(w("po usunięciu pliku z pięcioma miesiącami zostaje siedem: teksty zwykłe (wynik wstępny, nie „bez raportu”)"), zgodne(t, ZWYKLE, true), JSON.stringify(t));
+    sprawdz(w("po usunięciu pliku z pięcioma miesiącami zostaje siedem: teksty zwykłe (wynik wstępny, nie „bez raportu”), w kroku 6 wysylka_adres_pomoc"),
+      zgodne(t, ZWYKLE, true) && t.adres === TEKST.wysylka_adres_pomoc && (await tekstEl("#zakres")).startsWith(TEKST.zakres_wstepny.wiele.replace("{n}", "7").split("{od}")[0]), JSON.stringify(t));
 
     // 5. Układ z importem w silniku: plik PGE za trzy miesiące to „bez raportu” z tekstem zakresu trybu Taurona (zakres_za_krotki).
     await otworz();
@@ -4693,6 +4726,35 @@ async function proba() {
     sprawdz(w("powrót „wstecz” wczytuje stronę od nowa"), nawigacja === "back_forward" && (await js("location.href")) === ADRES, nawigacja);
     sprawdz(w("po powrocie „wstecz”: żaden sprzedawca ani rodzaj ceny nie jest zaznaczony, pole ceny puste"),
       poPowrocie.sprzedawca === "" && poPowrocie.rodzaj === "" && poPowrocie.pola.every((v) => v === ""), JSON.stringify(poPowrocie));
+
+    // Zgoda, pozostałe pola do zaznaczenia, daty i listy wyboru po „wstecz” mają stan początkowy. Wartości ustawiamy
+    // wprost w polach (przeglądarka zapamiętuje to, co w nich jest), a porównujemy ze stanem świeżej strony, bez plików
+    // i po ich dodaniu.
+    const stanPol = async () => JSON.parse(await js(`JSON.stringify([...document.querySelectorAll('input[type=checkbox], input[type=radio], input[type=date], select')]
+      .map((e, i) => [i + ' ' + (e.id || e.name || e.closest('[data-miesiac]')?.dataset.miesiac || e.dataset.akcja), e.type === 'checkbox' || e.type === 'radio' ? e.checked : e.value]))`));
+    const rozne = (a, b) => b.filter((p, i) => JSON.stringify(p) !== JSON.stringify(a[i])).map((p) => `${p[0]}=${p[1]}`);
+    await otworz();
+    const bezPlikow = await stanPol();
+    await ustawPliki([plikDwaMiesiace]);
+    const zPlikami = await stanPol();
+    await js(`(() => { for (const e of document.querySelectorAll('input[type=checkbox]')) { e.disabled = false; e.checked = true; }
+      for (const e of document.querySelectorAll('input[type=date]')) e.value = '2026-01-15';
+      for (const e of document.querySelectorAll('select')) if (e.options.length > 1) e.selectedIndex = e.options.length - 1; })()`);
+    const zmienione = rozne(zPlikami, await stanPol()).map((s) => s.split(" ")[1].split("=")[0]);
+    sprawdz(w("przed wyjściem: zmienione zgoda, potwierdzenie, korekta, „inny okres”, obie daty, listy i zmiany w instalacji"),
+      ["p-zgoda", "p-potwierdzenie", "p-korekta", "p-okres-inny", "p-okres_od", "p-okres_do", "p-okres-lista", "w-operator", "w-odcisk", "okres_miesiac", "magazyn_od", "zmiany-0", "p-zmiana-0", "p-zmiana-2"].every((n) => zmienione.includes(n)), zmienione.join(", "));
+    await otworz(`${ADRES}style.css`);
+    const historiaPol = await strona("Page.getNavigationHistory");
+    const odPowrotuPol = zdarzenia.length;
+    await strona("Page.navigateToHistoryEntry", { entryId: historiaPol.entries[historiaPol.currentIndex - 1].id });
+    if (!await czekajNa(async () => zdarzenia.slice(odPowrotuPol).some((z) => z.method === "Page.loadEventFired"), 15000)) przekroczenia["załadowanie strony"]++;
+    await spokoj(true);
+    sprawdz(w("drugi powrót „wstecz” wczytuje stronę od nowa"), (await js("performance.getEntriesByType('navigation')[0].type")) === "back_forward");
+    const poWstecz = await stanPol();
+    sprawdz(w("po „wstecz”: pola do zaznaczenia, daty i listy w stanie początkowym"), poWstecz.length === bezPlikow.length && rozne(bezPlikow, poWstecz).length === 0, rozne(bezPlikow, poWstecz).join(", "));
+    await ustawPliki([plikDwaMiesiace]);
+    const poDodaniu = await stanPol();
+    sprawdz(w("po „wstecz” i dodaniu pliku: pola jak na świeżej stronie z tym plikiem"), poDodaniu.length === zPlikami.length && rozne(zPlikami, poDodaniu).length === 0, rozne(zPlikami, poDodaniu).join(", "));
   };
   await proba014("komputer", 1280);
   await proba015("komputer", 1280);

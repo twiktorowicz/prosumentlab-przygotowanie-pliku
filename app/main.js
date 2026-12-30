@@ -127,6 +127,15 @@ function dzisiaj() {
 
 // --- Teksty stałe ----------------------------------------------------------------------------
 
+// Tekst z odnośnikiem na końcu, „… Więcej: nazwa dokumentu.”: części przed i po „Więcej: ”, z kropką osobno,
+// bo nie należy do odnośnika. Wszystkie słowa pochodzą z tekstu; „Więcej: ” służy tylko jako znacznik podziału.
+function podzialNaWiecej(tekst) {
+  const podzial = tekst.indexOf("Więcej: ");
+  const reszta = tekst.slice(podzial);
+  const poDwukropku = reszta.indexOf(" ") + 1;
+  return { przed: tekst.slice(0, podzial), etykieta: reszta.slice(0, poDwukropku), fraza: reszta.slice(poDwukropku).replace(/\.$/, ""), kropka: reszta.endsWith(".") ? "." : "" };
+}
+
 function wstawTeksty() {
   for (const e of $$("[data-tekst]")) {
     const wartosc = TEKSTY[e.dataset.tekst];
@@ -137,19 +146,23 @@ function wstawTeksty() {
   for (const r of $$(".rysunek-strony")) r.setAttribute("aria-label", t("faktura_rysunek_opis"));
 
   // Zgoda: odnośnik do informacji o przetwarzaniu danych stoi poza etykietą pola, żeby
-  // dotknięcie go nie zaznaczało zgody.
-  // Wszystkie słowa pochodzą z tekstu zgody; „Więcej: ” służy tylko jako znacznik podziału.
-  const zgoda = t("zgoda");
-  const podzial = zgoda.indexOf("Więcej: ");
-  const reszta = zgoda.slice(podzial);
-  const poDwukropku = reszta.indexOf(" ") + 1;
-  $("#zgoda-etykieta").textContent = zgoda.slice(0, podzial).trimEnd();
+  // dotknięcie go nie zaznaczało zgody. Nowa karta: strona trzyma dane tylko w pamięci, więc przejście
+  // w tej samej karcie skasowałoby wybrane pliki i formularz.
+  const zgoda = podzialNaWiecej(t("zgoda"));
+  $("#zgoda-etykieta").textContent = zgoda.przed.trimEnd();
   $("#zgoda-wiecej").replaceChildren(
-    reszta.slice(0, poDwukropku),
-    // Nowa karta: strona trzyma dane tylko w pamięci, więc przejście w tej samej karcie
-    // skasowałoby wybrane pliki i formularz.
-    el("a", { href: "/prywatnosc/", target: "_blank", rel: "noopener noreferrer", tekst: reszta.slice(poDwukropku).replace(/\.$/, "") }),
-    reszta.endsWith(".") ? "." : "",
+    zgoda.etykieta,
+    el("a", { href: "/prywatnosc/#punkt-3", target: "_blank", rel: "noopener noreferrer", tekst: zgoda.fraza }),
+    zgoda.kropka,
+  );
+
+  // Informacja o narzędziu programistycznym AI: odnośnik zbudowany tak samo, w tym samym zdaniu.
+  const ai = podzialNaWiecej(t("wysylka_ai"));
+  $("#wysylka-ai").replaceChildren(
+    ai.przed,
+    ai.etykieta,
+    el("a", { href: "/prywatnosc/#punkt-2", target: "_blank", rel: "noopener noreferrer", tekst: ai.fraza }),
+    ai.kropka,
   );
 
   $("#numer").replaceChildren(...zdanieZNumerem());
@@ -205,8 +218,9 @@ function zdanieZNumerem(klucz = "numer") {
 
 // --- Pola formularza -------------------------------------------------------------------------
 
-// Każda opcja radio (tu, w liście grup i w index.html) ma autocomplete="off": inaczej przeglądarka po „wstecz”
-// zaznacza ją z poprzedniej wizyty już po starcie strony, a stan formularza o tym nie wie.
+// Każde pole do zaznaczenia, data i lista wyboru (tu, w pozostałych funkcjach i w index.html) ma autocomplete="off":
+// inaczej przeglądarka po „wstecz” przywraca je z poprzedniej wizyty już po starcie strony, a stan formularza o tym
+// nie wie. Zgodę klient zaznacza przy każdym zgłoszeniu. Wyjątek: pola adresu e-mail mają autocomplete="email".
 function zbudujOpcje() {
   for (const pole of $$("[data-opcje]")) {
     const nazwa = pole.dataset.pole;
@@ -231,9 +245,9 @@ function wartoscPola(nazwa) {
 // przeglądarkach). Wartość RRRR-MM powstaje tylko, gdy wybrane są obie części. Lata od bieżącego
 // wstecz do `rokOd`; obie listy puste na starcie.
 function listyMiesiacaIRoku(nazwa, rokOd = ROK_MIN) {
-  const miesiac = el("select", { "aria-label": t("instalacja_miesiac"), "data-czesc": "miesiac" }, el("option", { value: "", tekst: t("instalacja_miesiac") }),
+  const miesiac = el("select", { "aria-label": t("instalacja_miesiac"), "data-czesc": "miesiac", autocomplete: "off" }, el("option", { value: "", tekst: t("instalacja_miesiac") }),
     ...TEKSTY.miesiace_mianownik.map((m, i) => el("option", { value: dwie(i + 1), tekst: m })));
-  const rok = el("select", { "aria-label": t("instalacja_rok"), "data-czesc": "rok" }, ...pozycjeLat(rokOd));
+  const rok = el("select", { "aria-label": t("instalacja_rok"), "data-czesc": "rok", autocomplete: "off" }, ...pozycjeLat(rokOd));
   return el("div", { klasa: "miesiac-rok", "data-miesiac": nazwa, "data-rok-od": String(rokOd) }, miesiac, rok);
 }
 
@@ -492,7 +506,7 @@ function zbudujZmiany() {
         el("p", { klasa: "blad", hidden: true })));
     }
     return el("div", { klasa: "zmiana", "data-zmiana": String(i), "data-rodzaj": rodzaj },
-      el("label", { klasa: "opcja" }, el("input", { type: "checkbox", id }), el("span", { tekst: etykieta })),
+      el("label", { klasa: "opcja" }, el("input", { type: "checkbox", id, autocomplete: "off" }), el("span", { tekst: etykieta })),
       el("div", { klasa: "zmiana-szczegoly", hidden: true }, ...szczegoly),
       el("p", { klasa: "blad", hidden: true }),
       el("p", { klasa: "uwaga", hidden: true }),
@@ -776,7 +790,7 @@ function wpisPliku(i) {
 // wybranej z góry.
 function poleOperatora() {
   const id = "operator-pliku";
-  const lista = el("select", { id, "data-akcja": "operator", "data-fokus": id, "aria-describedby": "operator-pomoc" },
+  const lista = el("select", { id, autocomplete: "off", "data-akcja": "operator", "data-fokus": id, "aria-describedby": "operator-pomoc" },
     el("option", { value: "", selected: operatorKlienta === "" }),
     ...OPERATORZY.map((o) => el("option", { value: o, tekst: TEKSTY.opcje_operator[o], selected: o === operatorKlienta })));
   return el("div", { klasa: "pole-operatora" },
@@ -790,7 +804,7 @@ function poleJednostki(plik, v) {
   const id = `jednostka-${plik.id}`;
   return el("div", { klasa: "pole-operatora" },
     el("label", { for: id, tekst: t("ogolny_jednostka") }),
-    el("select", { id, "data-akcja": "jednostka", "data-plik": String(plik.id), "data-fokus": id },
+    el("select", { id, autocomplete: "off", "data-akcja": "jednostka", "data-plik": String(plik.id), "data-fokus": id },
       ...JEDNOSTKI.map((j) => el("option", { value: j, tekst: TEKSTY.opcje_jednostka[j], selected: j === v.jednostka.wartosc }))));
 }
 
@@ -804,6 +818,7 @@ function wierszKolumny(plik, r) {
   const pole = el("input", {
     type: "checkbox",
     id: `kol-${id}`,
+    autocomplete: "off",
     ...dane,
     "data-akcja": "kolumna",
     "data-fokus": `kol-${id}`,
@@ -819,7 +834,7 @@ function wierszKolumny(plik, r) {
     const idRoli = `rola-${id}`;
     tresc.push(el("div", { klasa: "kol-rola" },
       el("label", { for: idRoli, tekst: t("ogolny_rola_etykieta") }),
-      el("select", { id: idRoli, ...dane, "data-akcja": "rola", "data-fokus": idRoli },
+      el("select", { id: idRoli, ...dane, autocomplete: "off", "data-akcja": "rola", "data-fokus": idRoli },
         ...ROLE.map((rola) => el("option", { value: rola, tekst: TEKSTY.opcje_rola[rola], selected: rola === r.rola })))));
   }
   if (r.probka.length > 0) tresc.push(el("div", { klasa: "kol-wartosci", tekst: r.probka.join(" · ") }));
@@ -1862,10 +1877,12 @@ function rysunekWidoczny() {
 // oraz podpowiedzi, które odsyłają do numerów na rysunku (data-tekst-bez-rysunku: brzmienie _ogolny, gdy rysunku
 // nie ma). Brzmienie elementu wybiera jedna pętla i jedna funkcja (kluczBrzmienia): wstęp faktury i pomoc o
 // systemie rozliczenia mają oba atrybuty i biorą brzmienie _ogolny, gdy tryb jest ogólny ALBO rysunku nie ma.
+// Przy Pstryku wstęp faktury bierze brzmienie _pstryk (data-tekst-pstryk), w każdym trybie.
 function ustawTrybStrony() {
   const ogolny = zestaw.tryb === "ogolny";
   const bezRysunku = !rysunekWidoczny();
-  for (const e of $$("[data-tekst-ogolny], [data-tekst-bez-rysunku]")) e.textContent = TEKSTY[kluczBrzmienia(e.dataset, { ogolny, bezRysunku })];
+  const pstryk = wybrane("sprzedawca") === "pstryk";
+  for (const e of $$("[data-tekst-ogolny], [data-tekst-bez-rysunku]")) e.textContent = TEKSTY[kluczBrzmienia(e.dataset, { ogolny, bezRysunku, pstryk })];
   $("#wysylka-co").replaceChildren(...zdanieZNumerem(ogolny ? "wysylka_co_ogolny" : "wysylka_co"));
   pokaz($("#ogolny-potwierdzenie-blok"), zestawNieznanegoUkladu(zestaw));
   // Pole potwierdzenia tylko przy pliku o nieznanym układzie: pliki układów rozpoznanych mają stałe kolumny
@@ -2011,6 +2028,10 @@ function pokazWysylkeWiadomosci() {
   bez.textContent = bezPotwierdzenia ?? "";
   pokaz(bez, bezPotwierdzenia !== null && !wyslana);
   $("#w-wroc").disabled = wysylkaTrwa;
+  // Zdanie o tym, co trafi do nas, wspomina opis układu pliku tylko wtedy, gdy pole zgody na niego da się zaznaczyć
+  // (jest widoczne i aktywne).
+  const opisDoWyboru = probowane.length > 0 && !$("#w-odcisk").disabled;
+  $("#wiadomosc-co").textContent = t(opisDoWyboru ? "komentarz_tylko_co_opis" : "komentarz_tylko_co");
 }
 
 // Wejście na ekran wiadomości z kroku 1 (przycisk pod wyborem plików albo pod tekstem odrzucenia).

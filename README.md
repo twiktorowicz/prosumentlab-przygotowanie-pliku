@@ -158,7 +158,9 @@ nim napis „Krok 2 z 6” i pasek postępu.
    rozpoznanego ma kartę bez listy kolumn), a pod odrzuconym plikiem odnośnik do wiadomości bez
    pliku.
 2. **Faktura:** sposób rozliczenia energii oddanej, sprzedawca, miesiąc faktury i korekta,
-   z rysunkiem faktury z numerami pól.
+   z rysunkiem faktury z numerami pól. Po wyborze Pstryka wstęp kroku nie mówi o rysunku ani
+   o fakturze rozliczeniowej, a przy odpowiedzi z miesięczną ceną (RCEm) pod pytaniem o rozliczenie
+   stoi uwaga, która nie zatrzymuje „Dalej”.
 3. **Cena energii:** rodzaj ceny, rodzaj umowy (przy cenie stałej), grupa taryfowa z listą zależną
    od operatora, ceny z nazwami stref z taryfy i nieobowiązkowe opłaty stałe. Kwota wpisana jako
    cena stała, średnia cena dynamiczna albo cena stała Pstryka nie przechodzi do pola o innym
@@ -181,7 +183,9 @@ nim napis „Krok 2 z 6” i pasek postępu.
 5. **Sprawdzenie i zgoda:** podgląd plików zgłoszenia z rozmiarem ZIP-a, potwierdzenie podglądu
    (tryb ogólny, tylko plik o nieznanym układzie), nieobowiązkowe uwagi, zgoda na przypadek
    testowy i numer zgłoszenia.
-6. **Wysyłka:** adres e-mail i przycisk „Wyślij zgłoszenie” albo droga zapasowa.
+6. **Wysyłka:** adres e-mail i przycisk „Wyślij zgłoszenie” albo droga zapasowa. Pod ramką z tym,
+   co trafi do nas, stoi informacja o narzędziu programistycznym AI z odnośnikiem do punktu 2
+   informacji o przetwarzaniu danych.
 
 Przy sprzedawcach Pstryk, PGE Obrót i Enea narzędzie pokazuje przy polach, gdzie szukać danych na
 fakturze tego sprzedawcy. Rysunek faktury Taurona pokazuje tylko wtedy, gdy sprzedawca nie jest
@@ -192,7 +196,9 @@ nie odsyłają do jego numerów. Przy cenie dynamicznej przyjmuje cenę ujemną.
 braku danych z faktury, bez których nie przygotujemy raportu. „Wstecz” niczego nie sprawdza
 i niczego nie kasuje. Przycisk „wstecz” przeglądarki nie zmienia kroku. Dopóki są wczytane pliki,
 a zgłoszenie z aktualnymi danymi nie zostało wysłane ani zapisane, przeglądarka pyta przed
-opuszczeniem strony.
+opuszczeniem strony. Po powrocie na stronę przyciskiem „wstecz” przeglądarki pola do zaznaczenia
+(także zgoda), daty i listy wyboru mają stan początkowy (`autocomplete="off"`), więc zgodę
+zaznaczasz przy każdym zgłoszeniu. Pola adresu e-mail przeglądarka może podpowiadać.
 
 ## Wysyłka zgłoszenia
 
@@ -228,7 +234,7 @@ opuszczeniem strony.
 
 ## Droga zapasowa: zapis pliku i wiadomość
 
-Pod przyciskiem wysyłki jest „Wolę zapisać plik i wysłać go sam”. Droga ma dwa kroki: zapis ZIP-a
+Pod przyciskiem wysyłki jest „Wolę zapisać plik i wysłać go e-mailem”. Droga ma dwa kroki: zapis ZIP-a
 na urządzeniu pod nazwą `prosumentlab_<numer>.zip` i „Napisz nową wiadomość”, czyli odnośnik
 `mailto:` do raporty@prosumentlab.pl z numerem zgłoszenia w temacie. Plik dołączasz sam:
 wiadomość otwiera się bez załącznika i jest aktywna dopiero po zapisie. Po zmianie danych
@@ -260,6 +266,8 @@ z sześcioma seriami ma niecałe 53 000 wierszy).
 - Narzędzie działa w Twojej przeglądarce. Wysyła tylko zgłoszenie albo wiadomość, do nas, i dopiero
   po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do żadnej usługi AI.
   Możesz to sprawdzić w kodzie albo w karcie sieci w narzędziach przeglądarki.
+- Gdy przygotowujemy raport i sprawdzamy obliczenia, możemy używać narzędzia programistycznego AI.
+  Narzędzie mówi o tym pod ramką w kroku 6, przed przyciskiem wysyłki.
 - Co dzieje się z plikiem ZIP, który wyślesz przez stronę albo mailem, opisuje informacja
   o przetwarzaniu danych: https://prosumentlab.pl/prywatnosc/ (punkt 2).
 
@@ -371,7 +379,8 @@ z atrapą przyjmowania zgłoszeń, a potem przechodzi narzędzie na plikach z ge
   (numery pól i podpowiedzi z odwołaniem do rysunku) albo bez niego (bez numerów i bez
   odwołań), plik, którego przeglądarka nie dała odczytać;
 - pamięć odpowiedzi o cenie energii (kwoty, rodzaj ceny i rodzaj umowy po zmianie sprzedawcy,
-  taryfy i operatora) i powrót na stronę przyciskiem „wstecz” bez odpowiedzi z poprzedniej wizyty;
+  taryfy i operatora) i powrót na stronę przyciskiem „wstecz” bez odpowiedzi z poprzedniej wizyty,
+  także bez zgody, zaznaczeń, dat i wyborów z list;
 - wiadomość bez pliku: pusta i za długa wiadomość, opis układu za zgodą, nowy numer przy każdej
   próbie, ZIP z dwoma plikami;
 - nowe pola kroków 3 i 4 (rodzaj umowy, produkcja z okresem i zdanie o okresie z plików, które
@@ -385,9 +394,11 @@ Sprawdza też, że strona nie wysyła żadnego zapytania poza własne pliki i `P
 `/zgloszenie/`, nie pisze błędów w konsoli i niczego nie zostawia w przeglądarce. Nie należy do
 `node --test`, bo wymaga zainstalowanej przeglądarki.
 
-Próba czeka na stan strony, a nie na stałe przerwy, więc pełna próba trwa lokalnie około minuty.
-Ponad połowę tego czasu próba zostawia celowo: odliczanie przy braku odpowiedzi na dwóch szerokościach,
-odpowiedzi „brak-odpowiedzi” z limitem skróconym do 2 s i przygotowanie plików na starcie. W CI nadal biegną dwa zadania `proba-przegladarki`, po jednym na część (`--czesc kreator`
+Próba czeka na stan strony, a nie na stałe przerwy. Przy obu częściach uruchomionych równolegle na
+komputerze część `kreator` trwała około 95 s, a `ogolna` około 65 s; pełna próba bez `--czesc` biegnie
+po kolei, więc trwa dłużej. Część tego czasu próba zostawia celowo: odliczanie przy braku odpowiedzi
+na dwóch szerokościach, odpowiedzi „brak-odpowiedzi” z limitem skróconym do 2 s i przygotowanie
+plików na starcie. W CI nadal biegną dwa zadania `proba-przegladarki`, po jednym na część (`--czesc kreator`
 i `--czesc ogolna`). Każde ma własne końcowe sprawdzenie sieci, konsoli i pamięci przeglądarki
 i używa Chrome z obrazu runnera, bez `--no-sandbox`. Na końcu skrypt wypisuje liczbę sprawdzeń
 i czas próby.
@@ -469,7 +480,7 @@ więc wysyłka przez stronę jest tam niedostępna, a krok 6 pokazuje od razu dr
      wysyłania;
    - wróć do kroku 1 i dodaj `dwa_punkty.csv`: plik dostaje komunikat o kilku punktach poboru,
      a „Dalej” jest zatrzymane; po usunięciu pliku kreator znów działa;
-   - otwórz odnośnik w zgodzie (`/prywatnosc/`) i odnośnik „jak go pobrać od swojego operatora” w kroku 1
+   - otwórz odnośnik w zgodzie (`/prywatnosc/#punkt-3`) i odnośnik „jak go pobrać od swojego operatora” w kroku 1
      (`/jak-pobrac-dane-z-licznika/`): każdy otwiera się w nowej karcie (na serwerze lokalnym
      ze stroną błędu 404), a dane na stronie narzędzia zostają.
 7. Zatrzymaj serwer (Ctrl+C) i usuń pliki próbne z telefonu.

@@ -202,14 +202,16 @@ export function rysunekFakturyWidoczny({ tryb, operator, sprzedawca }) {
 }
 
 // Klucz tekstu dla elementu strony z atrybutami `data-tekst` (brzmienie podstawowe), `data-tekst-ogolny`
-// (brzmienie dla trybu ogólnego) i `data-tekst-bez-rysunku` (brzmienie bez odsyłacza do rysunku faktury).
-// Pierwszy argument to `dataset` elementu (tekst, tekstOgolny, tekstBezRysunku). Jeden wybór z obu
-// warunków, a nie dwie osobne pętle po atrybutach: druga pętla nadpisałaby pierwszą i tryb ogólny z
+// (brzmienie dla trybu ogólnego), `data-tekst-bez-rysunku` (brzmienie bez odsyłacza do rysunku faktury)
+// i `data-tekst-pstryk` (brzmienie po wyborze Pstryka; wygrywa z pozostałymi, w każdym trybie).
+// Pierwszy argument to `dataset` elementu (tekst, tekstOgolny, tekstBezRysunku, tekstPstryk). Jeden wybór z
+// wszystkich warunków, a nie osobne pętle po atrybutach: druga pętla nadpisałaby pierwszą i tryb ogólny z
 // widocznym rysunkiem wróciłby do brzmienia podstawowego. Element z samym `data-tekst-ogolny` zależy
 // tylko od trybu, element z samym `data-tekst-bez-rysunku` tylko od rysunku, a element z obydwoma
 // (wstęp faktury, pomoc o systemie rozliczenia) bierze brzmienie ogólne, gdy tryb jest ogólny ALBO
 // rysunku nie ma. Przy różnych kluczach w obu atrybutach pierwszeństwo ma tryb ogólny.
-export function kluczBrzmienia(dataset, { ogolny, bezRysunku }) {
+export function kluczBrzmienia(dataset, { ogolny, bezRysunku, pstryk }) {
+  if (pstryk && dataset.tekstPstryk) return dataset.tekstPstryk;
   if (ogolny && dataset.tekstOgolny) return dataset.tekstOgolny;
   if (bezRysunku && dataset.tekstBezRysunku) return dataset.tekstBezRysunku;
   return dataset.tekst;

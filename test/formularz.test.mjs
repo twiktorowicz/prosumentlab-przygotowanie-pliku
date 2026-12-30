@@ -1024,6 +1024,17 @@ test("kluczBrzmienia: _ogolny dla trybu ogólnego albo schowanego rysunku, bez n
   assert.equal(kluczBrzmienia({ tekst: "d" }, { ogolny: true, bezRysunku: true }), "d");
 });
 
+test("kluczBrzmienia: przy Pstryku brzmienie _pstryk ma pierwszeństwo przed trybem ogólnym i rysunkiem", () => {
+  const dataset = { tekst: "a", tekstOgolny: "a_ogolny", tekstBezRysunku: "a_ogolny", tekstPstryk: "a_pstryk" };
+  for (const ogolny of [false, true]) {
+    for (const bezRysunku of [false, true]) assert.equal(kluczBrzmienia(dataset, { ogolny, bezRysunku, pstryk: true }), "a_pstryk");
+  }
+  assert.equal(kluczBrzmienia(dataset, { ogolny: false, bezRysunku: false, pstryk: false }), "a");
+  assert.equal(kluczBrzmienia(dataset, { ogolny: false, bezRysunku: true, pstryk: false }), "a_ogolny");
+  // Element bez brzmienia dla Pstryka wybiera jak dotąd.
+  assert.equal(kluczBrzmienia({ tekst: "b", tekstOgolny: "b_ogolny" }, { ogolny: true, bezRysunku: true, pstryk: true }), "b_ogolny");
+});
+
 test("braki okresu w komunikacie: przy miesiącu z listy jedna nazwa „miesiąc faktury”, przy datach te, których brakuje", () => {
   const BRAKI = ["sprzedawca", "okres_od", "okres_do", "rodzaj_ceny"];
   assert.deepEqual(brakiDoKomunikatu(BRAKI, false), ["sprzedawca", "okres_miesiac", "rodzaj_ceny"]);

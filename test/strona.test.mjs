@@ -68,7 +68,7 @@ test("pomocnicze testu: wycinanie funkcji i atrybutów odnośników działa na t
 // otwiera program poczty, a nie kartę (tak jak „Napisz nową wiadomość” w index.html).
 test("odnośniki otwierają się w nowej karcie, żeby nie skasować danych z pamięci strony", () => {
   const odnosniki = atrybutyOdnosnikow().filter((a) => /href:/.test(a) && !/download/.test(a) && !/href: mailto\b/.test(a));
-  assert.equal(odnosniki.length, 3, "odnośnik zgody, instrukcji pobrania i repozytorium");
+  assert.equal(odnosniki.length, 4, "odnośniki zgody, narzędzia AI, instrukcji pobrania i repozytorium");
   for (const a of odnosniki) {
     assert.match(a, /target:\s*"_blank"/, a);
     assert.match(a, /rel:\s*"noopener noreferrer"/, a);
@@ -156,12 +156,12 @@ test("rysunek faktury: jeden warunek widoczności rysunku steruje rysunkiem, num
   assert.match(tryb, /for \(const n of \$\$\("\.nr"\)\) pokaz\(n, !bezRysunku\);/);
   // Brzmienia: jedna pętla po elementach z którymkolwiek z dwóch atrybutów i jeden wybór klucza (kluczBrzmienia),
   // bez osobnych pętli po data-tekst-ogolny i data-tekst-bez-rysunku, z których druga nadpisałaby pierwszą.
-  assert.match(tryb, /for \(const e of \$\$\("\[data-tekst-ogolny\], \[data-tekst-bez-rysunku\]"\)\) e\.textContent = TEKSTY\[kluczBrzmienia\(e\.dataset, \{ ogolny, bezRysunku \}\)\];/);
+  assert.match(tryb, /for \(const e of \$\$\("\[data-tekst-ogolny\], \[data-tekst-bez-rysunku\]"\)\) e\.textContent = TEKSTY\[kluczBrzmienia\(e\.dataset, \{ ogolny, bezRysunku, pstryk \}\)\];/);
   assert.equal(tryb.split("tekstBezRysunku").length - 1, 0, "atrybuty czyta tylko kluczBrzmienia");
   assert.equal(tryb.split("tekstOgolny").length - 1, 0, "atrybuty czyta tylko kluczBrzmienia");
   // Wstęp faktury i pomoc o systemie rozliczenia mają oba atrybuty z tym samym brzmieniem _ogolny.
   for (const klucz of ["faktura_wstep", "pomoc_system"]) {
-    assert.match(HTML, new RegExp(`<p data-tekst="${klucz}" data-tekst-ogolny="${klucz}_ogolny" data-tekst-bez-rysunku="${klucz}_ogolny"></p>`), klucz);
+    assert.match(HTML, new RegExp(`<p data-tekst="${klucz}" data-tekst-ogolny="${klucz}_ogolny" data-tekst-bez-rysunku="${klucz}_ogolny"(?: data-tekst-pstryk="${klucz}_pstryk")?></p>`), klucz);
   }
   // Pomoc o cenie dynamicznej: oba atrybuty z tym samym brzmieniem _ogolny, obok warunku rodzaju ceny (przy innym
   // sprzedawcy niż Tauron Sprzedaż zdanie o fakturze Taurona stałoby obok podpowiedzi o fakturze tego sprzedawcy).
@@ -321,12 +321,35 @@ test("stan ceny: przy zmianie sprzedawcy albo rodzaju ceny przejście w module, 
   assert.match(funkcja("zbudujPolaCen"), /zapamietajCeny\(\);[\s\S]*narysujPole\(stanCeny\)/);
 });
 
-test("opcje typu radio mają autocomplete=off, w HTML i w kodzie (po „wstecz” przeglądarka nie zaznacza ich z poprzedniej wizyty)", () => {
-  const wHtml = HTML.match(/<input\b[^>]*type="radio"[^>]*>/g) ?? [];
-  assert.equal(wHtml.length, 2);
-  for (const opcja of wHtml) assert.match(opcja, / autocomplete="off"/);
-  const wKodzie = KOD.match(/el\("input", \{ type: "radio",[^}]*\}/g) ?? [];
-  assert.equal(wKodzie.length, 2);
-  assert.equal(KOD.match(/\bradio\b/g).length, wKodzie.length, "każda opcja radio w kodzie powstaje przez el(\"input\", …)");
-  for (const opcja of wKodzie) assert.match(opcja, /autocomplete: "off"/);
+// Po „wstecz” przeglądarka przywraca stan pól już po starcie strony, a formularz o tym nie wie, więc każde pole
+// do zaznaczenia, data i lista wyboru ma autocomplete="off" (także te tworzone w main.js).
+test("pola do zaznaczenia, daty i listy wyboru mają autocomplete=off, w HTML i w kodzie", () => {
+  const wHtml = HTML.match(/<input\b[^>]*type="(?:radio|checkbox|date)"[^>]*>|<select\b[^>]*>/g) ?? [];
+  assert.equal(wHtml.length, 12, "dwa radia, cztery pola do zaznaczenia i potwierdzenie/zgoda, dwie daty, trzy listy");
+  for (const pole of wHtml) assert.match(pole, / autocomplete="off"/, pole);
+  // Wywołania el("input", { … }) i el("select", { … }) z main.js, z całym obiektem atrybutów.
+  const wKodzie = [...KOD.matchAll(/el\("(input|select)",\s*\{[\s\S]*?\}(?=[,)])/g)].map((m) => ({ znacznik: m[1], atrybuty: m[0] }));
+  assert.equal(wKodzie.length, KOD.match(/el\("(?:input|select)"/g).length);
+  const wrazliwe = wKodzie.filter((p) => p.znacznik === "select" || /type: "(?:radio|checkbox|date)"/.test(p.atrybuty));
+  assert.equal(wrazliwe.length, 9);
+  for (const p of wrazliwe) assert.match(p.atrybuty, /autocomplete: "off"/, p.atrybuty);
+  for (const rodzaj of ["radio", "checkbox"]) {
+    assert.equal(KOD.match(new RegExp(`type: "${rodzaj}"`, "g")).length, wrazliwe.filter((p) => p.atrybuty.includes(`type: "${rodzaj}"`)).length, rodzaj);
+  }
+  // Wyjątek: oba pola adresu e-mail zostają przy podpowiadaniu adresu.
+  for (const id of ["p-adres", "w-adres"]) assert.match(HTML, new RegExp(`<input type="email" id="${id}" autocomplete="email"`));
+});
+
+test("wersja 0.3.8: wstęp kroku 2 przy Pstryku wybiera kluczBrzmienia, a uwaga pstryk_rcem stoi pod pstryk_system z dwoma warunkami", () => {
+  assert.match(HTML, /<p data-tekst="faktura_wstep" data-tekst-ogolny="faktura_wstep_ogolny" data-tekst-bez-rysunku="faktura_wstep_ogolny" data-tekst-pstryk="faktura_wstep_pstryk"><\/p>/);
+  assert.match(funkcja("ustawTrybStrony"), /const pstryk = wybrane\("sprzedawca"\) === "pstryk";/);
+  assert.equal(funkcja("ustawTrybStrony").split("tekstPstryk").length - 1, 0, "atrybuty czyta tylko kluczBrzmienia");
+  assert.match(HTML, /<p class="podpowiedz" data-tekst="pstryk_system" data-warunek="sprzedawca=pstryk" hidden><\/p>\s*<div data-warunek="sprzedawca=pstryk" hidden>\s*<p class="uwaga" data-tekst="pstryk_rcem" data-warunek="system_rozliczenia=net_billing_rcem" hidden><\/p>\s*<\/div>/);
+});
+
+test("wersja 0.3.8: podpowiedzi mocy i ceny oferty są podpięte do pól, a wysylka_ai stoi pod ramką wysylka-co", () => {
+  for (const [pole, id, klucz] of [["p-moc_pv_kwp", "moc-pomoc", "instalacja_moc_pomoc"], ["p-oferta_magazyn_cena_brutto_zl", "oferta-cena-pomoc", "instalacja_oferta_cena_pomoc"]]) {
+    assert.match(HTML, new RegExp(`<input type="text" id="${pole}"[^>]* aria-describedby="${id}">\\s*<p class="podpowiedz" id="${id}" data-tekst="${klucz}"></p>`), klucz);
+  }
+  assert.match(HTML, /<p class="ramka" id="wysylka-co"><\/p>\s*<p class="podpowiedz" id="wysylka-ai"><\/p>/);
 });

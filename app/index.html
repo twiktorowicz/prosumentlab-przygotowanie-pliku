@@ -49,7 +49,7 @@
   <section class="krok" id="krok-faktura" data-krok="2" hidden>
     <h1 tabindex="-1" data-tekst="krok_faktura"></h1>
     <p class="blad kreator-komunikat" tabindex="-1" role="alert" hidden></p>
-    <p data-tekst="faktura_wstep" data-tekst-ogolny="faktura_wstep_ogolny" data-tekst-bez-rysunku="faktura_wstep_ogolny"></p>
+    <p data-tekst="faktura_wstep" data-tekst-ogolny="faktura_wstep_ogolny" data-tekst-bez-rysunku="faktura_wstep_ogolny" data-tekst-pstryk="faktura_wstep_pstryk"></p>
     <details class="rysunek-pokaz">
       <summary data-tekst="faktura_rysunek_pokaz"></summary>
       <figure class="rysunek">
@@ -72,6 +72,9 @@
       <div class="opcje"></div>
       <p class="uwaga" data-tekst="faktura_opusty" data-tekst-bez-raportu="faktura_opusty_za_krotko" data-warunek="system_rozliczenia=opusty" hidden></p>
       <p class="podpowiedz" data-tekst="pstryk_system" data-warunek="sprzedawca=pstryk" hidden></p>
+      <div data-warunek="sprzedawca=pstryk" hidden>
+        <p class="uwaga" data-tekst="pstryk_rcem" data-warunek="system_rozliczenia=net_billing_rcem" hidden></p>
+      </div>
       <p class="blad" hidden></p>
     </fieldset>
 
@@ -94,7 +97,7 @@
 
       <fieldset class="pole" data-pole="okres_miesiac">
         <legend><span class="nr" aria-hidden="true">2</span><span data-tekst="faktura_miesiac"></span></legend>
-        <select id="p-okres-lista" aria-describedby="faktura-miesiac-pomoc" hidden></select>
+        <select id="p-okres-lista" aria-describedby="faktura-miesiac-pomoc" hidden autocomplete="off"></select>
         <div class="miesiac-rok" data-miesiac="okres_miesiac"></div>
         <p class="podpowiedz" id="faktura-miesiac-pomoc" data-tekst="faktura_miesiac_pomoc" hidden></p>
         <p class="blad" hidden></p>
@@ -102,16 +105,16 @@
       <div class="pole-para" id="okres-daty" hidden>
         <div class="pole" data-pole="okres_od">
           <label for="p-okres_od"><span class="nr" aria-hidden="true">2</span><span data-tekst="faktura_okres_od"></span></label>
-          <input type="date" id="p-okres_od" min="2010-01-01" max="2099-12-31">
+          <input type="date" id="p-okres_od" min="2010-01-01" max="2099-12-31" autocomplete="off">
           <p class="blad" hidden></p>
         </div>
         <div class="pole" data-pole="okres_do">
           <label for="p-okres_do"><span class="nr" aria-hidden="true">2</span><span data-tekst="faktura_okres_do"></span></label>
-          <input type="date" id="p-okres_do" min="2010-01-01" max="2099-12-31">
+          <input type="date" id="p-okres_do" min="2010-01-01" max="2099-12-31" autocomplete="off">
           <p class="blad" hidden></p>
         </div>
       </div>
-      <label class="opcja"><input type="checkbox" id="p-okres-inny"><span data-tekst="faktura_inny_okres"></span></label>
+      <label class="opcja"><input type="checkbox" id="p-okres-inny" autocomplete="off"><span data-tekst="faktura_inny_okres"></span></label>
       <details class="pomoc">
         <summary data-tekst="co_to_znaczy"></summary>
         <p data-tekst="pomoc_okres" data-tekst-bez-rysunku="pomoc_okres_ogolny"></p>
@@ -120,7 +123,7 @@
       <p class="uwaga" id="faktura-poza-zakresem" data-tekst="faktura_r_poza_zakresem" hidden></p>
 
       <div class="pole" data-pole="rodzaj_faktury">
-        <label class="opcja"><span class="nr" aria-hidden="true">1</span><input type="checkbox" id="p-korekta"><span data-tekst="faktura_korekta_pole"></span></label>
+        <label class="opcja"><span class="nr" aria-hidden="true">1</span><input type="checkbox" id="p-korekta" autocomplete="off"><span data-tekst="faktura_korekta_pole"></span></label>
         <p class="podpowiedz" id="korekta-podpowiedz" data-tekst="faktura_korekta" hidden></p>
         <p class="blad" hidden></p>
       </div>
@@ -265,7 +268,8 @@
 
     <div class="pole" data-pole="moc_pv_kwp">
       <label for="p-moc_pv_kwp" data-tekst="instalacja_moc"></label>
-      <input type="text" id="p-moc_pv_kwp" inputmode="decimal" autocomplete="off">
+      <input type="text" id="p-moc_pv_kwp" inputmode="decimal" autocomplete="off" aria-describedby="moc-pomoc">
+      <p class="podpowiedz" id="moc-pomoc" data-tekst="instalacja_moc_pomoc"></p>
       <p class="blad" hidden></p>
     </div>
 
@@ -278,7 +282,7 @@
     </div>
     <div class="pole" data-pole="produkcja_okres">
       <label for="p-produkcja_okres" data-tekst="instalacja_produkcja_okres"></label>
-      <select id="p-produkcja_okres"></select>
+      <select id="p-produkcja_okres" autocomplete="off"></select>
       <p class="blad" hidden></p>
     </div>
 
@@ -307,7 +311,8 @@
       </div>
       <div class="pole" data-pole="oferta_magazyn_cena_brutto_zl">
         <label for="p-oferta_magazyn_cena_brutto_zl" data-tekst="instalacja_oferta_cena"></label>
-        <input type="text" id="p-oferta_magazyn_cena_brutto_zl" inputmode="numeric" autocomplete="off">
+        <input type="text" id="p-oferta_magazyn_cena_brutto_zl" inputmode="numeric" autocomplete="off" aria-describedby="oferta-cena-pomoc">
+        <p class="podpowiedz" id="oferta-cena-pomoc" data-tekst="instalacja_oferta_cena_pomoc"></p>
         <p class="uwaga" id="oferta-nietypowa" data-tekst="instalacja_oferta_nietypowa" hidden></p>
         <p class="blad" hidden></p>
       </div>
@@ -329,12 +334,12 @@
     <div id="ogolny-potwierdzenie-blok" hidden>
       <p data-tekst="ogolny_co_dalej"></p>
       <div class="zgoda" id="ogolny-potwierdzenie-pole">
-        <input type="checkbox" id="p-potwierdzenie">
+        <input type="checkbox" id="p-potwierdzenie" autocomplete="off">
         <label for="p-potwierdzenie" data-tekst="ogolny_potwierdzenie"></label>
       </div>
     </div>
     <div class="zgoda">
-      <input type="checkbox" id="p-zgoda">
+      <input type="checkbox" id="p-zgoda" autocomplete="off">
       <label for="p-zgoda" id="zgoda-etykieta"></label>
       <span id="zgoda-wiecej"></span>
     </div>
@@ -363,6 +368,7 @@
           <p class="blad" id="adres-blad" data-tekst="wysylka_adres_blad" role="alert" hidden></p>
         </div>
         <p class="ramka" id="wysylka-co"></p>
+        <p class="podpowiedz" id="wysylka-ai"></p>
         <p class="uwaga" id="wysylka-komunikat" role="alert" hidden></p>
         <button type="button" class="przycisk" id="wyslij" data-tekst="wysylka_przycisk"></button>
         <p class="podpowiedz" id="wysylka-czekanie" hidden></p>
@@ -412,7 +418,7 @@
       <div id="wiadomosc-pola">
         <div class="pole" data-pole="operator_wiadomosc">
           <label for="w-operator" data-tekst="ogolny_operator"></label>
-          <select id="w-operator" data-akcja="w-operator" aria-describedby="w-operator-pomoc"></select>
+          <select id="w-operator" data-akcja="w-operator" aria-describedby="w-operator-pomoc" autocomplete="off"></select>
           <p class="podpowiedz" id="w-operator-pomoc" data-tekst="ogolny_operator_pomoc"></p>
         </div>
         <div class="pole pole-komentarz" data-pole="komentarz_wiadomosc">
@@ -422,7 +428,7 @@
           <p class="blad" id="w-komentarz-blad" role="alert" hidden></p>
         </div>
         <div class="ramka" id="wiadomosc-odcisk" hidden>
-          <label class="opcja-zgody"><input type="checkbox" id="w-odcisk" disabled><span data-tekst="komentarz_odcisk"></span></label>
+          <label class="opcja-zgody"><input type="checkbox" id="w-odcisk" disabled autocomplete="off"><span data-tekst="komentarz_odcisk"></span></label>
           <button type="button" class="przycisk-tekstowy" id="w-odcisk-pokaz" data-tekst="komentarz_odcisk_pokaz" aria-expanded="false" aria-controls="w-odcisk-tresc"></button>
           <pre class="wiersze" id="w-odcisk-tresc" hidden></pre>
         </div>
