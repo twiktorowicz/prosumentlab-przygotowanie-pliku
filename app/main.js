@@ -23,7 +23,7 @@ import { losowyNumer } from "./lib/numer.js";
 import { LIMIT_BAJTOW } from "./lib/dekodowanie.js";
 import { liczbaZCyfr, czytajCene, zeroPrzedPrzecinkiem } from "./lib/kwoty.js";
 import { ROK_MIN, dwie } from "./lib/kalendarz.js";
-import { brakiKroku, kluczBrzmienia, okresMiesiaca, okresyProdukcji, rysunekFakturyWidoczny, sprzedawcaZListy, brakiDoKomunikatu, STREFY_KOLEJNOSC, uwagaOkresuFaktury } from "./lib/formularz.js";
+import { brakiKroku, kluczBrzmienia, okresMiesiaca, okresyProdukcji, rysunekFakturyWidoczny, sprzedawcaZListy, brakiDoKomunikatu, kluczBrakow, STREFY_KOLEJNOSC, uwagaOkresuFaktury } from "./lib/formularz.js";
 import { grupyOperatora, kluczNazwStref, kluczWskazowkiStref, polaCen } from "./lib/taryfy.js";
 import { nowyStanCeny, przejscie, zapiszPola, narysujPole } from "./lib/stan-ceny.js";
 import { KROKI, nastepnyKrok, poprzedniKrok } from "./lib/kroki.js";
@@ -1103,7 +1103,7 @@ function pokazPola() {
   for (const [krok, id] of [[2, "#faktura-brak-krok2"], [3, "#faktura-brak"]]) {
     const pola = brak ? brakiKroku(brak.pola, krok) : [];
     const e = $(id);
-    e.textContent = pola.length > 0 ? t("faktura_brak_obowiazkowych", { pola: nazwyBrakow(pola) }) : "";
+    e.textContent = pola.length > 0 ? tekstBrakow(pola) : "";
     pokaz(e, pola.length > 0);
   }
 }
@@ -1273,6 +1273,11 @@ function pokazPodsumowanie() {
 // Blokada z pól wpisanych ręcznie (bezpiecznik plików JSON).
 const BLOKADA_POL = "blad_bezpiecznik_formularz";
 
+// Tekst o brakujących polach obowiązkowych, ten sam pod polami, po „Dalej” i w kroku 6.
+function tekstBrakow(pola) {
+  return t(kluczBrakow(Boolean(wynik?.bezRaportu)), { pola: nazwyBrakow(pola) });
+}
+
 // Nazwy brakujących pól obowiązkowych do tekstu faktura_brak_obowiazkowych (pola_nazwy), po przecinku.
 const nazwyBrakow = (pola) => brakiDoKomunikatu(pola, $("#p-okres-inny").checked).map((p) => TEKSTY.pola_nazwy[p] ?? p).join(", ");
 
@@ -1423,7 +1428,7 @@ function bladKroku(n) {
     const teksty = [];
     if (bledne.length > 0) teksty.push(t("kreator_popraw", { pola: nazwyPol(bledne).join(", ") }));
     if (blokada.length > 0) teksty.push(t(BLOKADA_POL));
-    if (braki.length > 0) teksty.push(t("faktura_brak_obowiazkowych", { pola: nazwyBrakow(brakujace) }));
+    if (braki.length > 0) teksty.push(tekstBrakow(brakujace));
     return { tekst: teksty.join(" "), fokus: poleDoFokusu(wKolejnosci([...bledne, ...blokada, ...braki])[0]) };
   }
   return null;
@@ -1562,7 +1567,7 @@ function pokazWysylke() {
   else if (wynik.powod === "brak_zakresu") tresc = t("zakres_brak");
   else if (wynik.powod === "brak_kierunku") tresc = t("ogolny_zakres_kierunek");
   else if (wynik.powod === "opusty_za_krotko") tresc = tekstOpustowZaKrotko();
-  else if (wynik.powod === "brak_danych") tresc = t("faktura_brak_obowiazkowych", { pola: nazwyBrakow(wynik.brakujace) });
+  else if (wynik.powod === "brak_danych") tresc = tekstBrakow(wynik.brakujace);
   // Tryb ogólny: za mało kolumn, brak operatora, za duży opis plików albo brak potwierdzenia klienta.
   else if (wynik.powod === "zatrzymanie") tresc = t(wynik.zatrzymania.find((z) => z !== "ogolny_potwierdzenie_brak") ?? "zapis_blokada");
   else if (wynik.powod === "brak_potwierdzenia") tresc = t("ogolny_potwierdzenie_brak");
@@ -1873,6 +1878,7 @@ function ustawTekstyBezRaportu() {
   for (const e of $$("[data-tekst-bez-raportu], [data-tekst-nieznany]")) {
     e.textContent = TEKSTY[(bezRaportu && e.dataset.tekstBezRaportu) || (nieznany && e.dataset.tekstNieznany) || (systemNieWiem && e.dataset.tekstSystemNieWiem) || e.dataset.tekst];
   }
+  if (wynik?.opustyWstepny) $('[data-tekst="faktura_opusty"]').textContent = t("faktura_opusty_wstepny");
   ustawTekstyZmianyGrupy(bezRaportu);
   pokaz($("#sprawdzenie-bez-raportu"), bezRaportu);
   for (const e of $$("[data-z-raportem]")) pokaz(e, !bezRaportu);
@@ -2027,12 +2033,14 @@ function rysunekWidoczny() {
 // oraz podpowiedzi, które odsyłają do numerów na rysunku (data-tekst-bez-rysunku: brzmienie _ogolny, gdy rysunku
 // nie ma). Brzmienie elementu wybiera jedna pętla i jedna funkcja (kluczBrzmienia): wstęp faktury i pomoc o
 // systemie rozliczenia mają oba atrybuty i biorą brzmienie _ogolny, gdy tryb jest ogólny ALBO rysunku nie ma.
-// Przy Pstryku wstęp faktury bierze brzmienie _pstryk (data-tekst-pstryk), w każdym trybie.
+// Przy Pstryku wstęp faktury bierze brzmienie _pstryk (data-tekst-pstryk), w każdym trybie, a przy systemie opustów
+// brzmienie _opusty (data-tekst-opusty), przed pozostałymi.
 function ustawTrybStrony() {
   const ogolny = zestaw.tryb === "ogolny";
   const bezRysunku = !rysunekWidoczny();
   const pstryk = wybrane("sprzedawca") === "pstryk";
-  for (const e of $$("[data-tekst-ogolny], [data-tekst-bez-rysunku]")) e.textContent = TEKSTY[kluczBrzmienia(e.dataset, { ogolny, bezRysunku, pstryk })];
+  const opusty = wybrane("system_rozliczenia") === "opusty";
+  for (const e of $$("[data-tekst-ogolny], [data-tekst-bez-rysunku]")) e.textContent = TEKSTY[kluczBrzmienia(e.dataset, { ogolny, bezRysunku, pstryk, opusty })];
   $("#wysylka-co").replaceChildren(...zdanieZNumerem(ogolny ? "wysylka_co_ogolny" : "wysylka_co"));
   pokaz($("#ogolny-potwierdzenie-blok"), zestawNieznanegoUkladu(zestaw));
   // Pole potwierdzenia tylko przy pliku o nieznanym układzie: pliki układów rozpoznanych mają stałe kolumny

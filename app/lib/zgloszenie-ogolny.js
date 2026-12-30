@@ -213,7 +213,8 @@ export function zlozZgloszenieZestawu({ zestaw, formularz, numer, utworzono, kom
  * widać, a ta funkcja pilnuje ich także wtedy, gdy klient dotarłby do kroku 6 inną drogą. Wynik niesie też
  * `bezRaportu`: od 1 do 5 pełnych miesięcy (ogolny-zestaw.js, bezRaportu), od czego zależą teksty „bez raportu”
  * od kroku 4 do ekranu po wysłaniu, i `opustyZaKrotko`: opusty przy takich danych (tekst pod pytaniem o system
- * rozliczenia i zatrzymanie „Dalej” w kroku 2). Wiersz poleceń (narzedzia/przygotuj.mjs) składa ZIP bez tych blokad.
+ * rozliczenia i zatrzymanie „Dalej” w kroku 2) oraz `opustyWstepny`: opusty przy wyniku wstępnym bez zmiany grupy,
+ * w układzie, który silnik liczy sam. Wiersz poleceń (narzedzia/przygotuj.mjs) składa ZIP bez tych blokad.
  */
 export function zlozZgloszenieDoWyslania(opcje) {
   const wynik = zlozZgloszenieZestawu(opcje);
@@ -221,7 +222,10 @@ export function zlozZgloszenieDoWyslania(opcje) {
   // Po zmianie grupy, dopóki nie ma odpowiedzi o systemie i grupie, nie wiemy jeszcze, czy raport powstanie.
   const bez = wynik.zmianaGrupy?.stan !== "nieustalony" && bezRaportu(opcje.zestaw, wynik.zakres);
   const opusty = opcje.formularz?.faktura?.system_rozliczenia === "opusty";
-  const z = { ...wynik, bezRaportu: bez, opustyZaKrotko: bez && opusty };
+  // Opusty z wynikiem wstępnym: raport ocenia magazyn tylko na pełnych 12 miesiącach, więc tekst o opustach jest
+  // inny. Po zmianie grupy obowiązują teksty o zmianie.
+  const opustyWstepny = opusty && !wynik.zmianaGrupy && stan === "raport" && wynik.zakres.klasyfikacja === "wynik_wstepny";
+  const z = { ...wynik, bezRaportu: bez, opustyZaKrotko: bez && opusty, opustyWstepny };
   if (!z.moznaZapisac) return z;
   if (stan === "brak") return { ...z, moznaZapisac: false, powod: "brak_zakresu" };
   if (jedenKierunekEnergii(opcje.zestaw)) return { ...z, moznaZapisac: false, powod: "brak_kierunku" };

@@ -156,12 +156,12 @@ test("rysunek faktury: jeden warunek widoczności rysunku steruje rysunkiem, num
   assert.match(tryb, /for \(const n of \$\$\("\.nr"\)\) pokaz\(n, !bezRysunku\);/);
   // Brzmienia: jedna pętla po elementach z którymkolwiek z dwóch atrybutów i jeden wybór klucza (kluczBrzmienia),
   // bez osobnych pętli po data-tekst-ogolny i data-tekst-bez-rysunku, z których druga nadpisałaby pierwszą.
-  assert.match(tryb, /for \(const e of \$\$\("\[data-tekst-ogolny\], \[data-tekst-bez-rysunku\]"\)\) e\.textContent = TEKSTY\[kluczBrzmienia\(e\.dataset, \{ ogolny, bezRysunku, pstryk \}\)\];/);
+  assert.match(tryb, /for \(const e of \$\$\("\[data-tekst-ogolny\], \[data-tekst-bez-rysunku\]"\)\) e\.textContent = TEKSTY\[kluczBrzmienia\(e\.dataset, \{ ogolny, bezRysunku, pstryk, opusty \}\)\];/);
   assert.equal(tryb.split("tekstBezRysunku").length - 1, 0, "atrybuty czyta tylko kluczBrzmienia");
   assert.equal(tryb.split("tekstOgolny").length - 1, 0, "atrybuty czyta tylko kluczBrzmienia");
   // Wstęp faktury i pomoc o systemie rozliczenia mają oba atrybuty z tym samym brzmieniem _ogolny.
   for (const klucz of ["faktura_wstep", "pomoc_system"]) {
-    assert.match(HTML, new RegExp(`<p data-tekst="${klucz}" data-tekst-ogolny="${klucz}_ogolny" data-tekst-bez-rysunku="${klucz}_ogolny"(?: data-tekst-pstryk="${klucz}_pstryk")?></p>`), klucz);
+    assert.match(HTML, new RegExp(`<p data-tekst="${klucz}" data-tekst-ogolny="${klucz}_ogolny" data-tekst-bez-rysunku="${klucz}_ogolny"(?: data-tekst-pstryk="${klucz}_pstryk" data-tekst-opusty="${klucz}_opusty")?></p>`), klucz);
   }
   // Pomoc o cenie dynamicznej: oba atrybuty z tym samym brzmieniem _ogolny, obok warunku rodzaju ceny (przy innym
   // sprzedawcy niż Tauron Sprzedaż zdanie o fakturze Taurona stałoby obok podpowiedzi o fakturze tego sprzedawcy).
@@ -259,14 +259,14 @@ test("wersja 0.3.3, zgłoszenia bez raportu: „Dalej” w krokach 1, 2 i 3 spra
   const blad = funkcja("bladKroku");
   assert.match(blad, /bezPelnegoMiesiaca\(zestaw, wynik\.zakres\)\) return \{ tekst: t\("zakres_brak"\), fokus: komunikat \}/);
   assert.match(blad, /brakiKroku\(wynik\?\.brakujace \?\? \[\], n\)/);
-  assert.match(blad, /t\("faktura_brak_obowiazkowych", \{ pola: nazwyBrakow\(brakujace\) \}\)/);
+  assert.match(blad, /tekstBrakow\(brakujace\)/);
   // Zapis i wysyłka: zgłoszenie składa funkcja z blokadami zakresu i braków, nie sama funkcja formatu.
   assert.match(funkcja("przelicz"), /wynik = zlozZgloszenieDoWyslania\(\{/);
   assert.equal(KOD.includes("zlozZgloszenieZestawu"), false);
   // Przyczyny blokad mają tekst przy zapisie i wysyłce w kroku 6.
   const wysylka = funkcja("pokazWysylke");
   assert.match(wysylka, /wynik\.powod === "brak_zakresu"\) tresc = t\("zakres_brak"\)/);
-  assert.match(wysylka, /wynik\.powod === "brak_danych"\) tresc = t\("faktura_brak_obowiazkowych"/);
+  assert.match(wysylka, /wynik\.powod === "brak_danych"\) tresc = tekstBrakow\(wynik\.brakujace\)/);
 });
 
 test("wersja 0.3.3, zgłoszenia bez raportu: stan „bez raportu” liczy tylko wynik zgłoszenia, a ekran po wysłaniu i teksty kroków 4–6 idą za nim", () => {
@@ -344,7 +344,7 @@ test("pola do zaznaczenia, daty i listy wyboru mają autocomplete=off, w HTML i 
 });
 
 test("wersja 0.3.8: wstęp kroku 2 przy Pstryku wybiera kluczBrzmienia, a uwaga pstryk_rcem stoi pod pstryk_system z dwoma warunkami", () => {
-  assert.match(HTML, /<p data-tekst="faktura_wstep" data-tekst-ogolny="faktura_wstep_ogolny" data-tekst-bez-rysunku="faktura_wstep_ogolny" data-tekst-pstryk="faktura_wstep_pstryk"><\/p>/);
+  assert.match(HTML, /<p data-tekst="faktura_wstep" data-tekst-ogolny="faktura_wstep_ogolny" data-tekst-bez-rysunku="faktura_wstep_ogolny" data-tekst-pstryk="faktura_wstep_pstryk" data-tekst-opusty="faktura_wstep_opusty"><\/p>/);
   assert.match(funkcja("ustawTrybStrony"), /const pstryk = wybrane\("sprzedawca"\) === "pstryk";/);
   assert.equal(funkcja("ustawTrybStrony").split("tekstPstryk").length - 1, 0, "atrybuty czyta tylko kluczBrzmienia");
   assert.match(HTML, /<p class="podpowiedz" data-tekst="pstryk_system" data-warunek="sprzedawca=pstryk" hidden><\/p>\s*<div data-z-raportem>\s*<div data-warunek="sprzedawca=pstryk" hidden>\s*<p class="uwaga" data-tekst="pstryk_rcem" data-warunek="system_rozliczenia=net_billing_rcem" hidden><\/p>\s*<\/div>\s*<p class="uwaga" data-tekst="faktura_system_nie_wiem" data-warunek="system_rozliczenia=nie_wiem" hidden><\/p>\s*<\/div>/);

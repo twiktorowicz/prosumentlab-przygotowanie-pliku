@@ -203,18 +203,26 @@ export function rysunekFakturyWidoczny({ tryb, operator, sprzedawca }) {
 
 // Klucz tekstu dla elementu strony z atrybutami `data-tekst` (brzmienie podstawowe), `data-tekst-ogolny`
 // (brzmienie dla trybu ogólnego), `data-tekst-bez-rysunku` (brzmienie bez odsyłacza do rysunku faktury)
-// i `data-tekst-pstryk` (brzmienie po wyborze Pstryka; wygrywa z pozostałymi, w każdym trybie).
+// i `data-tekst-pstryk` (brzmienie po wyborze Pstryka, w każdym trybie). Przed nimi wszystkimi
+// jest `data-tekst-opusty` (brzmienie przy systemie opustów).
 // Pierwszy argument to `dataset` elementu (tekst, tekstOgolny, tekstBezRysunku, tekstPstryk). Jeden wybór z
 // wszystkich warunków, a nie osobne pętle po atrybutach: druga pętla nadpisałaby pierwszą i tryb ogólny z
 // widocznym rysunkiem wróciłby do brzmienia podstawowego. Element z samym `data-tekst-ogolny` zależy
 // tylko od trybu, element z samym `data-tekst-bez-rysunku` tylko od rysunku, a element z obydwoma
 // (wstęp faktury, pomoc o systemie rozliczenia) bierze brzmienie ogólne, gdy tryb jest ogólny ALBO
 // rysunku nie ma. Przy różnych kluczach w obu atrybutach pierwszeństwo ma tryb ogólny.
-export function kluczBrzmienia(dataset, { ogolny, bezRysunku, pstryk }) {
+export function kluczBrzmienia(dataset, { ogolny, bezRysunku, pstryk, opusty }) {
+  if (opusty && dataset.tekstOpusty) return dataset.tekstOpusty;
   if (pstryk && dataset.tekstPstryk) return dataset.tekstPstryk;
   if (ogolny && dataset.tekstOgolny) return dataset.tekstOgolny;
   if (bezRysunku && dataset.tekstBezRysunku) return dataset.tekstBezRysunku;
   return dataset.tekst;
+}
+
+// Tekst o brakujących polach obowiązkowych. Pola zostają obowiązkowe także przy zgłoszeniu bez raportu
+// (`bezRaportu`), tylko tekst nie mówi wtedy o raporcie.
+export function kluczBrakow(bezRaportu) {
+  return bezRaportu ? "faktura_brak_obowiazkowych_bez_raportu" : "faktura_brak_obowiazkowych";
 }
 
 // Miesiąc faktury: okres od pierwszego do ostatniego dnia miesiąca (okresMiesiaca). Faktury za

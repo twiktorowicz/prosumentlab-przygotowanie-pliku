@@ -165,7 +165,7 @@ nim napis „Krok 2 z 6” i pasek postępu.
    rozpoznanego ma kartę bez listy kolumn), a pod odrzuconym plikiem odnośnik do wiadomości bez
    pliku.
 2. **Faktura:** sposób rozliczenia energii oddanej, sprzedawca, miesiąc faktury i korekta,
-   z rysunkiem faktury z numerami pól. Po wyborze Pstryka wstęp kroku nie mówi o rysunku ani
+   z rysunkiem faktury z numerami pól. Przy systemie opustów wstęp kroku mówi tylko o pytaniu o rozliczenie. Po wyborze Pstryka wstęp kroku nie mówi o rysunku ani
    o fakturze rozliczeniowej, a przy odpowiedzi z miesięczną ceną (RCEm) pod pytaniem o rozliczenie
    stoi uwaga. Lista miesięcy faktury z pliku ma tylko miesiące, które narzędzie liczy, czyli ostatnie pełne miesiące z rzędu,
    bez przerwy w danych i bez zmiany taryfy między nimi; inny miesiąc podaje się przez „inny miesiąc”. Wyjątkiem jest

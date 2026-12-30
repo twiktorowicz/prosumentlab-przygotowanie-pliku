@@ -175,7 +175,7 @@ async function sprzataj() {
   if (!PRACA) return;
   if (values["zrzuty-do"]) {
     mkdirSync(values["zrzuty-do"], { recursive: true });
-    for (const nazwa of readdirSync(join(PRACA, "zrzuty")).filter((n) => ["-nowe-pola-", "-serie-", "-przed-bilansem-", "-stopka-", "-podsumowanie-", "-uwagi-", "-zapasowa-ai-", "-zmiana-grupy-"].some((m) => n.includes(m)))) cpSync(join(PRACA, "zrzuty", nazwa), join(values["zrzuty-do"], nazwa));
+    for (const nazwa of readdirSync(join(PRACA, "zrzuty")).filter((n) => ["-nowe-pola-", "-serie-", "-przed-bilansem-", "-stopka-", "-podsumowanie-", "-uwagi-", "-zapasowa-ai-", "-zmiana-grupy-", "-opusty-wstepny", "-brak-bez-raportu", "-wstep-opusty"].some((m) => n.includes(m)))) cpSync(join(PRACA, "zrzuty", nazwa), join(values["zrzuty-do"], nazwa));
   }
   if (values.zostaw) process.stdout.write(`Zrzuty i pliki: ${PRACA}\n`);
   else rmSync(PRACA, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -727,8 +727,8 @@ async function proba() {
   // jest schowany); sam przycisk jest aktywny dopiero przy gotowym ZIP-ie (kroki 5 i 6).
   const zapisMozliwy = () => js("document.querySelector('#zapis-powod').textContent === ''");
   // Zapis i wysyłka, gdy jedyną przeszkodą mogą być braki pól obowiązkowych z faktury (powód brak_danych, tekst
-  // faktura_brak_obowiazkowych): sprawdzenia, które dotyczą innych pól (ceny, opłaty, instalacja) i nie wypełniają całej faktury.
-  const zapisPozaBrakami = () => js("(() => { const t = document.querySelector('#zapis-powod').textContent; return t === '' || t.startsWith('Bez tych danych nie przygotujemy raportu: '); })()");
+  // faktura_brak_obowiazkowych albo, bez raportu, faktura_brak_obowiazkowych_bez_raportu): sprawdzenia, które dotyczą innych pól (ceny, opłaty, instalacja) i nie wypełniają całej faktury.
+  const zapisPozaBrakami = () => js("(() => { const t = document.querySelector('#zapis-powod').textContent; return t === '' || t.startsWith('Bez tych danych nie przygotujemy raportu: ') || t.startsWith('Bez tych danych nie sprawdzimy obliczeń: '); })()");
 
   // Kreator.
   const krok = () => js("Number(document.querySelector('section.krok:not([hidden])')?.dataset.krok ?? 0)");
@@ -2452,6 +2452,128 @@ async function proba() {
     biezacaSzerokosc = px;
   };
 
+  // Trzy teksty zależne od odpowiedzi i plików: opusty z wynikiem wstępnym, brakujące pola bez raportu i wstęp kroku 2
+  // przy opustach. Na telefonie także: wybór opustów prawdziwym kliknięciem nie wypycha zaznaczonej odpowiedzi z okna.
+  const probaTrzechTekstow = async (wariant, px) => {
+    const w = (opis) => `${wariant}, trzy teksty: ${opis}`;
+    const szer = px > 500 ? px : 375;
+    const plikMiesiecy = (ile) => plik(`trzy_${ile}.csv`, generuj({ od: "2025-01-01", do: new Date(Date.UTC(2025, ile, 0)).toISOString().slice(0, 10), ziarno: 5 }).surowy);
+    const [trzy, osiem, dwanascie] = [3, 8, 12].map(plikMiesiecy);
+    const plikOdLipca = plik("trzy_zmiana.csv", generuj({ od: "2025-11-01", do: "2026-10-31", ziarno: 5, taryfa: "G11", zmianaTaryfy: { od: "2026-07-01", taryfa: "G13" } }).surowy);
+    const plikPgeOsiem = plik("trzy_pge.csv", generujPgeEbok({ od: "2025-01-01", do: "2025-08-31", ziarno: 5 }).bajty);
+    const wybierz = async (nazwa, wartosc) => {
+      await js(`document.querySelector('input[name="${nazwa}"][value="${wartosc}"]').click()`);
+      await poPrzeliczeniu();
+    };
+    const OPUSTY = '[data-tekst="faktura_opusty"]';
+    const WSTEP = '#krok-faktura [data-tekst="faktura_wstep"]';
+    const rowny = async (opis, wybor, klucz) => {
+      const jest = await tekstEl(wybor);
+      sprawdz(w(opis), jest === TEKSTY[klucz], JSON.stringify(jest));
+    };
+    const poczatek = (klucz) => TEKSTY[klucz].split("{pola}")[0];
+    const braki = async (opis, wybor, klucz) => {
+      const jest = await tekstEl(wybor);
+      sprawdz(w(opis), jest.startsWith(poczatek(klucz)), JSON.stringify(jest));
+    };
+    biezacaSzerokosc = szer;
+    await szerokosc(szer);
+
+    // Opusty z wynikiem wstępnym: zmiana odpowiedzi i zmiana plików, w obie strony.
+    await otworz();
+    await dodaj([osiem], 1);
+    await naKrok(2);
+    await wybierz("system_rozliczenia", "opusty");
+    await rowny("opusty, 8 miesięcy: faktura_opusty_wstepny", OPUSTY, "faktura_opusty_wstepny");
+    await zrzut(`${wariant}-opusty-wstepny`);
+    await wybierz("system_rozliczenia", "net_billing_rce");
+    sprawdz(w("po powrocie do net-billingu tekstu o opustach nie widać"), !(await widoczny(OPUSTY)));
+    await wybierz("system_rozliczenia", "opusty");
+    await rowny("i z powrotem opusty: znów faktura_opusty_wstepny", OPUSTY, "faktura_opusty_wstepny");
+    await zamienPliki([dwanascie]);
+    await rowny("opusty, 12 miesięcy: zwykłe faktura_opusty", OPUSTY, "faktura_opusty");
+    await zamienPliki([osiem]);
+    await rowny("opusty, znów 8 miesięcy: faktura_opusty_wstepny", OPUSTY, "faktura_opusty_wstepny");
+
+    // Brakujące pola: pod polami, po „Dalej” i w kroku 6, przy zmianie plików.
+    const trzyMiejsca = async (opis, klucz) => {
+      await dalej();
+      const stan = await stanKreatora();
+      sprawdz(w(`${opis}: po „Dalej”`), stan.krok === 2 && String(stan.komunikat).includes(poczatek(klucz)), JSON.stringify(stan.komunikat));
+      await braki(`${opis}: pod polami kroku 2`, "#faktura-brak-krok2", klucz);
+      await braki(`${opis}: w kroku 6`, "#zapis-powod", klucz);
+    };
+    await otworz();
+    await dodaj([trzy], 1);
+    await naKrok(2);
+    await wybierz("system_rozliczenia", "net_billing_rce");
+    await trzyMiejsca("3 miesiące", "faktura_brak_obowiazkowych_bez_raportu");
+    await zrzut(`${wariant}-brak-bez-raportu-krok2`);
+    await zamienPliki([osiem]);
+    await trzyMiejsca("8 miesięcy", "faktura_brak_obowiazkowych");
+    await zamienPliki([trzy]);
+    await trzyMiejsca("znów 3 miesiące", "faktura_brak_obowiazkowych_bez_raportu");
+    await naKrok(3);
+    await braki("3 miesiące: pod polami kroku 3", "#faktura-brak", "faktura_brak_obowiazkowych_bez_raportu");
+    await zrzut(`${wariant}-brak-bez-raportu-krok3`);
+
+    // Zmiana odpowiedzi po zmianie grupy: przed podaniem grupy, „inna” i G13.
+    await otworz();
+    await dodaj([plikOdLipca], 1);
+    await naKrok(3);
+    await braki("zmiana grupy przed podaniem grupy: dzisiejszy tekst", "#faktura-brak", "faktura_brak_obowiazkowych");
+    await wybierz("taryfa", "inna");
+    await braki("zmiana grupy, „inna”: tekst bez raportu", "#faktura-brak", "faktura_brak_obowiazkowych_bez_raportu");
+    await wybierz("taryfa", "g13");
+    await braki("zmiana grupy, G13: znów dzisiejszy tekst", "#faktura-brak", "faktura_brak_obowiazkowych");
+
+    // Wstęp kroku 2: po wybranym Pstryku i w trybie ogólnym, z powrotem do net-billingu.
+    for (const [opis, plikWstepu, sprzedawca, zwykly] of [["Pstryk", osiem, "pstryk", "faktura_wstep_pstryk"], ["Tauron", osiem, "tauron_sprzedaz", "faktura_wstep"], ["tryb ogólny", plikPgeOsiem, "pge_obrot", "faktura_wstep_ogolny"]]) {
+      await otworz();
+      await dodaj([plikWstepu], 1);
+      await naKrok(2);
+      await wybierz("system_rozliczenia", "net_billing_rce");
+      await wybierz("sprzedawca", sprzedawca);
+      await rowny(`${opis}, net-billing: ${zwykly}`, WSTEP, zwykly);
+      const rysunek = await widoczny("#krok-faktura details.rysunek-pokaz");
+      await wybierz("system_rozliczenia", "opusty");
+      await rowny(`${opis}, opusty: faktura_wstep_opusty`, WSTEP, "faktura_wstep_opusty");
+      sprawdz(w(`${opis}, opusty: rysunek faktury bez zmian`), (await widoczny("#krok-faktura details.rysunek-pokaz")) === rysunek);
+      if (opis !== "Tauron") await zrzut(`${wariant}-wstep-opusty-${sprzedawca}`);
+      await wybierz("system_rozliczenia", "net_billing_rce");
+      await rowny(`${opis}, z powrotem net-billing: ${zwykly}`, WSTEP, zwykly);
+    }
+
+    // Telefon: prawdziwe kliknięcie „system opustów” przy pytaniu na ekranie (okno 375 × 667).
+    if (szer === 375) {
+      const ODPOWIEDZ = `document.querySelector('input[name="system_rozliczenia"][value="opusty"]')`;
+      const polozenie = () => js(`(() => { const r = ${ODPOWIEDZ}.closest('label').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, gora: Math.round(r.top), dol: Math.round(r.bottom), okno: window.innerHeight }; })()`);
+      for (const [opis, przewin, wymagane] of [
+        ["pytanie na górze okna", `document.querySelector('[data-pole="system_rozliczenia"]').scrollIntoView({ block: "start" })`, true],
+        ["odpowiedź na dole okna", `${ODPOWIEDZ}.closest('label').scrollIntoView({ block: "end" })`, true],
+        ["odpowiedź przy samej górze okna (pytanie nad oknem)", `${ODPOWIEDZ}.closest('label').scrollIntoView({ block: "start" })`, false],
+      ]) {
+        await strona("Emulation.setDeviceMetricsOverride", { width: 375, height: 667, deviceScaleFactor: 1, mobile: true });
+        await otworz();
+        await dodaj([osiem], 1);
+        await naKrok(2);
+        await js(przewin);
+        await spokoj();
+        const przed = await polozenie();
+        for (const type of ["mousePressed", "mouseReleased"]) await strona("Input.dispatchMouseEvent", { type, x: przed.x, y: przed.y, button: "left", clickCount: 1 });
+        await poPrzeliczeniu();
+        await spokoj(true);
+        const po = await polozenie();
+        const zaznaczona = await js(`${ODPOWIEDZ}.checked`);
+        const wOknie = po.gora >= 0 && po.dol <= po.okno;
+        sprawdz(w(`kliknięcie, ${opis}: przesunięcie ${po.gora - przed.gora} px, przed ${przed.gora}–${przed.dol}, po ${po.gora}–${po.dol}, okno ${po.okno} px, w całości w oknie: ${wOknie ? "tak" : "nie"}`), zaznaczona && (wOknie || !wymagane));
+      }
+      await szerokosc(szer);
+    }
+    await szerokosc(px);
+    biezacaSzerokosc = px;
+  };
+
   // Raport z eLicznika z sześcioma seriami: dwie „netto” i cztery dodatkowe (energia czynna bez zbilansowania i energia
   // bierna). Narzędzie usuwa serie dodatkowe z pliku, mówi o tym tekstem plik_serie_usuniete w kroku 1 i w podglądzie
   // (plik jest przyjęty „z uwagą”), zapisuje ich nazwy w zgloszenie.json i wysyła pomiary takie same jak dla pliku
@@ -3153,6 +3275,7 @@ async function proba() {
       await probaSerii(wariant, px);
       await probaPrzedBilansem(wariant, px);
       await probaZmianyGrupy(wariant, px);
+      await probaTrzechTekstow(wariant, px);
       await probaUwagNieznanego(wariant, px);
       await probaOdpowiedzi(wariant, px, { nazwa: "pge", plikDanych: plikPge, operator: "PGE Dystrybucja", grupa: "g12", strefy: TEKSTY.strefy_g12 });
       if (!dotyk) {
@@ -3188,6 +3311,7 @@ async function proba() {
       await probaSerii(wariant, px);
       await probaPrzedBilansem(wariant, px);
       await probaZmianyGrupy(wariant, px);
+      await probaTrzechTekstow(wariant, px);
       if (!dotyk) await probaWyscigu();
       if (dotyk) await strona("Emulation.setTouchEmulationEnabled", { enabled: false });
     }
@@ -4981,7 +5105,7 @@ async function proba() {
     const teksty = () => js(`(() => { const t = (s) => document.querySelector(s)?.textContent ?? null; const r = document.querySelector(${JSON.stringify(SEL.ramka)});
       return { wstep: t(${JSON.stringify(SEL.wstep)}), zgoda: t(${JSON.stringify(SEL.zgoda)}), adres: t(${JSON.stringify(SEL.adres)}), ramkaSchowana: r.hidden }; })()`);
     const zgodne = (t, oczekiwane, ramkaSchowana) => t.wstep === oczekiwane.wstep && t.zgoda === oczekiwane.zgoda && t.adres === oczekiwane.adres && t.ramkaSchowana === ramkaSchowana;
-    const POCZATEK = "Bez tych danych nie przygotujemy raportu: ";
+    const POCZATEK_BEZ = "Bez tych danych nie sprawdzimy obliczeń: ";
     const KONIEC = ". Uzupełnij je, żeby przejść dalej.";
 
     // Przejście przez kroki 4, 5 i 6 z kontrolą widocznych tekstów i ekran po wysłaniu (adres z atrapy: „jan” albo „bez-potwierdzenia”).
@@ -5157,14 +5281,14 @@ async function proba() {
     await dalej();
     let st = await stanKreatora();
     sprawdz(w("tryb ogólny, krok 2 bez danych z faktury: „Dalej” stoi, komunikat z polami kroku 2"),
-      st.krok === 2 && st.komunikat === `${POCZATEK}sposób wyceny energii oddanej, sprzedawca, miesiąc faktury${KONIEC}`, JSON.stringify(st));
+      st.krok === 2 && st.komunikat === `${POCZATEK_BEZ}sposób wyceny energii oddanej, sprzedawca, miesiąc faktury${KONIEC}`, JSON.stringify(st));
     await uzupelnijBraki([2]);
     await dalej();
     sprawdz(w("tryb ogólny: po uzupełnieniu kroku 2 „Dalej” przechodzi do kroku 3"), (await krok()) === 3);
     await dalej();
     st = await stanKreatora();
     sprawdz(w("tryb ogólny, krok 3 bez danych z faktury: „Dalej” stoi, komunikat z polami kroku 3"),
-      st.krok === 3 && st.komunikat === `${POCZATEK}rodzaj ceny, grupa taryfowa, cena energii${KONIEC}`, JSON.stringify(st));
+      st.krok === 3 && st.komunikat === `${POCZATEK_BEZ}rodzaj ceny, grupa taryfowa, cena energii${KONIEC}`, JSON.stringify(st));
     await uzupelnijBraki([3]);
     await dalej();
     sprawdz(w("tryb ogólny: po uzupełnieniu kroku 3 „Dalej” przechodzi do kroku 4"), (await krok()) === 4);
@@ -5200,7 +5324,7 @@ async function proba() {
     await wybierzSystem("net_billing_rce");
     // Komunikat kroku 2 zostaje widoczny, ale ma już aktualną treść: braki z faktury zamiast tekstu o opustach.
     sprawdz(w("powrót do net-billingu: tekst o opustach znika, a komunikat kroku 2 zmienia treść na braki z faktury"),
-      !(await widoczny(OPUSTY_TEKST)) && (await tekstEl("#krok-faktura .kreator-komunikat")).startsWith(POCZATEK), await tekstEl("#krok-faktura .kreator-komunikat"));
+      !(await widoczny(OPUSTY_TEKST)) && (await tekstEl("#krok-faktura .kreator-komunikat")).startsWith(POCZATEK_BEZ), await tekstEl("#krok-faktura .kreator-komunikat"));
     sprawdz(w("powrót do net-billingu: „Dalej” przepuszcza (krok 3), a zapis jest możliwy po uzupełnieniu faktury"),
       (await naKrok(3)) && (await krok()) === 3);
     await naKrok(2);
@@ -5515,6 +5639,7 @@ async function proba() {
     await probaSerii("komputer", 1280);
     await probaPrzedBilansem("komputer", 1280);
     await probaZmianyGrupy("komputer", 1280);
+    await probaTrzechTekstow("komputer", 1280);
     await probaUwagNieznanego("komputer", 1280);
     await probaOdpowiedzi("komputer", 1280, { nazwa: "pge", plikDanych: plikPge, operator: "PGE Dystrybucja", grupa: "g12", strefy: TEKSTY.strefy_g12 });
     await probaWyscigu();
@@ -5543,6 +5668,7 @@ async function proba() {
     await probaSerii("telefon", 390);
     await probaPrzedBilansem("telefon", 390);
     await probaZmianyGrupy("telefon", 390);
+    await probaTrzechTekstow("telefon", 390);
     await probaUwagNieznanego("telefon", 390);
     await probaOdpowiedzi("telefon", 390, { nazwa: "pge", plikDanych: plikPge, operator: "PGE Dystrybucja", grupa: "g12", strefy: TEKSTY.strefy_g12 });
   }
