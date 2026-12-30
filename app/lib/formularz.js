@@ -665,16 +665,23 @@ export function czytajFormularz(dane = {}, { operator, dzisiaj } = {}) {
 }
 
 /**
- * Która uwaga o okresie faktury stoi na ekranie, najwyżej jedna: raport porównuje obliczenia tylko z fakturą za jeden
- * pełny miesiąc kalendarzowy z ciągu pełnych miesięcy w danych z licznika (`zakres.ciag_od`–`zakres.ciag_do`). Okres
- * spoza ciągu (także bez żadnego pełnego miesiąca) to `faktura_r_poza_zakresem`, a w ciągu, ale innego kształtu,
- * `faktura_okres_inny`. Zakres obowiązuje w każdym trybie, także liczony z dni przy pliku o nieznanym układzie. Bez
- * zakresu ciągu nie znamy, więc liczy się tylko kształt. Bez obu dat, przy odwróconych datach i przy zgłoszeniu bez raportu (`bezRaportu`) nie ma żadnej uwagi.
+ * Która uwaga o okresie faktury stoi na ekranie, najwyżej jedna: raport pokazuje, co powinno być na fakturze, tylko dla
+ * faktury za jeden pełny miesiąc kalendarzowy z ciągu pełnych miesięcy w danych z licznika (`zakres.ciag_od`–
+ * `zakres.ciag_do`). Okres poza tym ciągiem ma jedno z trzech brzmień:
+ * - `faktura_r_poza_zakresem_bez_miesiaca`: w zakresie nie ma żadnego pełnego miesiąca (brak `ciag_od`);
+ * - `faktura_r_poza_zakresem`: lista miesięcy z pliku jest na ekranie (`listaWidoczna`), więc tekst mówi o liście;
+ * - `faktura_r_poza_zakresem_bez_listy`: lista jest schowana (zaznaczony inny okres niż miesiąc albo pusta lista).
+ * Okres w ciągu, ale innego kształtu, to `faktura_okres_inny`. Zakres obowiązuje w każdym trybie, także liczony z dni
+ * przy pliku o nieznanym układzie. Bez zakresu ciągu nie znamy, więc liczy się tylko kształt. Bez obu dat, przy
+ * odwróconych datach i przy zgłoszeniu bez raportu (`bezRaportu`) nie ma żadnej uwagi.
  * To tylko ekran: kody uwag w zgloszenie.json mają własne warunki (FAKTURA_OKRES_DLUGI, FAKTURA_R_POZA_ZAKRESEM).
  */
-export function uwagaOkresuFaktury({ od, doDnia, zakres, bezRaportu }) {
+export function uwagaOkresuFaktury({ od, doDnia, zakres, bezRaportu, listaWidoczna }) {
   if (bezRaportu || !od || !doDnia || od > doDnia) return null;
-  if (zakres && !(od.slice(0, 7) >= zakres.ciag_od && doDnia.slice(0, 7) <= zakres.ciag_do)) return "faktura_r_poza_zakresem";
+  if (zakres && !zakres.ciag_od) return "faktura_r_poza_zakresem_bez_miesiaca";
+  if (zakres && !(od.slice(0, 7) >= zakres.ciag_od && doDnia.slice(0, 7) <= zakres.ciag_do)) {
+    return listaWidoczna ? "faktura_r_poza_zakresem" : "faktura_r_poza_zakresem_bez_listy";
+  }
   const miesiac = okresMiesiaca(od.slice(0, 7));
   return miesiac?.od === od && miesiac.do === doDnia ? null : "faktura_okres_inny";
 }

@@ -255,8 +255,8 @@ test("sumy miesięczne do podglądu bez podwójnego liczenia nakładających si�
   assert.deepEqual(pojedynczy.miesiacePlikow, { od: { rok: 2025, miesiac: 1 }, do: { rok: 2025, miesiac: 2 } });
 });
 
-// Lista miesięcy do wyboru miesiąca faktury: pełne miesiące ze wszystkich przyjętych plików,
-// policzone przez analizę zakresu, bez powtórzeń, od najnowszego.
+// Lista miesięcy do wyboru miesiąca faktury: miesiące ciągu pełnych miesięcy, który liczy analiza zakresu
+// (`ciag_od`–`ciag_do`), od najnowszego.
 const wartosci = (lista) => lista.map((m) => m.wartosc);
 
 test("miesiące faktury: jeden plik, od najnowszego, z rokiem i miesiącem liczbowo", () => {
@@ -270,10 +270,10 @@ test("miesiące faktury: jeden plik, od najnowszego, z rokiem i miesiącem liczb
 
 test("miesiące faktury: kilka plików z przerwą, w kolejności wyboru innej niż kalendarz", () => {
   const a = analiza({ od: "2025-05-01", do: "2025-06-30" }, { od: "2025-01-01", do: "2025-03-31" });
-  assert.deepEqual(wartosci(miesiaceFaktury(a)), ["2025-06", "2025-05", "2025-03", "2025-02", "2025-01"]);
-  // Te same miesiące co w liczbie pełnych miesięcy z analizy zakresu, a nie tylko z ciągu.
-  assert.equal(miesiaceFaktury(a).length, a.zakres.pelne_miesiace);
-  assert.equal(a.zakres.ciag_miesiace, 2);
+  // Miesiące sprzed przerwy są w danych w całości, ale narzędzie ich nie liczy, więc na liście ich nie ma.
+  assert.deepEqual(wartosci(miesiaceFaktury(a)), ["2025-06", "2025-05"]);
+  assert.equal(miesiaceFaktury(a).length, a.zakres.ciag_miesiace);
+  assert.equal(a.zakres.pelne_miesiace, 5);
 });
 
 test("miesiące faktury: pliki zachodzące na siebie dają każdy miesiąc raz", () => {
@@ -281,10 +281,15 @@ test("miesiące faktury: pliki zachodzące na siebie dają każdy miesiąc raz",
   assert.deepEqual(wartosci(miesiaceFaktury(a)), ["2025-03", "2025-02", "2025-01"]);
 });
 
-test("miesiące faktury: niepełne miesiące na brzegach i miesiąc z luką nie trafiają na listę", () => {
+test("miesiące faktury: po zmianie taryfy tylko miesiące od zmiany", () => {
+  const a = analiza({ od: "2025-01-01", do: "2025-06-30", zmianaTaryfy: { od: "2025-04-01", taryfa: "G11" } });
+  assert.deepEqual(wartosci(miesiaceFaktury(a)), ["2025-06", "2025-05", "2025-04"]);
+});
+
+test("miesiące faktury: niepełne miesiące na brzegach, miesiąc z luką i miesiące sprzed luki nie trafiają na listę", () => {
   assert.deepEqual(wartosci(miesiaceFaktury(analiza({ od: "2025-01-19", do: "2025-03-15" }))), ["2025-02"]);
   const zLuka = analiza({ od: "2025-01-01", do: "2025-03-31", luka: { znacznik: "2025-02-10 10:00", godzin: 3 } });
-  assert.deepEqual(wartosci(miesiaceFaktury(zLuka)), ["2025-03", "2025-01"]);
+  assert.deepEqual(wartosci(miesiaceFaktury(zLuka)), ["2025-03"]);
 });
 
 test("miesiące faktury: plik bez pełnego miesiąca i brak plików dają pustą listę", () => {

@@ -429,7 +429,7 @@ const jestDobaZObomaKierunkami = ({ godziny }) => [...godziny.pobor.keys()].some
  * `uklad`: układ wszystkich plików; `pliki`: [{ ppe, dane }], gdzie `ppe` to numer punktu poboru
  * (tylko w pamięci) albo null, a `dane` to wynik daneZakresu (układy rozpoznane) albo daneZakresuNieznany
  * (plik `nieznany`; null, gdy plik nie spełnia warunków zakresu, a wtedy zakresu zestawu nie ma i `dane`
- * innych plików nie są czytane). Zwraca { blokady, ppePorownane, uwagi, zakres, pelneDoby, miesiacePelne, miesiacePlikow, etykietyCiagu }:
+ * innych plików nie są czytane). Zwraca { blokady, ppePorownane, uwagi, zakres, pelneDoby, miesiacePlikow, etykietyCiagu }:
  * `zakres` to obiekt z kluczem `podstawa` albo null (zakresu nie liczymy, brak kierunku, brak danych);
  * `pelneDoby` to zbiór numerów dób z pełnymi danymi (dla pge_ebok i `nieznany` z dób liczonych do zakresu, dla
  * pozostałych z godzin) albo null, gdy zakresu nie ma.
@@ -442,7 +442,7 @@ export function analizujZestaw(uklad, pliki) {
   if (!liczyc) {
     // Tylko porównanie punktów poboru: pliki bez wierszy nie mają godzin.
     const a = analizujZakres(pliki.map((p) => ({ wiersze: [], identyfikatory: identyfikatory(p), pierwszyPorzadek: 0, ostatniPorzadek: 0 })));
-    return { blokady: a.blokady, ppePorownane: a.ppePorownane, uwagi: [], zakres: null, pelneDoby: null, miesiacePelne: [], miesiacePlikow: null };
+    return { blokady: a.blokady, ppePorownane: a.ppePorownane, uwagi: [], zakres: null, pelneDoby: null, miesiacePlikow: null };
   }
   const opis = pliki.map((p) => ({ identyfikatory: identyfikatory(p), pierwszyPorzadek: p.dane.pierwszyPorzadek, ostatniPorzadek: p.dane.ostatniPorzadek }));
   let analiza;
@@ -461,17 +461,16 @@ export function analizujZestaw(uklad, pliki) {
   // Plik `nieznany`, w którym żaden wiersz nie dał dnia z poborem ani z oddaniem (kierunek bez „pob” i „odd”, kolumna
   // daty bez dat, daty spoza lat 2010–2099): zakresu nie ma i uwagi o jednym kierunku też, bo nie ma żadnego kierunku.
   if (bezDni) {
-    return { ...wspolne, uwagi: [], zakres: null, pelneDoby: null, miesiacePelne: [], miesiacePlikow: null };
+    return { ...wspolne, uwagi: [], zakres: null, pelneDoby: null, miesiacePlikow: null };
   }
   if (brakKierunku) {
-    return { ...wspolne, uwagi: [{ kod: "ZAKRES_BRAK_KIERUNKU" }, ...bezStref(analiza.uwagi)], zakres: null, pelneDoby: null, miesiacePelne: [], miesiacePlikow: null };
+    return { ...wspolne, uwagi: [{ kod: "ZAKRES_BRAK_KIERUNKU" }, ...bezStref(analiza.uwagi)], zakres: null, pelneDoby: null, miesiacePlikow: null };
   }
   return {
     ...wspolne,
     uwagi: analiza.uwagi,
     zakres: { podstawa: PODSTAWY[uklad], ...analiza.zakres },
     pelneDoby: analiza.pelneDoby,
-    miesiacePelne: analiza.miesiacePelne,
     miesiacePlikow: analiza.miesiacePlikow,
     // Etykiety stref ostatniego miesiąca ciągu (po zamianie T1–T3, etykiety-stref.js), do sprawdzenia grupy taryfowej
     // z formularza. Tylko plik „Pobierz dane” ma etykiety stref, które znamy; PGE (zakres z dób), Enea (kolumny bez stref)

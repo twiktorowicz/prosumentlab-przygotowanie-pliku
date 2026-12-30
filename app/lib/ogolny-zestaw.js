@@ -18,7 +18,7 @@
 //   plik `nieznany` w kolejności wyboru): { indeks, nazwa (pomiary_N.csv), stanPliku, wyjscie };
 // - blokady: [{ kod, plik?, wiersz?, znacznik? }]: kilka punktów poboru, błąd bezpiecznika,
 //   różne punkty poboru w plikach, sprzeczne wartości tej samej godziny albo doby;
-// - analiza: { blokady, ppePorownane, uwagi, zakres, miesiacePelne, miesiacePlikow } (null
+// - analiza: { blokady, ppePorownane, uwagi, zakres, miesiacePlikow } (null
 //   w trybie Taurona), zakres, zakresKlucz (klucz tekstu o zakresie), uwagi (z `gdzie: "zakres"`),
 //   ppePorownane;
 // - zatrzymania: klucze tekstów, które zatrzymują „Dalej” (za mało kolumn, usunięte kolumny z datą
@@ -117,9 +117,9 @@ export function zestawNieznanegoUkladu(zestaw) {
 }
 
 /**
- * Stan zakresu zgłoszenia, który zależy od liczby pełnych miesięcy. Obliczenia sprawdzamy, porównując wynik
- * silnika z fakturą za miesiąc z pliku, więc dane bez pełnego miesiąca nic nie dają, a dane za 1–5 pełnych
- * miesięcy dają tylko takie porównanie, bez raportu. Zakres liczy silnik tylko w trybie Taurona i przy
+ * Stan zakresu zgłoszenia, który zależy od liczby pełnych miesięcy. Obliczenia liczymy z pełnych miesięcy, więc
+ * dane bez pełnego miesiąca nic nie dają, a na danych za 1–5 pełnych miesięcy sprawdzamy odczyt pliku
+ * i obliczenia, bez raportu. Zakres liczy silnik tylko w trybie Taurona i przy
  * układach z importem w silniku (zestawZImportemWSilniku). `zakres` to zakres zgłoszenia (`zakres` wyniku
  * zlozZgloszenieZestawu albo zestawu). Zwraca:
  * - "brak": żaden pełny miesiąc, „Dalej” w kroku 1 stoi, a zapisu i wysyłki nie ma;
@@ -166,7 +166,7 @@ export function bezRaportu(zestaw, zakres) {
  * Prawda, gdy zestaw ma układ z importem w silniku (pge_ebok, elicznik_dane, enea_portal), a zakresu nie da się policzyć, bo nie
  * ma doby z energią pobraną i oddaną naraz (jeden kierunek energii; uwaga ZAKRES_BRAK_KIERUNKU). Plik „Pobierz dane” z jedną
  * serią jest odrzucony już przy odczycie (blad_brak_serii_dane), więc przy tym układzie zostaje droga, w której obie serie są
- * w pliku, ale w rozłącznych dobach. Raportu z takich plików nie przygotujemy, a obliczeń nie ma z czym porównać, więc krok 1 się zatrzymuje, a zapisu i wysyłki nie ma.
+ * w pliku, ale w rozłącznych dobach. Raportu z takich plików nie przygotujemy, a obliczeń nie ma na czym sprawdzić, więc krok 1 się zatrzymuje, a zapisu i wysyłki nie ma.
  * Zakres bez wyniku ma przy tych układach tylko jeszcze jedną przyczynę, brak przyjętego pliku (wtedy zestaw nie ma
  * uwag i zatrzymanie jest dużo wcześniej). Plik o układzie `nieznany` tej blokady nie ma: jego zakres i kierunki
  * ocenia ktoś po wysłaniu.

@@ -1045,9 +1045,20 @@ test("braki okresu w komunikacie: przy miesiącu z listy jedna nazwa „miesiąc
 
 // Która uwaga o okresie faktury stoi na ekranie (osobno od kodów w zgloszenie.json). Ciąg pełnych miesięcy: maj–sierpień 2025.
 const CIAG = { pelne_miesiace: 6, ciag_od: "2025-05", ciag_do: "2025-08", ciag_miesiace: 4 };
-const uwagaOkresu = (od, doDnia, dane = {}) => uwagaOkresuFaktury({ od, doDnia, zakres: CIAG, bezRaportu: false, ...dane });
+const uwagaOkresu = (od, doDnia, dane = {}) => uwagaOkresuFaktury({ od, doDnia, zakres: CIAG, bezRaportu: false, listaWidoczna: true, ...dane });
 const POZA = "faktura_r_poza_zakresem";
 const INNY = "faktura_okres_inny";
+const BEZ_MIESIACA = "faktura_r_poza_zakresem_bez_miesiaca";
+const BEZ_LISTY = "faktura_r_poza_zakresem_bez_listy";
+
+test("uwaga o okresie spoza danych: brzmienie zależy od tego, czy lista miesięcy z pliku jest na ekranie", () => {
+  assert.equal(uwagaOkresu("2025-04-01", "2025-04-30", { listaWidoczna: true }), POZA);
+  assert.equal(uwagaOkresu("2025-04-01", "2025-04-30", { listaWidoczna: false }), BEZ_LISTY);
+  // Pozostałe uwagi od listy nie zależą.
+  assert.equal(uwagaOkresu("2025-06-01", "2025-06-30", { listaWidoczna: false }), null);
+  assert.equal(uwagaOkresu("2025-06-02", "2025-06-30", { listaWidoczna: false }), INNY);
+  assert.equal(uwagaOkresu("2025-04-01", "2025-04-30", { listaWidoczna: false, zakres: { pelne_miesiace: 0, ciag_miesiace: 0 } }), BEZ_MIESIACA);
+});
 
 test("uwaga o okresie faktury: jeden pełny miesiąc z ciągu bez uwagi, inny kształt albo miesiąc spoza ciągu z właściwą uwagą", () => {
   for (const [od, doDnia] of [["2025-05-01", "2025-05-31"], ["2025-06-01", "2025-06-30"], ["2025-08-01", "2025-08-31"]]) assert.equal(uwagaOkresu(od, doDnia), null, od);
@@ -1068,7 +1079,11 @@ test("uwaga o okresie faktury: bez zakresu tylko według kształtu; bez dat, prz
   assert.equal(uwagaOkresu("2025-06-01", "2025-06-30", { zakres: zDni }), null);
   assert.equal(uwagaOkresu("2024-01-01", "2024-01-31", { zakres: undefined }), null);
   assert.equal(uwagaOkresu("2024-01-02", "2024-01-31", { zakres: undefined }), INNY);
-  assert.equal(uwagaOkresu("2025-06-01", "2025-06-30", { zakres: { pelne_miesiace: 0, ciag_miesiace: 0 } }), POZA);
+  // Zakres znany, ale bez pełnego miesiąca (brak `ciag_od`): osobna uwaga, także dla okresu innego kształtu.
+  const bezMiesiaca = { pelne_miesiace: 0, ciag_miesiace: 0 };
+  assert.equal(uwagaOkresu("2025-06-01", "2025-06-30", { zakres: bezMiesiaca }), BEZ_MIESIACA);
+  assert.equal(uwagaOkresu("2025-06-02", "2025-07-14", { zakres: bezMiesiaca }), BEZ_MIESIACA);
+  assert.equal(uwagaOkresu("2025-06-01", "2025-06-30", { zakres: bezMiesiaca, bezRaportu: true }), null);
   assert.equal(uwagaOkresu("2025-06-02", "2025-06-30", { zakres: null }), INNY);
   assert.equal(uwagaOkresu(undefined, "2025-06-30"), null);
   assert.equal(uwagaOkresu("2025-06-01", undefined), null);

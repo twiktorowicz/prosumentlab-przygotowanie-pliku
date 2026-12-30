@@ -17,6 +17,7 @@
 //   miesiącu; zmiana zbioru etykiet stref między miesiącami (zmiana taryfy) przerywa ciąg;
 // - klasyfikacja: 12 i więcej miesięcy raport, 6–11 wynik wstępny, mniej za krótki.
 
+import { liczbaZCyfr } from "./kwoty.js";
 import {
   dobaZmianyNaZimowy,
   godzinyDoby,
@@ -168,7 +169,7 @@ function analizujPolaczone(pliki, { godziny, konflikty, nakladanie }, dzienne) {
     }
   }
   if (minP === Infinity) {
-    return { blokady, ppePorownane: punkty.porownane, uwagi, zakres: { pelne_miesiace: 0, ciag_miesiace: 0, klasyfikacja: "za_krotki" }, pelneDoby: new Set(), miesiace: [], miesiacePelne: [], miesiacePlikow: null, etykietyCiagu: null };
+    return { blokady, ppePorownane: punkty.porownane, uwagi, zakres: { pelne_miesiace: 0, ciag_miesiace: 0, klasyfikacja: "za_krotki" }, pelneDoby: new Set(), miesiace: [], miesiacePlikow: null, etykietyCiagu: null };
   }
   const doMiesiaca = (p) => {
     const { doba } = zPorzadku(p);
@@ -293,8 +294,6 @@ function analizujPolaczone(pliki, { godziny, konflikty, nakladanie }, dzienne) {
     zakres,
     pelneDoby,
     miesiace,
-    // Pełne miesiące w kolejności kalendarza ({ rok, miesiac }); tylko na stronę, nie do plików.
-    miesiacePelne: pelneMiesiace.map(miesiacZNumeru),
     miesiacePlikow: { od: miesiacZNumeru(pierwszyMiesiac), do: miesiacZNumeru(ostatniMiesiac) },
     // Etykiety stref (obie serie) ostatniego miesiąca ciągu, posortowane; null bez ciągu. Tylko do sprawdzenia
     // grupy taryfowej z formularza, nie trafiają do plików zgłoszenia.
@@ -302,19 +301,21 @@ function analizujPolaczone(pliki, { godziny, konflikty, nakladanie }, dzienne) {
   };
 }
 
-// Miesiące do wyboru miesiąca faktury: pełne miesiące ze wszystkich przyjętych plików, te same,
-// które liczy analiza zakresu (każda godzina miesiąca w obu seriach, w którymkolwiek pliku), bez
-// powtórzeń, od najnowszego. `odRoku` i `doRoku` ograniczają listę do lat, które strona pozwala
-// wybrać także w listach miesiąca i roku, żeby wybór z tej listy dało się zawsze tam przenieść.
-// Bez analizy (brak przyjętych plików) lista jest pusta.
+// Miesiące do wyboru miesiąca faktury: ciąg pełnych miesięcy, który liczy analiza zakresu (`zakres.ciag_od`–
+// `zakres.ciag_do`), od najnowszego. To ostatnie pełne miesiące z rzędu, bez przerwy w danych i bez zmiany taryfy między
+// nimi. Pozostałych pełnych miesięcy narzędzie nie liczy, więc na liście ich nie ma. `odRoku` i `doRoku` ograniczają listę do lat, które strona pozwala wybrać także
+// w listach miesiąca i roku, żeby wybór z tej listy dało się zawsze tam przenieść. Bez analizy, zakresu albo pełnego
+// miesiąca lista jest pusta.
 export function miesiaceFaktury(analiza, { odRoku = -Infinity, doRoku = Infinity } = {}) {
-  const wynik = new Map();
-  for (const { rok, miesiac } of analiza?.miesiacePelne ?? []) {
-    if (rok < odRoku || rok > doRoku) continue;
-    const wartosc = tekstMiesiaca({ rok, miesiac });
-    wynik.set(wartosc, { rok, miesiac, wartosc });
+  const { ciag_od: od, ciag_do: doMiesiaca } = analiza?.zakres ?? {};
+  if (!od) return [];
+  const numer = (tekst) => numerMiesiaca(liczbaZCyfr(tekst.slice(0, 4)), liczbaZCyfr(tekst.slice(5)));
+  const wynik = [];
+  for (let n = numer(doMiesiaca); n >= numer(od); n--) {
+    const { rok, miesiac } = miesiacZNumeru(n);
+    if (rok >= odRoku && rok <= doRoku) wynik.push({ rok, miesiac, wartosc: tekstMiesiaca({ rok, miesiac }) });
   }
-  return [...wynik.values()].sort((a, b) => (a.wartosc < b.wartosc ? 1 : a.wartosc > b.wartosc ? -1 : 0));
+  return wynik;
 }
 
 // Czy okres od `od` do `do` (doby) mieści się w całości w pełnych dobach plików.

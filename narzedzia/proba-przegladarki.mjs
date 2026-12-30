@@ -365,7 +365,7 @@ async function proba() {
   const pomiaryStycznia = Buffer.from(generuj({ od: "2026-01-01", do: "2026-01-31", ziarno: 5 }).bezNumerow);
   const plikInnyPunkt = plik("inny_punkt.csv", generuj({ od: "2026-02-01", do: "2026-02-28", ziarno: 5, ppe: PPE_FIKCYJNE[1] }).surowy);
   const plikBezNumerow = plik("bez_numerow.csv", generuj({ od: "2026-02-01", do: "2026-02-28", ziarno: 5 }).bezNumerow);
-  // Bez pełnego miesiąca „Dalej” w kroku 1 stoi (nie ma z czym porównać obliczeń), więc sprawdzenia kroków 2 i 3 używają pełnego
+  // Bez pełnego miesiąca „Dalej” w kroku 1 stoi (nie ma na czym sprawdzić obliczeń), więc sprawdzenia kroków 2 i 3 używają pełnego
   // stycznia. Narzędzie porównuje grupę taryfową ze strefami w ostatnim miesiącu pliku, a generator zna tylko etykiety G11 i G13:
   // - plikStyczenMieszany: styczeń z zmianą taryfy w połowie miesiąca, więc zbiór etykiet nie należy w całości ani do G11, ani do
   //   G13 i grupy G12, G12w, „inna” (oraz G12n i inne dwustrefowe) przechodzą bez błędu niezgodności;
@@ -420,6 +420,10 @@ async function proba() {
   const plikMajGrudzien = plik("maj_grudzien_2025.csv", generuj({ od: "2025-05-01", do: "2025-12-31", ziarno: 5 }).surowy);
   const plikPiecMiesiecy = plik("piec_miesiecy.csv", generuj({ od: "2025-01-01", do: "2025-05-31", ziarno: 5 }).surowy);
   const plikSiedemMiesiecy = plik("siedem_miesiecy.csv", generuj({ od: "2025-06-01", do: "2025-12-31", ziarno: 5 }).surowy);
+  // Czerwiec, który razem z pięcioma miesiącami daje sześć, czyli granicę wyniku wstępnego.
+  const plikCzerwiec = plik("czerwiec_2025.csv", generuj({ od: "2025-06-01", do: "2025-06-30", ziarno: 5 }).surowy);
+  // Cztery miesiące, które z siedmioma od czerwca dają rok bez maja.
+  const plikStyczenKwiecien = plik("styczen_kwiecien_2025.csv", generuj({ od: "2025-01-01", do: "2025-04-30", ziarno: 5 }).surowy);
   const plikPgeTrzy = plik("pge_trzy_miesiace.csv", generujPgeEbok({ od: "2026-08-01", do: "2026-10-31" }).bajty);
   const SLOWA_OPISU = ["odczyt zdalny", "szacunek", "odczyt ręczny", "korekta", "awaria łącza", "brak danych", "dane wstępne", "wymiana", "przegląd", "plomba", "test", "kontrola", "pomiar", "weryfikacja", "serwis"];
   let nrOpisu = 0;
@@ -2285,7 +2289,7 @@ async function proba() {
     await szerokosc(px);
     await otworz();
     await zrzut(`${wariant}-stopka-wersji`);
-    sprawdz(w("stopka: wersja 0.3.8"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.8. "));
+    sprawdz(w("stopka: wersja 0.3.9"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.9. "));
     const numer = await numerStrony();
     const tekstSerii = TEKSTY.plik_serie_usuniete.replace("{serie}", SERIE_DODATKOWE.join(", "));
     await dodaj([plikSzescSerii], 1);
@@ -2323,8 +2327,8 @@ async function proba() {
     sprawdz(w("wysłany ZIP: pomiary_1.csv bajt w bajt jak dla pliku z samymi seriami „netto”, bez żadnej usuniętej serii"),
       Boolean(pomiary) && Buffer.compare(Buffer.from(pomiary), pomiaryStycznia) === 0, `${pomiary?.length} B, oczekiwane ${pomiaryStycznia.length} B`);
     const wyslanyJson = zip ? jsonZip(zip, "zgloszenie.json") : null;
-    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.8"),
-      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.8", JSON.stringify(wyslanyJson?.pliki?.[0]));
+    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.9"),
+      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.9", JSON.stringify(wyslanyJson?.pliki?.[0]));
     sprawdz(w("po przyjęciu: ekran z numerem zgłoszenia"), (await stan6()).wyslane);
   };
 
@@ -2495,15 +2499,45 @@ async function proba() {
       await spokoj();
     };
     await dopisz("Uwaga z proby.");
+    // Przycisk myszy puszczony po przeliczeniu (dłużej niż 250 ms od wciśnięcia): przeliczenie nie może podmienić nazwy
+    // pliku pod myszą, a rozwinięty plik ma treść z ostatnim znakiem uwag.
+    const KOMENTARZ = 'document.querySelector(\'#podglad details[data-plik="komentarz.txt"]\')';
+    const trescKomentarza = () => js(`${KOMENTARZ}?.querySelector("pre")?.textContent.trimEnd() ?? null`);
+    await strona("Input.insertText", { text: " Dalszy ciag." });
+    const [x, y] = await js(`(() => { const e = ${KOMENTARZ}.querySelector("summary"); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    await strona("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+    await new Promise((ok) => setTimeout(ok, 600));
+    await poPrzeliczeniu();
+    const przedPuszczeniem = await trescKomentarza();
+    await strona("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+    await spokoj();
+    sprawdz(w("przeliczenie z ostatnią zmianą uwag kończy się przed puszczeniem przycisku"), przedPuszczeniem === "Uwaga z proby. Dalszy ciag.", String(przedPuszczeniem));
+    sprawdz(w("kliknięcie nazwy komentarz.txt zaraz po ostatnim znaku uwag rozwija go z pełną treścią"),
+      (await js(`${KOMENTARZ}.open`)) && (await trescKomentarza()) === "Uwaga z proby. Dalszy ciag.", String(await js(`${KOMENTARZ}.open`)));
     await klikMysza('#podglad details[data-plik="faktury.json"] > summary');
     sprawdz(w("pierwsze kliknięcie nazwy pliku w podglądzie rozwija go"), await js("document.querySelector('#podglad details[data-plik=\"faktury.json\"]').open"));
-    await dopisz(" Dalszy ciag.");
+    await dopisz(" Koniec.");
+    sprawdz(w("po dalszym pisaniu rozwinięte pliki zostają rozwinięte, a komentarz.txt ma nową treść"),
+      (await js(`${KOMENTARZ}.open && document.querySelector('#podglad details[data-plik="faktury.json"]').open`)) && (await trescKomentarza()) === "Uwaga z proby. Dalszy ciag. Koniec.", String(await trescKomentarza()));
     await klikMysza('#podsumowanie button[data-popraw="2"]');
     sprawdz(w("pierwsze kliknięcie „Popraw” otwiera krok 2"), (await krok()) === 2, String(await krok()));
     await naKrok(5);
     await spokoj();
     const stan = await js("[document.querySelector('#p-komentarz').value, document.querySelector('#p-potwierdzenie').checked, document.querySelector('#p-zgoda').checked]");
-    sprawdz(w("po „Popraw” i powrocie do kroku 5 uwagi, potwierdzenie i zgoda zostają"), JSON.stringify(stan) === JSON.stringify(["Uwaga z proby. Dalszy ciag.", true, true]), JSON.stringify(stan));
+    sprawdz(w("po „Popraw” i powrocie do kroku 5 uwagi, potwierdzenie i zgoda zostają"), JSON.stringify(stan) === JSON.stringify(["Uwaga z proby. Dalszy ciag. Koniec.", true, true]), JSON.stringify(stan));
+    // Zmiana listy plików: komentarz.txt znika po usunięciu uwag i wraca po wpisaniu, a reszta listy stoi jak stała.
+    const lista = () => js("[...document.querySelectorAll('#podglad details.plik-zip')].map((d) => d.dataset.plik + (d.open ? '+' : ''))");
+    const zUwagami = await lista();
+    await wpisz("#p-komentarz", "", "input");
+    await spokoj();
+    const bezUwag = await lista();
+    sprawdz(w("po usunięciu uwag komentarz.txt znika z listy, a pozostałe pliki zostają jak były"),
+      JSON.stringify(bezUwag) === JSON.stringify(zUwagami.filter((n) => !n.startsWith("komentarz.txt"))) && bezUwag.includes("faktury.json+"), JSON.stringify(bezUwag));
+    await wpisz("#p-komentarz", "Nowa uwaga.", "input");
+    await spokoj();
+    const znow = await lista();
+    sprawdz(w("po wpisaniu uwag komentarz.txt wraca na swoje miejsce, zwinięty"),
+      JSON.stringify(znow) === JSON.stringify(zUwagami.map((n) => n.replace(/^komentarz\.txt\+$/, "komentarz.txt"))) && (await trescKomentarza()) === "Nowa uwaga.", JSON.stringify(znow));
   };
 
   // Uwagi kroku 2 o tym, czego nie będzie w raporcie: okres faktury (najwyżej jedna naraz), system „nie wiem” i Pstryk
@@ -2533,9 +2567,12 @@ async function proba() {
     await wybierzZListy("2025-06");
     await spokoj();
     sprawdz(w("pełny miesiąc z ciągu: bez uwagi"), (await widac()) === "", await widac());
-    await wybierzZListy("2025-01");
+    // Miesiąca sprzed przerwy na liście nie ma, więc podaje się go przez „inny miesiąc”.
+    await wybierzMiesiac("01", "2025");
     await spokoj();
-    sprawdz(w("pełny miesiąc sprzed przerwy w danych: uwaga o okresie spoza danych"), (await widac()) === "poza" && (await tekstEl(UWAGI.poza)) === TEKSTY.faktura_r_poza_zakresem, await widac());
+    sprawdz(w("pełny miesiąc sprzed przerwy w danych: nie ma go na liście, a uwaga mówi o miesiącach z listy"),
+      !(await js("[...document.querySelector('#p-okres-lista').options].some((o) => o.value === '2025-01')")) &&
+      (await widac()) === "poza" && (await tekstEl(UWAGI.poza)) === TEKSTY.faktura_r_poza_zakresem, await widac());
     await zrzut(`${wariant}-uwagi-okres-poza`);
     await klik("#p-okres-inny");
     for (const [opis, od, doDnia] of [["część miesiąca", "2025-06-01", "2025-06-20"], ["przełom miesięcy", "2025-06-15", "2025-07-14"], ["dwa miesiące", "2025-06-01", "2025-07-31"]]) {
@@ -2592,8 +2629,108 @@ async function proba() {
       widac.push([await widoczny("#faktura-poza-zakresem"), await widoczny("#faktura-okres-inny")]);
     }
     // Plik ze styczniem to 1–5 miesięcy, ale przy nieznanym układzie nie ma stanu „bez raportu”, więc uwagi stoją.
-    sprawdz(`${wariant}, uwagi kroku 2, nieznany układ: pełny miesiąc spoza danych z uwagą faktura_r_poza_zakresem, miesiąc z danych bez uwagi`,
-      JSON.stringify(widac) === JSON.stringify([[true, false], [false, false]]) && (await tekstEl("#faktura-poza-zakresem")) === TEKSTY.faktura_r_poza_zakresem, JSON.stringify(widac));
+    sprawdz(`${wariant}, uwagi kroku 2, nieznany układ: pełny miesiąc spoza danych wpisany datami z uwagą faktura_r_poza_zakresem_bez_listy, miesiąc z danych bez uwagi`,
+      JSON.stringify(widac) === JSON.stringify([[true, false], [false, false]]) && (await tekstEl("#faktura-poza-zakresem")) === TEKSTY.faktura_r_poza_zakresem_bez_listy, JSON.stringify(widac));
+  };
+
+  // Lista miesięcy tylko z liczonego ciągu i brzmienie uwagi zależne od listy, pomoc pod listą po zmianie odpowiedzi
+  // i danych, a w podglądzie treść po zmianie plików.
+  const probaListyIPodgladu = async (wariant, px) => {
+    const w = (opis) => `${wariant}, lista i podgląd: ${opis}`;
+    const radio = (n, v) => klik(`input[name="${n}"][value="${v}"]`);
+    const pomoc = () => tekstEl("#faktura-miesiac-pomoc");
+    const lista = () => js("[...document.querySelector('#p-okres-lista').options].map((o) => o.value)");
+    const usunPlik = async (i) => {
+      await js(`document.querySelectorAll('.plik')[${i}].querySelector('button').click()`);
+      await poOdczycie();
+    };
+    biezacaSzerokosc = px;
+    await szerokosc(px);
+
+    // Rok 2025 bez maja: liczone są miesiące od czerwca.
+    await otworz();
+    await dodaj([plikStyczenKwiecien, plikSiedemMiesiecy], 2);
+    await naKrok(2);
+    await radio("system_rozliczenia", "net_billing_rce");
+    await radio("sprzedawca", "tauron_sprzedaz");
+    const oczekiwane = ["", "2025-12", "2025-11", "2025-10", "2025-09", "2025-08", "2025-07", "2025-06", "inny"];
+    sprawdz(w("rok bez maja: na liście tylko miesiące od czerwca do grudnia"), JSON.stringify(await lista()) === JSON.stringify(oczekiwane), JSON.stringify(await lista()));
+    const uwaga = async (klucz, listaNaEkranie) => (await widoczny("#faktura-poza-zakresem")) && (await widoczny("#p-okres-lista")) === listaNaEkranie &&
+      (await tekstEl("#faktura-poza-zakresem")) === TEKSTY[klucz] && !(await widoczny("#faktura-okres-inny"));
+    await wybierzMiesiac("02", "2025");
+    await spokoj();
+    sprawdz(w("luty przez „inny miesiąc”: uwaga o miesiącach z listy przy widocznej liście"), await uwaga("faktura_r_poza_zakresem", true), await tekstEl("#faktura-poza-zakresem"));
+    // Przy „inny miesiąc” wybrany jest miesiąc spoza listy, więc pomoc, która stoi razem z uwagą, mówi o miesiącu z listy.
+    sprawdz(w("luty przez „inny miesiąc”: pomoc pod listą i uwaga stoją razem"),
+      (await widoczny("#faktura-miesiac-pomoc")) && (await widoczny("#faktura-poza-zakresem")) &&
+      (await pomoc()) === "Na liście są pełne miesiące z Twojego pliku. W net-billingu raport pokaże, co powinno być na fakturze za miesiąc z tej listy, i porównasz te liczby z fakturą.", await pomoc());
+    await klik("#p-okres-inny");
+    await wpisz("#p-okres_od", "2025-02-01");
+    await wpisz("#p-okres_do", "2025-02-28");
+    await spokoj();
+    sprawdz(w("ten sam okres wpisany datami: uwaga _bez_listy, listy nie ma"), await uwaga("faktura_r_poza_zakresem_bez_listy", false), await tekstEl("#faktura-poza-zakresem"));
+    await klik("#p-okres-inny");
+    await spokoj();
+    sprawdz(w("po odznaczeniu innego okresu: znów uwaga o miesiącach z listy"), await uwaga("faktura_r_poza_zakresem", true), await tekstEl("#faktura-poza-zakresem"));
+
+    // Pomoc pod listą przy „net-billing, nie wiem, która cena”, w obie strony.
+    for (const [system, klucz] of [["nie_wiem", "faktura_miesiac_pomoc_bez_raportu"], ["net_billing_rcem", "faktura_miesiac_pomoc"], ["nie_wiem", "faktura_miesiac_pomoc_bez_raportu"], ["net_billing_rce", "faktura_miesiac_pomoc"]]) {
+      await radio("system_rozliczenia", system);
+      sprawdz(w(`rozliczenie ${system}: pomoc pod listą ${klucz}`), (await widoczny("#faktura-miesiac-pomoc")) && (await pomoc()) === TEKSTY[klucz], await pomoc());
+    }
+
+    // Skrócenie danych z 6 do 5 miesięcy.
+    await otworz();
+    await dodaj([plikPiecMiesiecy, plikCzerwiec], 2);
+    await naKrok(2);
+    sprawdz(w("6 miesięcy: pełna pomoc i czerwiec na liście"), (await pomoc()) === TEKSTY.faktura_miesiac_pomoc && (await lista()).includes("2025-06"), await pomoc());
+    await naKrok(1);
+    await usunPlik(1);
+    await naKrok(2);
+    sprawdz(w("po usunięciu czerwca: krótka pomoc i bez czerwca na liście"), (await pomoc()) === TEKSTY.faktura_miesiac_pomoc_bez_raportu && !(await lista()).includes("2025-06"), await pomoc());
+
+    // Podgląd po zmianie plików. Rozwinięty pomiary_1.csv: nazwa źródła i treść bez numeru zgłoszenia.
+    const pomiary = () => js(`(() => { const d = document.querySelector('#podglad details[data-plik="pomiary_1.csv"]');
+      return d && { otwarty: d.open, nazwa: d.querySelector("summary").textContent, tresc: [...d.children].slice(1).map((e) => e.textContent).join("|"),
+        miesiace: document.querySelector('#podglad details.miesiace table')?.textContent ?? null }; })()`);
+    const zgodne = (a, b) => a !== null && a.nazwa === b.nazwa && a.tresc === b.tresc && a.miesiace === b.miesiace;
+    const swiezy = async (sciezka) => {
+      await otworz();
+      await dodaj([sciezka], 1);
+      await naKrok(5);
+      await spokoj();
+      return pomiary();
+    };
+    const drugi = await swiezy(plikSiedemMiesiecy);
+    const nieznany = await swiezy(plikNieznanyMiesiac);
+    const pierwszy = await swiezy(plikPiecMiesiecy);
+    await otworz();
+    await dodaj([plikPiecMiesiecy, plikSiedemMiesiecy], 2);
+    await naKrok(5);
+    await spokoj();
+    await klik('#podglad details[data-plik="pomiary_1.csv"] > summary');
+    await js("window.__probaPodglad = document.querySelector('#podglad details[data-plik=\"pomiary_1.csv\"]')");
+    const przed = await pomiary();
+    await naKrok(1);
+    await usunPlik(0);
+    await naKrok(5);
+    await spokoj();
+    const po = await pomiary();
+    sprawdz(w("po usunięciu pierwszego pliku: rozwinięty pomiary_1.csv to ten sam element z nazwą i wierszami drugiego pliku"),
+      przed.nazwa.includes("piec_miesiecy.csv") && przed.otwarty && po.otwarty && po.nazwa.includes("siedem_miesiecy.csv") && po.tresc !== przed.tresc &&
+      po.nazwa === drugi.nazwa && po.tresc === drugi.tresc && (await js("window.__probaPodglad === document.querySelector('#podglad details[data-plik=\"pomiary_1.csv\"]')")), JSON.stringify(po).slice(0, 200));
+
+    // Tauron, inny układ, Tauron: za każdym razem podgląd jak na świeżej stronie z tym plikiem.
+    await zamienPliki([plikPiecMiesiecy]);
+    await spokoj();
+    sprawdz(w("zamiana na plik Taurona: podgląd jak dla samego tego pliku"), zgodne(await pomiary(), pierwszy), JSON.stringify(await pomiary()).slice(0, 200));
+    await zamienPliki([plikNieznanyMiesiac]);
+    await spokoj();
+    sprawdz(w("zamiana na inny układ: podgląd jak dla samego tego pliku"), zgodne(await pomiary(), nieznany), JSON.stringify(await pomiary()).slice(0, 200));
+    await zamienPliki([plikPiecMiesiecy]);
+    await spokoj();
+    sprawdz(w("zamiana z powrotem na plik Taurona: podgląd jak dla samego tego pliku"), zgodne(await pomiary(), pierwszy), JSON.stringify(await pomiary()).slice(0, 200));
+    sprawdz(w("podgląd ma każdy plik raz i jedną listę"), await js("(() => { const n = [...document.querySelectorAll('#podglad details[data-plik]')].map((d) => d.dataset.plik); return new Set(n).size === n.length && document.querySelectorAll('#podglad .lista-zip').length === 1; })()"));
   };
 
   const probaWyscigu = async () => {
@@ -2799,14 +2936,14 @@ async function proba() {
   sprawdz("powód w kroku 6: brak plików", (await tekstEl("#zapis-powod")) === "Najpierw wybierz plik godzinowy.");
   sprawdz("bez uwagi o brakujących polach na pustej stronie", await js("document.querySelector('#faktura-brak').hidden"));
   const odnosniki = await js("[...document.querySelectorAll('#plik-instrukcja a, #zgoda-wiecej a, #wersja a')].map(a => [a.getAttribute('href'), a.target, a.rel])");
-  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.8", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.8"), String(odnosniki[2]?.[0]));
+  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.9", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.9"), String(odnosniki[2]?.[0]));
   sprawdz("odnośniki instrukcji, zgody i repozytorium w nowej karcie", odnosniki.length === 3 && odnosniki.every(([, t, r]) => t === "_blank" && r === "noopener noreferrer"), JSON.stringify(odnosniki));
   sprawdz("krok 1: „jak go pobrać od swojego operatora” prowadzi do /jak-pobrac-dane-z-licznika/, pod zdaniem o wyborze pliku", await js(`(() => { const p = document.querySelector('#plik-instrukcja'); const a = p.querySelector('a');
     return p.previousElementSibling.dataset.tekst === 'pliki_wybor' && !document.querySelector('[data-tekst="pliki_wybor_inny"]') &&
       p.textContent === 'Nie masz jeszcze pliku? Zobacz, jak go pobrać od swojego operatora.' && a.textContent === 'jak go pobrać od swojego operatora' && a.getAttribute('href') === '/jak-pobrac-dane-z-licznika/'; })()`));
   sprawdz("odnośnik zgody poza etykietą pola", await js("!document.querySelector('#zgoda-etykieta a') && document.querySelector('#zgoda-wiecej a').getAttribute('href') === '/prywatnosc/#punkt-3'"));
   sprawdz("zakres przed dodaniem pliku: zakres_pusty", (await tekstEl("#zakres")) === "Zakres pojawi się tu po dodaniu pliku.");
-  sprawdz("stopka: tekst wersji z numerem 0.3.8 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.8. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
+  sprawdz("stopka: tekst wersji z numerem 0.3.9 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.9. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
   const panel = await js(`(() => { const d = document.querySelector('#krok-pliki details.panel');
     return { otwarty: d.open, napis: d.querySelector('summary').textContent, trafia: [...d.querySelectorAll('ul')][1].children.length, ostatni: [...d.querySelectorAll('ul')][1].lastElementChild.textContent }; })()`);
   sprawdz("krok 1: „Co zostaje u Ciebie, a co trafia do nas?” zwinięte, adres e-mail na liście „Trafia do nas”",
@@ -2928,7 +3065,7 @@ async function proba() {
       listaZPliku.lista && listaZPliku.wartosc === "" && JSON.stringify(listaZPliku.pozycje) === JSON.stringify(POZYCJE_13) && listaZPliku.pomoc && !listaZPliku.dwie,
       JSON.stringify(listaZPliku));
     sprawdz(w("faktura: podpowiedź faktura_miesiac_pomoc pod listą"),
-      (await tekstEl("#faktura-miesiac-pomoc")) === "Na liście są pełne miesiące z Twojego pliku. Dla faktury za jeden z nich porównamy nasze obliczenia z fakturą.");
+      (await tekstEl("#faktura-miesiac-pomoc")) === "Na liście są pełne miesiące z Twojego pliku. W net-billingu raport pokaże, co powinno być na fakturze za miesiąc z tej listy, i porównasz te liczby z fakturą.");
     await wybierzZListy("inny");
     const okres = await js(`(() => {
       const widac = (e) => Boolean(e) && !e.hidden && e.getClientRects().length > 0;
@@ -3161,7 +3298,7 @@ async function proba() {
     sprawdz(w("podgląd: tabela miesięcy osobno, zwinięta, z miesiącami słownie i rokiem (13 wierszy, trzy kolumny)"),
       miesiace.jest && !miesiace.otwarte && miesiace.naglowki === 3 && miesiace.wiersze.length === 13 && miesiace.wiersze.includes("styczeń 2025") && miesiace.wiersze.includes("styczeń 2026"), JSON.stringify(miesiace));
     const zgodaBez = await js("(() => { const z = document.querySelector('#p-zgoda').closest('.zgoda').nextElementSibling; return z?.dataset.tekst === 'zgoda_bez' && !z.hidden && z.getClientRects().length > 0 && z.textContent; })()");
-    sprawdz(w("zgoda_bez pod polem zgody, numer zgłoszenia pod polem uwag"), zgodaBez === "Darmowy raport przygotujemy także bez tej zgody: pomagasz nam samym plikiem i danymi z faktury, z którymi porównamy obliczenia. Bez zgody plik i liczby z faktury usuniemy najpóźniej 3 dni po wysłaniu raportu." &&
+    sprawdz(w("zgoda_bez pod polem zgody, numer zgłoszenia pod polem uwag"), zgodaBez === "Darmowy raport przygotujemy także bez tej zgody. Pomagasz nam już samym plikiem i danymi z faktury, bo sprawdzimy na nich obliczenia. Bez zgody plik i liczby z faktury usuniemy najpóźniej 3 dni po wysłaniu raportu." &&
       (await widoczny("#numer")), String(zgodaBez));
     // Pozycja rozwinięta przez klienta zostaje rozwinięta po przeliczeniu (zmiana zgody przebudowuje podgląd).
     await js("document.querySelector('#podglad details[data-plik=\"faktury.json\"]').open = true");
@@ -3418,7 +3555,7 @@ async function proba() {
         JSON.stringify(zawartosc.map((p) => [p.nazwa, p.metoda, p.skompresowany, p.rozmiar])));
       sprawdz(w("rozmiar w podglądzie równy rozmiarowi zapisanego ZIP-a"), (await tekstEl("#podglad-rozmiar")) === `Rozmiar zgłoszenia: ${rozmiarDoWyswietlenia(bajty.length)}.`, `${await tekstEl("#podglad-rozmiar")} / ${bajty.length} B`);
       const z = JSON.parse(new TextDecoder().decode(zawartosc[0].bajty));
-      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.8"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.8", JSON.stringify(z).slice(0, 200));
+      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.9"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.9", JSON.stringify(z).slice(0, 200));
       const tekstZip = bajty.toString("latin1");
       sprawdz(w("w ZIP-ie nie ma numerów PPE ani płatnika ani nazw plików ani adresu e-mail"), !tekstZip.includes(PPE_FIKCYJNE[0]) && !tekstZip.includes(PLATNICY_FIKCYJNI[0]) && !tekstZip.includes("eLicznik") && !tekstZip.includes(D));
       const fak = JSON.parse(new TextDecoder().decode(zawartosc[1].bajty));
@@ -4379,7 +4516,8 @@ async function proba() {
     await zrzut(`${wariant}-2b-miesiac-bez-pelnych`);
     await wybierzMiesiac("05", "2025");
     await spokoj();
-    sprawdz(w("bez listy z pliku: maj 2025 z dwóch list w faktury.json, uwaga o okresie spoza danych"), (await okresWPliku("2025-05-01", "2025-05-31")) && (await uwagaPoza()), await fakturyWPodgladzie());
+    sprawdz(w("bez listy z pliku: maj 2025 z dwóch list w faktury.json, uwaga o fakturze przy danych bez pełnego miesiąca"), (await okresWPliku("2025-05-01", "2025-05-31")) && (await widoczny("#faktura-poza-zakresem")) &&
+      (await tekstEl("#faktura-poza-zakresem")) === TEKST.faktura_r_poza_zakresem_bez_miesiaca, await fakturyWPodgladzie());
 
     // Plik z pełnym miesiącem dodany po wyborze w dwóch listach: wybór zostaje jako „inny miesiąc”.
     await naKrok(1);
@@ -4611,7 +4749,7 @@ async function proba() {
     await otworz();
     await dodaj([plikStyczen], 1);
     sprawdz(w("Taurona, jeden pełny miesiąc: zakres_za_krotki z ostatnim zdaniem o wysyłce razem z danymi z faktury"),
-      (await tekstEl("#zakres")).startsWith(TEKST.zakres_za_krotki.jeden.replace("{n}", "1")) && (await tekstEl("#zakres")).includes("razem z danymi z faktury za jeden z tych miesięcy"), await tekstEl("#zakres"));
+      (await tekstEl("#zakres")).startsWith(TEKST.zakres_za_krotki.jeden.replace("{n}", "1")) && (await tekstEl("#zakres")).includes("razem z danymi z faktury za ten miesiąc. Sprawdzimy na nich odczyt pliku i obliczenia."), await tekstEl("#zakres"));
     sprawdz(w("Taurona, jeden pełny miesiąc: „Dalej” w kroku 1 przechodzi"), await naKrok(2));
     await przezKroki("jeden miesiąc", true, "jan", "wyslane_potwierdzenie_bez_raportu");
     await otworz();
@@ -4664,6 +4802,44 @@ async function proba() {
     await dodaj([plikDaneSzescMiesiecy], 1);
     t = await teksty();
     sprawdz(w("pobierz dane, 6 miesięcy: teksty zwykłe, ramka schowana"), zgodne(t, ZWYKLE, true), JSON.stringify(t));
+
+    // Pomoc pod listą miesięcy: przy 1–5 pełnych miesiącach i przy nieznanym układzie bez zdania o porównaniu z fakturą.
+    const pomocMiesiaca = async (opis, bezRaportu) => {
+      await naKrok(2);
+      const tekst = await tekstEl("#faktura-miesiac-pomoc");
+      sprawdz(w(`${opis}, krok 2: pomoc pod listą miesięcy ${bezRaportu ? "faktura_miesiac_pomoc_bez_raportu" : "faktura_miesiac_pomoc"}`),
+        (await widoczny("#faktura-miesiac-pomoc")) && tekst === (bezRaportu ? TEKST.faktura_miesiac_pomoc_bez_raportu : TEKST.faktura_miesiac_pomoc), tekst);
+      await naKrok(1);
+    };
+    await otworz();
+    await dodaj([plikStyczen], 1);
+    await pomocMiesiaca("jeden pełny miesiąc", true);
+    await otworz();
+    await dodaj([plikPiecMiesiecy], 1);
+    await pomocMiesiaca("pięć pełnych miesięcy", true);
+    await dodaj([plikCzerwiec], 2);
+    await pomocMiesiaca("po dodaniu pliku z szóstym miesiącem", false);
+    await otworz();
+    await dodaj([plikDaneSzescMiesiecy], 1);
+    await pomocMiesiaca("pobierz dane, 6 miesięcy", false);
+    await otworz();
+    await dodaj([plikNieznanyMiesiac], 1);
+    await pomocMiesiaca("układ nieznany z pełnym miesiącem", true);
+    // Nieznany układ bez pełnego miesiąca: uwaga o fakturze mówi o braku miesiąca, a nie o okresie spoza danych.
+    await otworz();
+    await dodaj([plikNieznanyDziesiecDni], 1);
+    await naKrok(2);
+    await klik('input[name="system_rozliczenia"][value="net_billing_rce"]');
+    await klik('input[name="sprzedawca"][value="tauron_sprzedaz"]');
+    await klik("#p-okres-inny");
+    for (const [od, doDnia] of [["2026-10-01", "2026-10-31"], ["2026-10-02", "2026-10-09"]]) {
+      await wpisz("#p-okres_od", od);
+      await wpisz("#p-okres_do", doDnia);
+      await spokoj();
+      const uwaga = await tekstEl("#faktura-poza-zakresem");
+      sprawdz(w(`układ nieznany bez pełnego miesiąca, okres ${od} do ${doDnia}: tylko uwaga faktura_r_poza_zakresem_bez_miesiaca`),
+        (await widoczny("#faktura-poza-zakresem")) && uwaga === TEKST.faktura_r_poza_zakresem_bez_miesiaca && uwaga !== TEKST.faktura_r_poza_zakresem && !(await widoczny("#faktura-okres-inny")), uwaga);
+    }
 
     // 6b. Plik o nieznanym układzie, z jednym pełnym miesiącem i bez pełnego miesiąca: zgoda i adres bez obietnicy raportu
     // (zgoda_bez_nieznany, wysylka_adres_pomoc_nieznany), wstęp kroku 4 podstawowy, ramka schowana. Zamiana pliku na plik Taurona
@@ -5058,6 +5234,7 @@ async function proba() {
   await probaOdpowiedzi("komputer", 1280, { nazwa: "tauron", plikDanych: plikDwanascie, operator: "Tauron Dystrybucja", grupa: "g13", strefy: TEKSTY.strefy_g13 });
   await probaOdpowiedziBraki("komputer", 1280);
   await probaUwagOkresu("komputer", 1280);
+  await probaListyIPodgladu("komputer", 1280);
   await probaPoprawPoUwadze("komputer", 1280);
   await probaStanuCeny();
   if (CZESC !== "kreator") {
@@ -5084,6 +5261,7 @@ async function proba() {
   await probaOdpowiedzi("telefon", 390, { nazwa: "tauron", plikDanych: plikDwanascie, operator: "Tauron Dystrybucja", grupa: "g13", strefy: TEKSTY.strefy_g13 });
   await probaOdpowiedziBraki("telefon", 390);
   await probaUwagOkresu("telefon", 390);
+  await probaListyIPodgladu("telefon", 390);
   await probaPoprawPoUwadze("telefon", 390);
   if (CZESC !== "kreator") {
     await probaOgolna("telefon", 390);

@@ -1040,8 +1040,13 @@ function pokazPola() {
   }
   // Uwaga o okresie faktury: z dat w faktury.json i z zakresu zgłoszenia, niezależnie od kodów w zgloszenie.json.
   const { okres_od: od, okres_do: doDnia } = plikJsonZgloszenia("faktury.json")?.raport ?? {};
-  const uwagaOkresu = uwagaOkresuFaktury({ od, doDnia, zakres: wynik.zakres, bezRaportu: wynik.bezRaportu });
-  pokaz($("#faktura-poza-zakresem"), uwagaOkresu === "faktura_r_poza_zakresem");
+  // Lista miesięcy z pliku jest na ekranie, gdy ma pozycje, a okres nie jest wpisywany datami (jak w warunki()).
+  const listaWidoczna = miesiaceZPliku.length > 0 && !$("#p-okres-inny").checked;
+  const uwagaOkresu = uwagaOkresuFaktury({ od, doDnia, zakres: wynik.zakres, bezRaportu: wynik.bezRaportu, listaWidoczna });
+  // Okres spoza danych ma trzy brzmienia w jednym elemencie (uwagaOkresuFaktury).
+  const pozaDanymi = Boolean(uwagaOkresu?.startsWith("faktura_r_poza_zakresem"));
+  if (pozaDanymi) $("#faktura-poza-zakresem").textContent = t(uwagaOkresu);
+  pokaz($("#faktura-poza-zakresem"), pozaDanymi);
   pokaz($("#faktura-okres-inny"), uwagaOkresu === "faktura_okres_inny");
   pokaz($("#faktura-cena-nietypowa"), wynik.uwagi.some((u) => u.kod === "FAKTURA_CENA_NIETYPOWA"));
   // Ceny w strefach w odwrotnej kolejności: tylko uwaga, z nazwami strefy zwykle najdroższej
@@ -1121,13 +1126,28 @@ function trescPliku(plikWZip, odczyt, dekoder) {
 }
 
 // Podgląd zwarty: lista plików w kolejności z ZIP-a, każdy zwinięty, i osobno zwinięta tabela
-// miesięcy. Pozycje rozwinięte przez klienta zostają rozwinięte po przeliczeniu; kluczem jest
-// nazwa pliku w ZIP-ie, a dla tabeli miesięcy "miesiace". Jak podsumowanie, lista o niezmienionej treści nie jest
-// rysowana od nowa, żeby przycisk nie znikał spod myszy w trakcie kliknięcia. `narysowanyPodglad` to kopie
-// elementów sprzed rozwinięcia przez klienta.
-let narysowanyPodglad = [];
+// miesięcy. Przeliczenie podmienia tylko to, co się zmieniło: element pliku (z nazwą do kliknięcia) o tej samej
+// nazwie zostaje ten sam, więc nie znika spod myszy w trakcie kliknięcia i zostaje rozwinięty, jeśli klient go
+// rozwinął. Kluczem jest nazwa pliku w ZIP-ie, a dla tabeli miesięcy "miesiace".
+
+// Ustawia dzieci elementu w podanej kolejności. Dziecka, które już stoi na swoim miejscu, nie rusza.
+function ulozDzieci(rodzic, dzieci) {
+  for (const e of [...rodzic.children]) if (!dzieci.includes(e)) e.remove();
+  dzieci.forEach((e, i) => { if (rodzic.children[i] !== e) rodzic.insertBefore(e, rodzic.children[i] ?? null); });
+}
+
+// Przenosi nową treść do stojącego już elementu `details`: w `summary` tylko zmienione napisy, pod nim tylko
+// zmienione elementy.
+function odswiezSzczegoly(stary, nowy) {
+  const [nazwa, ...tresc] = stary.children;
+  const [nowaNazwa, ...nowaTresc] = nowy.children;
+  const napisy = nazwa.children.length > 0 ? [...nazwa.children] : [nazwa];
+  const noweNapisy = nowaNazwa.children.length > 0 ? [...nowaNazwa.children] : [nowaNazwa];
+  napisy.forEach((e, i) => { if (e.textContent !== noweNapisy[i].textContent) e.textContent = noweNapisy[i].textContent; });
+  ulozDzieci(stary, [nazwa, ...nowaTresc.map((e, i) => (tresc[i]?.isEqualNode(e) ? tresc[i] : e))]);
+}
+
 function pokazPodglad() {
-  const otwarte = new Set($$("#podglad details[data-plik]").filter((d) => d.open).map((d) => d.dataset.plik));
   // pomiary_N.csv -> odczyt pliku (do pokazania) i nazwa pliku z listy, z którego powstał.
   const odczyty = new Map();
   const zrodlo = new Map();
@@ -1160,10 +1180,27 @@ function pokazPodglad() {
         ["", "liczba", "liczba"],
       )));
   }
-  if (czesci.length === narysowanyPodglad.length && czesci.every((e, i) => e.isEqualNode(narysowanyPodglad[i]))) return;
-  narysowanyPodglad = czesci.map((e) => e.cloneNode(true));
-  $("#podglad").replaceChildren(...czesci);
-  for (const d of $$("#podglad details[data-plik]")) if (otwarte.has(d.dataset.plik)) d.open = true;
+  const kontener = $("#podglad");
+  const stare = new Map($$("#podglad details[data-plik]").map((d) => [d.dataset.plik, d]));
+  // Stojący element z nową treścią albo, gdy takiego nie ma, nowy.
+  const zostaw = (nowy) => {
+    const stary = stare.get(nowy.dataset.plik);
+    if (!stary) return nowy;
+    odswiezSzczegoly(stary, nowy);
+    return stary;
+  };
+  const staraLista = $(".lista-zip", kontener);
+  ulozDzieci(kontener, czesci.map((czesc, i) => {
+    if (czesc.tagName === "DETAILS") return zostaw(czesc);
+    if (czesc.tagName === "UL" && staraLista) {
+      ulozDzieci(staraLista, [...czesc.children].map((li) => {
+        const szczegoly = zostaw(li.firstElementChild);
+        return szczegoly === li.firstElementChild ? li : szczegoly.parentElement;
+      }));
+      return staraLista;
+    }
+    return kontener.children[i]?.isEqualNode(czesc) ? kontener.children[i] : czesc;
+  }));
 }
 
 // Plik JSON odczytany z gotowych bajtów zawartości ZIP-a; null, gdy go tam nie ma.
@@ -1322,7 +1359,7 @@ function bladKroku(n) {
     const blokady = wynik.blokady.filter((b) => b.kod !== BLOKADA_POL);
     if (blokady.length > 0) return { tekst: [...new Set(blokady.map(tekstBlokady))].join(" "), fokus: komunikat };
     if (!jestPrzyjetyPlik()) return { tekst: t("kreator_pliki_brak"), fokus: komunikat };
-    // Bez pełnego miesiąca nie ma z czym porównać obliczeń: ten sam tekst co w zakresie.
+    // Bez pełnego miesiąca nie ma na czym sprawdzić obliczeń: ten sam tekst co w zakresie.
     if (bezPelnegoMiesiaca(zestaw, wynik.zakres)) return { tekst: t("zakres_brak"), fokus: komunikat };
     // Plik układu z importem z jednym kierunkiem energii: raportu z niego nie będzie, tekst jak w opisie zakresu.
     if (jedenKierunekEnergii(zestaw)) return { tekst: t("ogolny_zakres_kierunek"), fokus: komunikat };
@@ -1778,6 +1815,7 @@ function pokazBladLogiki() {
   bladLogiki = true;
   $("#podsumowanie").replaceChildren();
   narysowanePodsumowanie = null;
+  $("#podglad").replaceChildren();
   $("#blokady").replaceChildren(komunikat("blad", t(kluczBleduNieznanego())));
   schowajPotwierdzenieZapisu();
 }
@@ -1789,14 +1827,17 @@ function pokazBladLogiki() {
 // - plik o nieznanym układzie (zestawNieznanegoUkladu, bez względu na liczbę miesięcy): zdanie przy zgodzie i pomoc pola
 //   adresu nie obiecują raportu (data-tekst-nieznany), wstęp kroku 4 zostaje podstawowy, a ramka jest schowana;
 // - podstawowe: tryb Taurona i układy z importem od 6 miesięcy, a także brak plików.
+// Pomoc pod listą miesięcy ma to samo krótkie brzmienie także przy odpowiedzi „net-billing, nie wiem, która cena”
+// (data-tekst-system-nie-wiem), bo raport nie pokaże wtedy kwot.
 // Stany „bez raportu” i nieznanego układu się wykluczają (przy nieznanym układzie nie ma stanu zakresu). Stan „bez
 // raportu” liczy wynik zgłoszenia (bezRaportu), a nieznany układ zestaw; oba przy każdym przeliczeniu od nowa, więc
 // teksty idą za zmianą plików w obie strony. Bez wyniku (błąd logiki) „bez raportu” wraca do tekstów podstawowych.
 function ustawTekstyBezRaportu() {
   const bezRaportu = Boolean(wynik?.bezRaportu);
   const nieznany = zestawNieznanegoUkladu(zestaw);
+  const systemNieWiem = wybrane("system_rozliczenia") === "nie_wiem";
   for (const e of $$("[data-tekst-bez-raportu], [data-tekst-nieznany]")) {
-    e.textContent = TEKSTY[(bezRaportu && e.dataset.tekstBezRaportu) || (nieznany && e.dataset.tekstNieznany) || e.dataset.tekst];
+    e.textContent = TEKSTY[(bezRaportu && e.dataset.tekstBezRaportu) || (nieznany && e.dataset.tekstNieznany) || (systemNieWiem && e.dataset.tekstSystemNieWiem) || e.dataset.tekst];
   }
   pokaz($("#sprawdzenie-bez-raportu"), bezRaportu);
   for (const e of $$("[data-z-raportem]")) pokaz(e, !bezRaportu);

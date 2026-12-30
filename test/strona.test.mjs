@@ -273,7 +273,8 @@ test("wersja 0.3.3, zgłoszenia bez raportu: stan „bez raportu” liczy tylko 
   assert.match(funkcja("ustawTekstyBezRaportu"), /Boolean\(wynik\?\.bezRaportu\)/);
   // Brzmienie elementu wybiera ta jedna pętla: „bez raportu”, dla nieznanego układu albo podstawowe (stany się wykluczają).
   assert.match(funkcja("ustawTekstyBezRaportu"), /for \(const e of \$\$\("\[data-tekst-bez-raportu\], \[data-tekst-nieznany\]"\)\)/);
-  assert.match(funkcja("ustawTekstyBezRaportu"), /TEKSTY\[\(bezRaportu && e\.dataset\.tekstBezRaportu\) \|\| \(nieznany && e\.dataset\.tekstNieznany\) \|\| e\.dataset\.tekst\]/);
+  assert.match(funkcja("ustawTekstyBezRaportu"), /TEKSTY\[\(bezRaportu && e\.dataset\.tekstBezRaportu\) \|\| \(nieznany && e\.dataset\.tekstNieznany\) \|\| \(systemNieWiem && e\.dataset\.tekstSystemNieWiem\) \|\| e\.dataset\.tekst\]/);
+  assert.match(funkcja("ustawTekstyBezRaportu"), /const systemNieWiem = wybrane\("system_rozliczenia"\) === "nie_wiem";/);
   assert.match(funkcja("ustawTekstyBezRaportu"), /const nieznany = zestawNieznanegoUkladu\(zestaw\);/);
   assert.match(funkcja("przelicz"), /ustawTekstyBezRaportu\(\);/);
   // Ekran po wysłaniu bierze stan z wyniku, z którego powstał wysłany ZIP (argument), a nie z bieżącego `wynik`: klient
@@ -362,4 +363,13 @@ test("poprawki po recenzji 0.3.8: uwagi o okresie, droga zapasowa i krok 4 bez r
   // Ekran nie czyta kodów uwag o okresie: ich warunki (pełne doby, 62 dni) są inne niż warunki uwag na stronie.
   assert.doesNotMatch(funkcja("pokazPola"), /FAKTURA_R_POZA_ZAKRESEM|FAKTURA_OKRES_DLUGI/);
   assert.match(funkcja("pokazBladLogiki"), /narysowanePodsumowanie = null;/);
+});
+
+test("wersja 0.3.9: pomoc pod listą miesięcy ma brzmienie bez raportu także dla nieznanego układu", () => {
+  assert.match(HTML, /<p class="podpowiedz" id="faktura-miesiac-pomoc" data-tekst="faktura_miesiac_pomoc" data-tekst-bez-raportu="faktura_miesiac_pomoc_bez_raportu" data-tekst-nieznany="faktura_miesiac_pomoc_bez_raportu" data-tekst-system-nie-wiem="faktura_miesiac_pomoc_bez_raportu" hidden><\/p>/);
+});
+
+test("wersja 0.3.9: błąd logiki czyści też podgląd plików, a uwaga o okresie dostaje stan listy miesięcy", () => {
+  assert.match(funkcja("pokazBladLogiki"), /\$\("#podglad"\)\.replaceChildren\(\);/);
+  assert.match(funkcja("pokazPola"), /const listaWidoczna = miesiaceZPliku\.length > 0 && !\$\("#p-okres-inny"\)\.checked/);
 });

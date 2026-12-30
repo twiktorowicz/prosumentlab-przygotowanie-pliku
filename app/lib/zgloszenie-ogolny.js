@@ -194,7 +194,7 @@ export function zlozZgloszenieZestawu({ zestaw, formularz, numer, utworzono, kom
 
 /**
  * Zgłoszenie, które strona zapisuje i wysyła: zlozZgloszenieZestawu z blokadami danych więcej. Obliczenia
- * sprawdzamy, porównując wynik silnika z fakturą za miesiąc z pliku, więc zgłoszenie bez danych z faktury albo
+ * sprawdzamy na danych z licznika razem z danymi z faktury, więc zgłoszenie bez danych z faktury albo
  * bez pełnego miesiąca nic nie daje, a dane godzinowe to dane osobowe (minimalizacja). Gdy nie ma innej przyczyny,
  * zapis i wysyłka są niemożliwe, jeśli:
  * - w trybie Taurona albo przy układzie z importem w silniku żaden miesiąc nie jest pełny (powód `brak_zakresu`);

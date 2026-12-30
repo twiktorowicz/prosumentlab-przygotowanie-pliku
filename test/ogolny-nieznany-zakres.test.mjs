@@ -172,7 +172,6 @@ async function zakresPliku(bajty) {
 function sprawdzPazdziernik(zestaw, opis) {
   assert.deepEqual(zestaw.zakres, ZAKRES_PAZDZIERNIK, opis);
   assert.equal(zestaw.zakresKlucz, "ogolny_zakres_miesiace", opis);
-  assert.deepEqual(zestaw.analiza.miesiacePelne, [{ rok: 2026, miesiac: 10 }], opis);
   assert.deepEqual(miesiaceFaktury(zestaw.analiza).map((m) => m.wartosc), ["2026-10"], `${opis}: lista miesięcy w kroku 2`);
   const wstawki = wstawkiZakresu(zestaw.zakres, TEKSTY.miesiace_dopelniacz);
   assert.equal(tekst(TEKSTY, "ogolny_zakres_miesiace", wstawki), "Pliki obejmują 1 pełny miesiąc z rzędu, od października 2026 r. do października 2026 r.", opis);
@@ -432,7 +431,6 @@ test("N116 (i): dzień bez oddania (15.10) czyni październik niepełnym", async
   assert.equal(zestaw.zakres.podstawa, "dni");
   assert.equal(zestaw.zakres.pelne_miesiace, 0);
   assert.equal(zestaw.zakresKlucz, "ogolny_zakres_brak");
-  assert.deepEqual(zestaw.analiza.miesiacePelne, []);
   assert.deepEqual(miesiaceFaktury(zestaw.analiza), []);
   assert.ok(zestaw.uwagi.some((u) => u.kod === "ZAKRES_NIEPELNY"));
 });

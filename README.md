@@ -160,9 +160,11 @@ nim napis „Krok 2 z 6” i pasek postępu.
 2. **Faktura:** sposób rozliczenia energii oddanej, sprzedawca, miesiąc faktury i korekta,
    z rysunkiem faktury z numerami pól. Po wyborze Pstryka wstęp kroku nie mówi o rysunku ani
    o fakturze rozliczeniowej, a przy odpowiedzi z miesięczną ceną (RCEm) pod pytaniem o rozliczenie
-   stoi uwaga. Pod okresem faktury stoi najwyżej jedna uwaga: gdy okres nie mieści się w pełnych miesiącach
-   z rzędu w danych z licznika, albo gdy nie jest jednym pełnym miesiącem kalendarzowym (gdy narzędzie nie ma
-   zakresu danych, liczy się tylko to drugie). Przy odpowiedzi „nie wiem, która cena” pod pytaniem o rozliczenie stoi
+   stoi uwaga. Lista miesięcy faktury z pliku ma tylko miesiące, które narzędzie liczy, czyli ostatnie pełne miesiące z rzędu,
+   bez przerwy w danych i bez zmiany taryfy między nimi; inny miesiąc podaje się przez „inny miesiąc”. Pod okresem
+   faktury stoi najwyżej jedna uwaga: gdy w danych z licznika nie ma żadnego pełnego miesiąca, gdy okres nie mieści
+   się w liczonych miesiącach (brzmienie zależy od tego, czy lista jest na ekranie), albo gdy nie jest jednym pełnym
+   miesiącem kalendarzowym (gdy narzędzie nie ma zakresu danych, liczy się tylko to ostatnie). Przy odpowiedzi „nie wiem, która cena” pod pytaniem o rozliczenie stoi
    uwaga, czego nie będzie w raporcie. Żadna z tych uwag nie zatrzymuje „Dalej”, a przy zgłoszeniu bez raportu
    nie ma żadnej z nich. Kody uwag w `zgloszenie.json` mają własne warunki, niezależne od ekranu.
 3. **Cena energii:** rodzaj ceny, rodzaj umowy (przy cenie stałej), grupa taryfowa z listą zależną

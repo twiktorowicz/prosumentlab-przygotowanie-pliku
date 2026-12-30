@@ -125,7 +125,7 @@ test("wysyłka krok po kroku, miesiąc faktury i zgoda w wersji 0.1.3: teksty za
     faktura_inny_okres: "Faktura obejmuje inny okres niż jeden miesiąc",
     faktura_miesiac_biezacy: "Faktury za ten miesiąc jeszcze nie ma. Wybierz miesiąc, który już się skończył.",
     instalacja_pojemnosc_brak: "Pojemność magazynu nie jest obowiązkowa. Jeśli jej nie znasz, zostaw to pole puste.",
-    zgoda_bez: "Darmowy raport przygotujemy także bez tej zgody: pomagasz nam samym plikiem i danymi z faktury, z którymi porównamy obliczenia. Bez zgody plik i liczby z faktury usuniemy najpóźniej 3 dni po wysłaniu raportu.",
+    zgoda_bez: "Darmowy raport przygotujemy także bez tej zgody. Pomagasz nam już samym plikiem i danymi z faktury, bo sprawdzimy na nich obliczenia. Bez zgody plik i liczby z faktury usuniemy najpóźniej 3 dni po wysłaniu raportu.",
   };
   for (const [klucz, tekst] of Object.entries(ZATWIERDZONE)) assert.equal(TEKSTY[klucz], tekst, klucz);
   assert.equal(TEKSTY.pola_nazwy.okres_miesiac, "miesiąc faktury");
@@ -234,7 +234,7 @@ test("kreator i wysyłka przez stronę w wersji 0.2.0: teksty zatwierdzone przez
 test("miesiąc faktury z listy miesięcy z pliku w wersji 0.2.0: teksty zatwierdzone przez właściciela, słowo w słowo", () => {
   assert.equal(TEKSTY.faktura_miesiac_wybierz, "wybierz miesiąc");
   assert.equal(TEKSTY.faktura_miesiac_inny, "inny miesiąc");
-  assert.equal(TEKSTY.faktura_miesiac_pomoc, "Na liście są pełne miesiące z Twojego pliku. Dla faktury za jeden z nich porównamy nasze obliczenia z fakturą.");
+  assert.equal(TEKSTY.faktura_miesiac_pomoc, "Na liście są pełne miesiące z Twojego pliku. W net-billingu raport pokaże, co powinno być na fakturze za miesiąc z tej listy, i porównasz te liczby z fakturą.");
   // Legenda pola, która jest też etykietą listy, bez zmian.
   assert.equal(TEKSTY.faktura_miesiac, "Miesiąc, za który jest faktura");
 });
@@ -827,9 +827,9 @@ test("wersja 0.3.3 (zgłoszenia bez raportu): zmienione teksty słowo w słowo, 
     TEKSTY.zakres_brak,
     "Dane nie obejmują żadnego pełnego miesiąca, więc nie przygotujemy z nich raportu ani nie sprawdzimy na nich obliczeń. Dodaj plik, który obejmuje co najmniej jeden pełny miesiąc.",
   );
-  const OSTATNIE = "Te dane możesz wysłać i tak, razem z danymi z faktury za jeden z tych miesięcy, bo pomogą nam sprawdzić obliczenia.";
+  const [OSTATNIE_JEDEN, OSTATNIE] = ["ten miesiąc", "jeden z tych miesięcy"].map((m) => `Te dane możesz wysłać i tak, razem z danymi z faktury za ${m}. Sprawdzimy na nich odczyt pliku i obliczenia.`);
   assert.deepEqual(TEKSTY.zakres_za_krotki, {
-    jeden: `Dane obejmują tylko {n} pełny miesiąc. Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. ${OSTATNIE}`,
+    jeden: `Dane obejmują tylko {n} pełny miesiąc. Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. ${OSTATNIE_JEDEN}`,
     kilka: `Dane obejmują tylko {n} pełne miesiące z rzędu. Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. ${OSTATNIE}`,
     wiele: `Dane obejmują tylko {n} pełnych miesięcy z rzędu. Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. ${OSTATNIE}`,
   });
@@ -840,20 +840,20 @@ test("wersja 0.3.3 (zgłoszenia bez raportu): sześć nowych tekstów „bez rap
   assert.equal(TEKSTY.instalacja_wstep_bez_raportu, "Z danych za tak krótki okres nie przygotujemy raportu, więc tych odpowiedzi nie potrzebujemy. Przejdź dalej.");
   assert.equal(
     TEKSTY.sprawdzenie_bez_raportu,
-    "Z tego zgłoszenia nie przygotujemy raportu, bo dane obejmują za krótki okres. Plik razem z danymi z faktury pomoże nam sprawdzić obliczenia. Jeśli masz dane za dłuższy okres, wróć do kroku „Plik z licznika” i dodaj kolejny plik.",
+    "Z tego zgłoszenia nie przygotujemy raportu, bo dane obejmują za krótki okres. Sprawdzimy na nich odczyt pliku i obliczenia. Jeśli masz dane za dłuższy okres, wróć do kroku „Plik z licznika” i dodaj kolejny plik.",
   );
   assert.equal(
     TEKSTY.zgoda_bez_bez_raportu,
-    "Bez tej zgody też nam pomagasz, bo porównamy obliczenia z danymi z faktury. Bez zgody plik i liczby z faktury usuniemy najpóźniej 3 miesiące po zgłoszeniu.",
+    "Bez tej zgody też nam pomagasz, bo na Twoich danych sprawdzimy odczyt pliku i obliczenia. Bez zgody plik i liczby z faktury usuniemy najpóźniej 3 miesiące po zgłoszeniu.",
   );
   assert.equal(TEKSTY.wysylka_adres_pomoc_bez_raportu, "Na ten adres wyślemy tylko potwierdzenie, bo z tego zgłoszenia nie przygotujemy raportu. Sprawdź go dokładnie.");
   assert.equal(
     TEKSTY.wyslane_potwierdzenie_bez_raportu,
-    "Potwierdzenie wysłaliśmy na adres {adres}. Z tego zgłoszenia nie przygotujemy raportu, ale porównamy z nim nasze obliczenia. Dziękujemy.",
+    "Potwierdzenie wysłaliśmy na adres {adres}. Z tego zgłoszenia nie przygotujemy raportu, ale sprawdzimy na nim odczyt pliku i obliczenia. Dziękujemy.",
   );
   assert.equal(
     TEKSTY.wyslane_bez_potwierdzenia_bez_raportu,
-    "Zgłoszenie do nas dotarło, ale nie udało się wysłać potwierdzenia na adres {adres}. Z tego zgłoszenia nie przygotujemy raportu, ale porównamy z nim nasze obliczenia. Jeśli adres jest błędny, popraw go i wyślij zgłoszenie jeszcze raz.",
+    "Zgłoszenie do nas dotarło, ale nie udało się wysłać potwierdzenia na adres {adres}. Z tego zgłoszenia nie przygotujemy raportu, ale sprawdzimy na nim odczyt pliku i obliczenia. Jeśli adres jest błędny, popraw go i wyślij zgłoszenie jeszcze raz.",
   );
   // Teksty podstawowe, które „bez raportu” zastępuje, zostają bez zmian.
   assert.equal(TEKSTY.instalacja_wstep, "Te odpowiedzi nie są obowiązkowe, ale bez nich raport pokaże mniej. Jeśli nie chcesz ich podawać, przejdź dalej.");
@@ -923,14 +923,6 @@ test("wersja 0.3.6: dwa nowe teksty i dwa zmienione słowo w słowo", () => {
     "Na ten adres wyślemy potwierdzenie, a w ciągu 10 dni roboczych napiszemy, czy i kiedy przygotujemy raport. Sprawdź adres dokładnie, bo bez poprawnego nie odpiszemy.",
   );
   assert.equal(TEKSTY.instalacja_pojemnosc_brak, "Pojemność magazynu nie jest obowiązkowa. Jeśli jej nie znasz, zostaw to pole puste.");
-  const OSTATNIE = "Te dane możesz wysłać i tak, razem z danymi z faktury za jeden z tych miesięcy, bo pomogą nam sprawdzić obliczenia.";
-  for (const [forma, poczatek] of [["jeden", "Dane obejmują tylko {n} pełny miesiąc."], ["kilka", "Dane obejmują tylko {n} pełne miesiące z rzędu."], ["wiele", "Dane obejmują tylko {n} pełnych miesięcy z rzędu."]]) {
-    assert.equal(
-      TEKSTY.zakres_za_krotki[forma],
-      `${poczatek} Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. ${OSTATNIE}`,
-      forma,
-    );
-  }
 });
 
 test("wersja 0.3.6: w plikach strony nie ma już „razem z fakturą” ani „opiszemy wyniki mniej dokładnie”", () => {
@@ -954,7 +946,7 @@ test("wersja 0.3.6: oba nowe klucze stoją na stronie raz, w elemencie ze swoim 
   const wstep = html.match(/<[^>]*data-tekst="instalacja_wstep"[^>]*>/g);
   assert.equal(wstep?.length, 1);
   assert.doesNotMatch(wstep[0], /data-tekst-nieznany/);
-  assert.equal(html.match(/data-tekst-nieznany=/g)?.length, 2, "dwa elementy z brzmieniem dla nieznanego układu");
+  assert.equal(html.match(/data-tekst-nieznany=/g)?.length, 3, "trzy elementy z brzmieniem dla nieznanego układu");
 });
 
 test("wersja 0.3.7: nowe i zmienione teksty słowo w słowo", () => {
@@ -1027,7 +1019,7 @@ test("wersja 0.3.8: droga zapasowa mówi o e-mailu, a przy RCE nie ma „godzino
 
 // Poprawki po recenzji 0.3.8: uwagi kroku 2, droga zapasowa, krok 4 bez raportu i wstęp podsumowania przy opustach.
 const TEKSTY_PO_RECENZJI = {
-  faktura_r_poza_zakresem: "Ta faktura dotyczy okresu, którego nie ma w całości w danych z licznika, więc raport nie pokaże, co powinno być na fakturze. Jeśli masz fakturę za pełny miesiąc z tych danych, przepisz ją zamiast tej.",
+  faktura_r_poza_zakresem: "Ta faktura dotyczy okresu spoza miesięcy z listy, więc raport nie pokaże, co powinno być na fakturze. Jeśli masz fakturę za jeden z miesięcy z listy, przepisz ją zamiast tej.",
   faktura_okres_inny: "Ta faktura nie obejmuje dokładnie jednego pełnego miesiąca, więc raport nie pokaże, co powinno być na fakturze. Jeśli masz fakturę za jeden miesiąc, przepisz ją zamiast tej.",
   faktura_system_nie_wiem: "Dopóki nie wiemy, która to cena, raport nie pokaże kwot, oceny magazynu ani porównania umów. Napiszemy do Ciebie z pytaniem. Jak to sprawdzić na fakturze, przeczytasz wyżej, w „Co to znaczy?”.",
   wysylka_ai_zapasowa: "Gdy przygotowujemy raport i sprawdzamy obliczenia, możemy używać narzędzia programistycznego AI. Trafiają do niego dane z licznika, z faktury i o instalacji, ale nie Twój adres e-mail ani uwagi. Więcej: informacja o przetwarzaniu danych, punkt 2.",
@@ -1038,4 +1030,18 @@ const TEKSTY_PO_RECENZJI = {
 test("poprawki po recenzji 0.3.8: nowe i zmienione teksty słowo w słowo, stary klucz okresu znika", () => {
   for (const [klucz, tekst] of Object.entries(TEKSTY_PO_RECENZJI)) assert.equal(TEKSTY[klucz], tekst, klucz);
   assert.ok(!("faktura_okres_dlugi" in TEKSTY));
+});
+
+// Wersja 0.3.9: dane za krótkie na raport nie obiecują porównania z fakturą. Dwa nowe klucze, słowo w słowo.
+test("wersja 0.3.9: pomoc pod listą miesięcy bez raportu i uwaga o fakturze bez pełnego miesiąca słowo w słowo", () => {
+  assert.equal(TEKSTY.faktura_miesiac_pomoc_bez_raportu, "Na liście są pełne miesiące z Twojego pliku.");
+  assert.equal(TEKSTY.faktura_r_poza_zakresem_bez_listy, "Ta faktura obejmuje okres spoza pełnych miesięcy, które narzędzie liczy z Twoich plików, więc raport nie pokaże, co powinno być na fakturze. Jeśli masz fakturę za jeden z tych miesięcy, przepisz ją zamiast tej.");
+  assert.equal(TEKSTY.faktura_r_poza_zakresem_bez_miesiaca, "W danych z licznika nie ma żadnego pełnego miesiąca, więc nie policzymy z nich miesiąca z tej faktury. Jeśli masz dane za dłuższy okres, dodaj w kroku „Plik z licznika” kolejny plik.");
+});
+
+test("wersja 0.3.9: w żadnym tekście nie ma słowa „porównamy”", () => {
+  const teksty = (w, sciezka) => (typeof w === "string" ? [[sciezka, w]] : Object.entries(w).flatMap(([k, v]) => teksty(v, `${sciezka}.${k}`)));
+  const wszystkie = teksty(TEKSTY, "TEKSTY");
+  assert.ok(wszystkie.length > 300, String(wszystkie.length));
+  assert.deepEqual(wszystkie.filter(([, t]) => /porównamy/i.test(t)).map(([k]) => k), []);
 });
