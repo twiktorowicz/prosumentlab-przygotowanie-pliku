@@ -51,7 +51,7 @@ export const STREFY = { g11: 1, g12: 2, g12w: 2, g13: 3, g12n: 2, g12r: 2, g12as
 const MAKS_STREF_INNA = 4;
 
 // W kolejności pytań na ekranie (tak je wymienia komunikat o brakujących polach). Opłaty stałe są
-// nieobowiązkowe: gdy ich nie ma, bierze się je z cennika sprzedawcy i taryfy operatora.
+// nieobowiązkowe: gdy ich nie ma, te, których stawki znamy, bierze się z taryf operatora i sprzedawcy.
 export const OBOWIAZKOWE_R = [
   "system_rozliczenia", "sprzedawca", "okres_od", "okres_do", "rodzaj_ceny", "taryfa", "cena_energii_netto_zl_kwh",
 ];
@@ -71,6 +71,16 @@ export function brakujaceKroku2(brakujace) {
 /** Z listy brakujących pól zostają pola spoza kroku 2 (krok 3), w tej samej kolejności. */
 export function brakujaceKroku3(brakujace) {
   return brakujace.filter((p) => !POLA_KROKU_2.includes(p));
+}
+
+/**
+ * Pola do wymienienia w komunikacie o brakach. Bez zaznaczonego „inny okres” klient wybiera miesiąc z listy, więc
+ * zamiast początku i końca okresu stoi raz miesiąc faktury (w miejscu pierwszego z nich).
+ */
+export function brakiDoKomunikatu(brakujace, innyOkres) {
+  if (innyOkres) return brakujace;
+  const daty = ["okres_od", "okres_do"];
+  return [...new Set(brakujace.map((p) => (daty.includes(p) ? "okres_miesiac" : p)))];
 }
 
 /**

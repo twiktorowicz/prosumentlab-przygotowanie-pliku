@@ -250,7 +250,7 @@ test("wersja 0.3.3, zgłoszenia bez raportu: krok 3 ma jedno ostrzeżenie o brak
   assert.equal(HTML.includes("faktura-brak-w-kroku-faktura"), false, "element zdania o kroku „Faktura” usunięty");
   assert.equal(MAIN.includes("faktura_brak_w_kroku_faktura") || MAIN.includes("brakWKrokuFaktura"), false, "logika zdania usunięta");
   // Każde ostrzeżenie dostaje tylko pola swojego kroku (brakiKroku), nazwy pól z pola_nazwy.
-  assert.match(KOD, /const nazwyBrakow = \(pola\) => pola\.map\(\(p\) => TEKSTY\.pola_nazwy\[p\] \?\? p\)/);
+  assert.match(KOD, /const nazwyBrakow = \(pola\) => brakiDoKomunikatu\(pola, \$\("#p-okres-inny"\)\.checked\)\.map\(\(p\) => TEKSTY\.pola_nazwy\[p\] \?\? p\)/);
   assert.match(KOD, /\[\[2, "#faktura-brak-krok2"\], \[3, "#faktura-brak"\]\]/);
   assert.match(KOD, /brakiKroku\(brak\.pola, krok\)/);
 });
@@ -310,4 +310,23 @@ test("wersja 0.3.6: jeden warunek „nieznany układ” dla kroków 5 i 6 oraz e
   assert.equal(KOD.split("zestawNieznanegoUkladu(zestaw)").length - 1, 3, "ustawTrybStrony, pokazWyslane i ustawTekstyBezRaportu");
   // Nikt inny nie czyta atrybutu: elementy z data-tekst-nieznany ustawia tylko ustawTekstyBezRaportu.
   assert.equal(KOD.split("tekstNieznany").length - 1, 1, "klucz czytany w jednym miejscu");
+});
+
+test("stan ceny: przy zmianie sprzedawcy albo rodzaju ceny przejście w module, potem rysowanie pól i przeliczenie", () => {
+  const zmiana = funkcja("zmianaPola");
+  assert.match(zmiana, /\["rodzaj_ceny", "sprzedawca"\]\.includes\(pole\.name\)\) zmienStanCeny\(\);[\s\S]*zbudujPolaCen\(\);\s*przelicz\(\);/);
+  const przejscieStrony = funkcja("zmienStanCeny");
+  assert.match(przejscieStrony, /przejscie\(stanCeny, /);
+  assert.ok(przejscieStrony.indexOf('zaznacz("rodzaj_ceny"') < przejscieStrony.indexOf('zaznacz("rodzaj_umowy"'));
+  assert.match(funkcja("zbudujPolaCen"), /zapamietajCeny\(\);[\s\S]*narysujPole\(stanCeny\)/);
+});
+
+test("opcje typu radio mają autocomplete=off, w HTML i w kodzie (po „wstecz” przeglądarka nie zaznacza ich z poprzedniej wizyty)", () => {
+  const wHtml = HTML.match(/<input\b[^>]*type="radio"[^>]*>/g) ?? [];
+  assert.equal(wHtml.length, 2);
+  for (const opcja of wHtml) assert.match(opcja, / autocomplete="off"/);
+  const wKodzie = KOD.match(/el\("input", \{ type: "radio",[^}]*\}/g) ?? [];
+  assert.equal(wKodzie.length, 2);
+  assert.equal(KOD.match(/\bradio\b/g).length, wKodzie.length, "każda opcja radio w kodzie powstaje przez el(\"input\", …)");
+  for (const opcja of wKodzie) assert.match(opcja, /autocomplete: "off"/);
 });

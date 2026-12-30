@@ -160,7 +160,9 @@ nim napis „Krok 2 z 6” i pasek postępu.
 2. **Faktura:** sposób rozliczenia energii oddanej, sprzedawca, miesiąc faktury i korekta,
    z rysunkiem faktury z numerami pól.
 3. **Cena energii:** rodzaj ceny, rodzaj umowy (przy cenie stałej), grupa taryfowa z listą zależną
-   od operatora, ceny z nazwami stref z taryfy i nieobowiązkowe opłaty stałe. System opustów
+   od operatora, ceny z nazwami stref z taryfy i nieobowiązkowe opłaty stałe. Kwota wpisana jako
+   cena stała, średnia cena dynamiczna albo cena stała Pstryka nie przechodzi do pola o innym
+   znaczeniu, a po powrocie od Pstryka wraca poprzednia odpowiedź o rodzaju ceny. System opustów
    pomija ten krok. W trybie Taurona i przy pliku z przycisku „Pobierz dane” w eLiczniku narzędzie
    porównuje wybraną grupę z etykietami stref w pliku godzinowym (ostatni miesiąc ciągu pełnych
    miesięcy; w pliku „Pobierz dane” po zamianie oznaczeń T1–T3 na nazwy stref, a sam plik w zgłoszeniu
@@ -368,6 +370,8 @@ z atrapą przyjmowania zgłoszeń, a potem przechodzi narzędzie na plikach z ge
   40 MiB po rozpakowaniu przy małym rozmiarze w nagłówku, kroki 2 i 3 z rysunkiem faktury
   (numery pól i podpowiedzi z odwołaniem do rysunku) albo bez niego (bez numerów i bez
   odwołań), plik, którego przeglądarka nie dała odczytać;
+- pamięć odpowiedzi o cenie energii (kwoty, rodzaj ceny i rodzaj umowy po zmianie sprzedawcy,
+  taryfy i operatora) i powrót na stronę przyciskiem „wstecz” bez odpowiedzi z poprzedniej wizyty;
 - wiadomość bez pliku: pusta i za długa wiadomość, opis układu za zgodą, nowy numer przy każdej
   próbie, ZIP z dwoma plikami;
 - nowe pola kroków 3 i 4 (rodzaj umowy, produkcja z okresem i zdanie o okresie z plików, które

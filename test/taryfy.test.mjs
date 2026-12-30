@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { GRUPY_OPERATORA, grupyOperatora, kluczNazwStref, polaCen, ETYKIETY_STREF, taryfaNiezgodnaZEtykietami } from "../app/lib/taryfy.js";
+import { GRUPY_OPERATORA, grupyOperatora, kluczNazwStref, polaCen, ETYKIETY_STREF, taryfaNiezgodnaZEtykietami, kluczWskazowkiStref } from "../app/lib/taryfy.js";
 import { STREFY } from "../app/lib/formularz.js";
 import { OPERATORZY } from "../app/lib/ogolny.js";
 import { TEKSTY } from "../app/teksty.js";
@@ -160,4 +160,19 @@ test("reguła niezgodności: bez ciągu (null) nie ma błędu, a wielkość lite
   for (const g of ["g11", "g12", "g12w", "g13"]) assert.equal(taryfaNiezgodnaZEtykietami(g, null), false, g);
   assert.equal(taryfaNiezgodnaZEtykietami("g13", ["reszta dnia"]), true);
   assert.equal(taryfaNiezgodnaZEtykietami("g11", ["Cała doba "]), true);
+});
+
+test("wskazówka pod polami stref: G13 Taurona przy trzech polach, dwie nazwane strefy przy dwóch, inaczej żadna", () => {
+  const wskazowka = (operator, taryfa, liczba) => kluczWskazowkiStref(kluczNazwStref(operator, taryfa), liczba);
+  assert.equal(wskazowka("tauron_dystrybucja", "g13", 3), "strefy_nazwy_pomoc_3");
+  assert.equal(wskazowka("tauron_dystrybucja", "g12", 2), "strefy_nazwy_pomoc");
+  assert.equal(wskazowka("tauron_dystrybucja", "g12w", 2), "strefy_nazwy_pomoc");
+  assert.equal(wskazowka("enea_operator", "g12w", 2), "strefy_nazwy_pomoc");
+  // Więcej pól niż nazw w grupie: ceny z G13 po zmianie na G12 i cztery ceny z grupy „inna” po zmianie na G13.
+  assert.equal(wskazowka("tauron_dystrybucja", "g12", 3), null);
+  assert.equal(wskazowka("tauron_dystrybucja", "g13", 4), null);
+  assert.equal(wskazowka("tauron_dystrybucja", "g13", 0), null, "cena dynamiczna: pól stref nie ma");
+  assert.equal(wskazowka("inny", "g12", 2), null, "ogólne nazwy stref nie pochodzą z taryfy");
+  assert.equal(wskazowka("tauron_dystrybucja", "inna", 2), null);
+  assert.equal(wskazowka("tauron_dystrybucja", "", 3), null);
 });

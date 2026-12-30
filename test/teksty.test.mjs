@@ -155,7 +155,6 @@ test("pola stref i drobne poprawki w wersji 0.1.5: teksty zatwierdzone przez wł
     cena_strefy_jedna: "Jeśli faktura podaje jedną cenę dla wszystkich stref, wpisz ją w każde pole.",
     pomoc_cena_stala: "Cena netto za 1 kWh z części faktury o sprzedaży energii (punkt 6 na rysunku).",
     naglowek_marka: "ProsumentLab",
-    pomoc_cena_dynamiczna: "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Wpisz ją netto, a jeśli jest ujemna, z minusem. Na fakturze Taurona znajdziesz ją w tabeli „Szczegóły kalkulacji ceny energii ważonej zużyciem”, w kolumnie „Cena netto”. Jeśli jej nie znajdziesz, zostaw pole puste.",
   };
   for (const [klucz, tekst] of Object.entries(ZATWIERDZONE)) assert.equal(TEKSTY[klucz], tekst, klucz);
   // Nazwy stref z taryfy TAURON Dystrybucja: G12w ma własne, G12 i G13 bez zmian.
@@ -497,7 +496,6 @@ const TEKSTY_KREATOR_0_3_0 = {
   "ogolny_jednostka": "W jakiej jednostce są ilości energii?",
   "faktura_wstep_ogolny": "Przepisz dane z najnowszej faktury rozliczeniowej, najlepiej za jeden miesiąc z okresu, który obejmuje plik z licznika. Faktura prognozowa się nie nadaje.",
   "pomoc_system_ogolny": "W net-billingu sprzedawca wycenia energię oddaną według rynkowej ceny energii: godzinowej (RCE) albo miesięcznej (RCEm). Kto zaczął rozliczać się w net-billingu przed 1 lipca 2024 r., ma zwykle RCEm, ale mógł przejść na RCE. W systemie opustów energię oddaną rozlicza się w kWh i na fakturze nie ma depozytu prosumenckiego.",
-  "pomoc_cena_dynamiczna_ogolny": "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Wpisz ją netto, a jeśli jest ujemna, z minusem. Jeśli jej nie znajdziesz, zostaw pole puste.",
   "wysylka_co_ogolny": "Do ProsumentLab trafią pliki przygotowane przez narzędzie (zgłoszenie {numer}), bez kolumn usuniętych w pierwszym kroku, oraz Twój adres e-mail. Plik pobrany od operatora i faktura zostają u Ciebie.",
   "wyslane_potwierdzenie_ogolny": "Potwierdzenie wysłaliśmy na adres {adres}. W ciągu 10 dni roboczych napiszemy na ten adres, czy z Twoich plików przygotujemy raport i kiedy.",
   "komentarz_etykieta": "Twoje uwagi (nieobowiązkowe)",
@@ -527,7 +525,7 @@ const TEKSTY_KREATOR_0_3_0 = {
 };
 
 test("wersja 0.3.0 (kreator w trybie ogólnym, wiadomość bez pliku, zmienione brzmienia): teksty zatwierdzone przez właściciela, słowo w słowo", () => {
-  assert.equal(Object.keys(TEKSTY_KREATOR_0_3_0).length, 47);
+  assert.equal(Object.keys(TEKSTY_KREATOR_0_3_0).length, 46);
   for (const [klucz, tekst] of Object.entries(TEKSTY_KREATOR_0_3_0)) assert.equal(TEKSTY[klucz], tekst, klucz);
   // Liczba kolumn grupy w trzech formach (z makiety: „(24 kolumny)”); n od 4 w górę.
   assert.deepEqual(TEKSTY.ogolny_grupa_liczba, { jeden: "({n} kolumna)", kilka: "({n} kolumny)", wiele: "({n} kolumn)" });
@@ -737,17 +735,9 @@ const TEKSTY_PSTRYK = {
   pstryk_oplaty: "Opłat stałych z faktury Pstryka nie przepisuj. Opłaty za dystrybucję są tam jedną kwotą, opłata za obsługę zależy od ilości pobranej energii, a opłata aktywacyjna jest jednorazowa.",
 };
 
-test("wersja 0.3.3: pięć podpowiedzi Pstryka, błąd ujemnej ceny stałej i dwie pomoce o cenie dynamicznej słowo w słowo", () => {
+test("wersja 0.3.3: pięć podpowiedzi Pstryka, i błąd ujemnej ceny stałej słowo w słowo", () => {
   for (const [klucz, tekst] of Object.entries(TEKSTY_PSTRYK)) assert.equal(TEKSTY[klucz], tekst, klucz);
   assert.equal(TEKSTY.faktura_cena_ujemna, "Ujemna może być tylko cena dynamiczna. Jeśli płacisz według ceny dynamicznej, zmień odpowiedź w pytaniu o rodzaj ceny.");
-  assert.equal(
-    TEKSTY.pomoc_cena_dynamiczna,
-    "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Wpisz ją netto, a jeśli jest ujemna, z minusem. Na fakturze Taurona znajdziesz ją w tabeli „Szczegóły kalkulacji ceny energii ważonej zużyciem”, w kolumnie „Cena netto”. Jeśli jej nie znajdziesz, zostaw pole puste.",
-  );
-  assert.equal(
-    TEKSTY.pomoc_cena_dynamiczna_ogolny,
-    "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Wpisz ją netto, a jeśli jest ujemna, z minusem. Jeśli jej nie znajdziesz, zostaw pole puste.",
-  );
 });
 
 test("wersja 0.3.3: każda podpowiedź Pstryka stoi na stronie raz, jako podpowiedź z warunkiem sprzedawca=pstryk", () => {
@@ -922,7 +912,7 @@ test("wersja 0.3.4: blad_brak_serii_dane słowo w słowo, jest tekstem odrzuceni
 });
 
 // Wersja 0.3.6: teksty, które obiecywały raport przy pliku w nieznanym układzie albo opisywały to, co robimy, niedokładnie.
-test("wersja 0.3.6: dwa nowe teksty i trzy zmienione słowo w słowo", () => {
+test("wersja 0.3.6: dwa nowe teksty i dwa zmienione słowo w słowo", () => {
   assert.equal(
     TEKSTY.zgoda_bez_nieznany,
     "Twój plik obejrzymy także bez tej zgody. Bez zgody plik i liczby z faktury usuniemy najpóźniej 3 dni po wysłaniu raportu albo po wiadomości, że raportu nie przygotujemy, a w każdym razie najpóźniej 3 miesiące po zgłoszeniu.",
@@ -937,13 +927,6 @@ test("wersja 0.3.6: dwa nowe teksty i trzy zmienione słowo w słowo", () => {
     assert.equal(
       TEKSTY.zakres_za_krotki[forma],
       `${poczatek} Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. ${OSTATNIE}`,
-      forma,
-    );
-  }
-  for (const [forma, poczatek] of [["jeden", "{n} pełny miesiąc z rzędu"], ["kilka", "{n} pełne miesiące z rzędu"], ["wiele", "{n} pełnych miesięcy z rzędu"]]) {
-    assert.equal(
-      TEKSTY.zakres_wstepny[forma],
-      `Dane obejmują ${poczatek}, od {od} do {do}. Do pełnego raportu potrzeba 12. Z takich danych przygotujemy raport z wynikiem wstępnym, z zastrzeżeniem, że nie obejmuje całego roku. Jeśli masz dane za brakujące miesiące, dodaj kolejny plik.`,
       forma,
     );
   }
@@ -971,4 +954,31 @@ test("wersja 0.3.6: oba nowe klucze stoją na stronie raz, w elemencie ze swoim 
   assert.equal(wstep?.length, 1);
   assert.doesNotMatch(wstep[0], /data-tekst-nieznany/);
   assert.equal(html.match(/data-tekst-nieznany=/g)?.length, 2, "dwa elementy z brzmieniem dla nieznanego układu");
+});
+
+test("wersja 0.3.7: nowe i zmienione teksty słowo w słowo", () => {
+  assert.equal(TEKSTY.strefy_nazwy_pomoc_3, "Nazwy stref pochodzą z taryfy na 2026 r. Wpisz każdą cenę w polu strefy o tej samej nazwie. Jeśli na Twojej fakturze strefy nazywają się inaczej, dopasuj je po godzinach. W dni robocze szczyt przedpołudniowy trwa od 7 do 13, a popołudniowy od 19 do 22 (od października do marca od 16 do 21).");
+  assert.equal(TEKSTY.pomoc_cena_dynamiczna, "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Wpisz ją netto, a jeśli jest ujemna, z minusem. Na fakturze Taurona znajdziesz ją w tabeli „Szczegóły kalkulacji ceny energii ważonej zużyciem”, w kolumnie „Cena netto”. Bez tej ceny nie przygotujemy raportu. Jeśli jej nie znajdziesz, napisz na adres raporty@prosumentlab.pl, bez załącznika, a podpowiemy, gdzie jej szukać.");
+  assert.equal(TEKSTY.pomoc_cena_dynamiczna_ogolny, "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Szukaj jej w części faktury o sprzedaży energii. Wpisz ją netto, a jeśli jest ujemna, z minusem. Bez tej ceny nie przygotujemy raportu. Jeśli jej nie znajdziesz, napisz na adres raporty@prosumentlab.pl, bez załącznika, a podpowiemy, gdzie jej szukać.");
+  assert.equal(TEKSTY.faktura_oplata_handlowa, "Jeśli na fakturze jest opłata handlowa, wpisz ją niżej, w opłatach stałych. Bez tej kwoty raport nie doliczy jej do kosztów obecnej umowy.");
+  assert.equal(TEKSTY.faktura_oplaty_wstep, "Jeśli je przepiszesz, szybciej sprawdzimy obliczenia. Jeśli nie, weźmiemy z taryf operatora i sprzedawcy te, których stawki znamy.");
+  for (const [forma, poczatek] of [["jeden", "{n} pełny miesiąc z rzędu"], ["kilka", "{n} pełne miesiące z rzędu"], ["wiele", "{n} pełnych miesięcy z rzędu"]]) {
+    assert.equal(TEKSTY.zakres_raport[forma], `Dane obejmują ${poczatek}, od {od} do {do}. Do pełnego raportu potrzeba 12, więc okres jest wystarczająco długi.`, forma);
+    assert.equal(TEKSTY.zakres_wstepny[forma], `Dane obejmują ${poczatek}, od {od} do {do}. Do pełnego raportu potrzeba 12. Z takich danych przygotujemy raport z wynikiem wstępnym, bez oceny magazynu i zmian w umowie. Jeśli masz dane za brakujące miesiące, dodaj kolejny plik.`, forma);
+  }
+});
+
+test("wersja 0.3.7: w plikach strony nie ma rady zostawienia pustej ceny ani zdania „wystarczy do pełnego raportu”", () => {
+  for (const nazwa of ["teksty.js", "index.html", "main.js"]) {
+    const tresc = readFileSync(join(APP, nazwa), "utf8");
+    assert.equal(tresc.includes("zostaw pole puste"), false, `${nazwa}: zostaw pole puste`);
+    assert.equal(tresc.includes("wystarczy do pełnego raportu"), false, `${nazwa}: wystarczy do pełnego raportu`);
+  }
+});
+
+test("wersja 0.3.7: miejsce i warunki zdania o opłacie handlowej i wskazówek stref", () => {
+  const html = readFileSync(join(APP, "index.html"), "utf8");
+  assert.match(html, /<div data-warunek="rodzaj_ceny=stala" hidden>\s*<div data-warunek="rodzaj_umowy!=taryfa_ure" hidden>\s*<p class="podpowiedz" data-tekst="faktura_oplata_handlowa" data-warunek="sprzedawca!=pstryk" hidden><\/p>\s*<\/div>\s*<\/div>\s*<details class="oplaty">/);
+  assert.equal(html.split('data-tekst="faktura_oplata_handlowa"').length - 1, 1);
+  assert.match(html, /<p class="podpowiedz" id="strefy-nazwy-pomoc" data-tekst="strefy_nazwy_pomoc" hidden><\/p>\s*<p class="podpowiedz" id="strefy-nazwy-pomoc-3" data-tekst="strefy_nazwy_pomoc_3" hidden><\/p>/);
 });

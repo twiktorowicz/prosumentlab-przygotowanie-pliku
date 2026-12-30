@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { czytajFormularz as czytajFormularzZOpcjami, OBOWIAZKOWE_R, POLA_KROKU_2, brakujaceKroku2, brakujaceKroku3, STREFY_KOLEJNOSC, bladBudowyFormularza, okresMiesiaca, okresyProdukcji, sprzedawcaZListy, rysunekFakturyWidoczny, kluczBrzmienia } from "../app/lib/formularz.js";
+import { czytajFormularz as czytajFormularzZOpcjami, OBOWIAZKOWE_R, POLA_KROKU_2, brakujaceKroku2, brakujaceKroku3, STREFY_KOLEJNOSC, bladBudowyFormularza, okresMiesiaca, okresyProdukcji, sprzedawcaZListy, rysunekFakturyWidoczny, kluczBrzmienia, brakiDoKomunikatu } from "../app/lib/formularz.js";
 
 // Strona i wiersz poleceń podają operatora z trybu (Tauron) i dzień z zegara urządzenia.
 const OPCJE = { operator: "tauron_dystrybucja", dzisiaj: "2026-11-20" };
@@ -1022,4 +1022,12 @@ test("kluczBrzmienia: _ogolny dla trybu ogólnego albo schowanego rysunku, bez n
   // Różne brzmienia w obu atrybutach: tryb ogólny wygrywa, gdy oba warunki są spełnione.
   assert.equal(kluczBrzmienia({ tekst: "d", tekstOgolny: "d_o", tekstBezRysunku: "d_b" }, { ogolny: true, bezRysunku: true }), "d_o");
   assert.equal(kluczBrzmienia({ tekst: "d" }, { ogolny: true, bezRysunku: true }), "d");
+});
+
+test("braki okresu w komunikacie: przy miesiącu z listy jedna nazwa „miesiąc faktury”, przy datach te, których brakuje", () => {
+  const BRAKI = ["sprzedawca", "okres_od", "okres_do", "rodzaj_ceny"];
+  assert.deepEqual(brakiDoKomunikatu(BRAKI, false), ["sprzedawca", "okres_miesiac", "rodzaj_ceny"]);
+  assert.deepEqual(brakiDoKomunikatu(BRAKI, true), BRAKI);
+  assert.deepEqual(brakiDoKomunikatu(["okres_do"], true), ["okres_do"]);
+  assert.deepEqual(brakiDoKomunikatu(["taryfa"], false), ["taryfa"]);
 });

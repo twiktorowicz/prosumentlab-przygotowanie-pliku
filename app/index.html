@@ -195,12 +195,13 @@
           <p data-tekst="pomoc_cena_dynamiczna" data-tekst-ogolny="pomoc_cena_dynamiczna_ogolny" data-tekst-bez-rysunku="pomoc_cena_dynamiczna_ogolny" data-warunek="rodzaj_ceny=dynamiczna" hidden></p>
         </details>
         <div class="opcje" id="cena-tryb" hidden>
-          <label class="opcja"><input type="radio" name="cena_tryb" value="jedna" checked><span data-tekst="faktura_cena_jedna"></span></label>
-          <label class="opcja"><input type="radio" name="cena_tryb" value="strefy"><span data-tekst="faktura_cena_strefy"></span></label>
+          <label class="opcja"><input type="radio" name="cena_tryb" value="jedna" autocomplete="off" checked><span data-tekst="faktura_cena_jedna"></span></label>
+          <label class="opcja"><input type="radio" name="cena_tryb" value="strefy" autocomplete="off"><span data-tekst="faktura_cena_strefy"></span></label>
         </div>
         <div class="pola-stref" id="cena-pola"></div>
         <p class="podpowiedz" id="cena-strefy-jedna" data-tekst="cena_strefy_jedna" hidden></p>
         <p class="podpowiedz" id="strefy-nazwy-pomoc" data-tekst="strefy_nazwy_pomoc" hidden></p>
+        <p class="podpowiedz" id="strefy-nazwy-pomoc-3" data-tekst="strefy_nazwy_pomoc_3" hidden></p>
         <button type="button" class="przycisk przycisk-drugi" id="dodaj-strefe" data-tekst="faktura_dodaj_strefe" hidden></button>
         <p class="podpowiedz" id="strefy-kolejnosc" data-tekst="faktura_strefy_kolejnosc" hidden></p>
         <p class="podpowiedz" data-tekst="faktura_cena_kilka" data-warunek="rodzaj_ceny!=dynamiczna"></p>
@@ -211,6 +212,12 @@
         <p class="uwaga" id="faktura-ceny-kolejnosc" hidden></p>
         <p class="blad" hidden></p>
       </fieldset>
+
+      <div data-warunek="rodzaj_ceny=stala" hidden>
+        <div data-warunek="rodzaj_umowy!=taryfa_ure" hidden>
+          <p class="podpowiedz" data-tekst="faktura_oplata_handlowa" data-warunek="sprzedawca!=pstryk" hidden></p>
+        </div>
+      </div>
 
       <details class="oplaty">
         <summary data-tekst="faktura_oplaty"></summary>

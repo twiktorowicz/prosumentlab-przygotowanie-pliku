@@ -209,7 +209,7 @@ test("zakresKlucz przy pge_ebok, enea_portal i elicznik_dane: teksty jak w trybi
   const KROTKI_1 = "Dane obejmują tylko 1 pełny miesiąc. Z tak krótkiego okresu nie przygotujemy raportu";
   const KROTKI_3 = "Dane obejmują tylko 3 pełne miesiące z rzędu. Z tak krótkiego okresu nie przygotujemy raportu";
   const WSTEPNY_6 = "Dane obejmują 6 pełnych miesięcy z rzędu, od maja 2026 r. do października 2026 r. Do pełnego raportu potrzeba 12.";
-  const RAPORT_12 = "Dane obejmują 12 pełnych miesięcy z rzędu, od listopada 2025 r. do października 2026 r. To wystarczy do pełnego raportu.";
+  const RAPORT_12 = "Dane obejmują 12 pełnych miesięcy z rzędu, od listopada 2025 r. do października 2026 r. Do pełnego raportu potrzeba 12, więc okres jest wystarczająco długi.";
   const zakresy = [
     ["2026-10-01", "2026-10-10", "zakres_brak", BRAK],
     ["2026-10-01", "2026-10-31", "zakres_za_krotki", KROTKI_1],

@@ -62,14 +62,14 @@ export const TEKSTY = {
 
   "zakres_pusty": "Zakres pojawi się tu po dodaniu pliku.",
   "zakres_raport": {
-    "jeden": "Dane obejmują {n} pełny miesiąc z rzędu, od {od} do {do}. To wystarczy do pełnego raportu.",
-    "kilka": "Dane obejmują {n} pełne miesiące z rzędu, od {od} do {do}. To wystarczy do pełnego raportu.",
-    "wiele": "Dane obejmują {n} pełnych miesięcy z rzędu, od {od} do {do}. To wystarczy do pełnego raportu."
+    "jeden": "Dane obejmują {n} pełny miesiąc z rzędu, od {od} do {do}. Do pełnego raportu potrzeba 12, więc okres jest wystarczająco długi.",
+    "kilka": "Dane obejmują {n} pełne miesiące z rzędu, od {od} do {do}. Do pełnego raportu potrzeba 12, więc okres jest wystarczająco długi.",
+    "wiele": "Dane obejmują {n} pełnych miesięcy z rzędu, od {od} do {do}. Do pełnego raportu potrzeba 12, więc okres jest wystarczająco długi."
   },
   "zakres_wstepny": {
-    "jeden": "Dane obejmują {n} pełny miesiąc z rzędu, od {od} do {do}. Do pełnego raportu potrzeba 12. Z takich danych przygotujemy raport z wynikiem wstępnym, z zastrzeżeniem, że nie obejmuje całego roku. Jeśli masz dane za brakujące miesiące, dodaj kolejny plik.",
-    "kilka": "Dane obejmują {n} pełne miesiące z rzędu, od {od} do {do}. Do pełnego raportu potrzeba 12. Z takich danych przygotujemy raport z wynikiem wstępnym, z zastrzeżeniem, że nie obejmuje całego roku. Jeśli masz dane za brakujące miesiące, dodaj kolejny plik.",
-    "wiele": "Dane obejmują {n} pełnych miesięcy z rzędu, od {od} do {do}. Do pełnego raportu potrzeba 12. Z takich danych przygotujemy raport z wynikiem wstępnym, z zastrzeżeniem, że nie obejmuje całego roku. Jeśli masz dane za brakujące miesiące, dodaj kolejny plik."
+    "jeden": "Dane obejmują {n} pełny miesiąc z rzędu, od {od} do {do}. Do pełnego raportu potrzeba 12. Z takich danych przygotujemy raport z wynikiem wstępnym, bez oceny magazynu i zmian w umowie. Jeśli masz dane za brakujące miesiące, dodaj kolejny plik.",
+    "kilka": "Dane obejmują {n} pełne miesiące z rzędu, od {od} do {do}. Do pełnego raportu potrzeba 12. Z takich danych przygotujemy raport z wynikiem wstępnym, bez oceny magazynu i zmian w umowie. Jeśli masz dane za brakujące miesiące, dodaj kolejny plik.",
+    "wiele": "Dane obejmują {n} pełnych miesięcy z rzędu, od {od} do {do}. Do pełnego raportu potrzeba 12. Z takich danych przygotujemy raport z wynikiem wstępnym, bez oceny magazynu i zmian w umowie. Jeśli masz dane za brakujące miesiące, dodaj kolejny plik."
   },
   "zakres_za_krotki": {
     "jeden": "Dane obejmują tylko {n} pełny miesiąc. Z tak krótkiego okresu nie przygotujemy raportu ani wyniku wstępnego. Jeśli masz dane za dłuższy okres, dodaj kolejny plik. Te dane możesz wysłać i tak, razem z danymi z faktury za jeden z tych miesięcy, bo pomogą nam sprawdzić obliczenia.",
@@ -128,12 +128,13 @@ export const TEKSTY = {
   "faktura_cena": "Cena energii czynnej netto, zł/kWh",
   "pomoc_cena_stala": "Cena netto za 1 kWh z części faktury o sprzedaży energii (punkt 6 na rysunku).",
   "faktura_cena_dynamiczna": "Średnia cena energii z faktury, netto, zł/kWh",
-  "pomoc_cena_dynamiczna": "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Wpisz ją netto, a jeśli jest ujemna, z minusem. Na fakturze Taurona znajdziesz ją w tabeli „Szczegóły kalkulacji ceny energii ważonej zużyciem”, w kolumnie „Cena netto”. Jeśli jej nie znajdziesz, zostaw pole puste.",
+  "pomoc_cena_dynamiczna": "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Wpisz ją netto, a jeśli jest ujemna, z minusem. Na fakturze Taurona znajdziesz ją w tabeli „Szczegóły kalkulacji ceny energii ważonej zużyciem”, w kolumnie „Cena netto”. Bez tej ceny nie przygotujemy raportu. Jeśli jej nie znajdziesz, napisz na adres raporty@prosumentlab.pl, bez załącznika, a podpowiemy, gdzie jej szukać.",
   "faktura_cena_jedna": "jedna cena dla wszystkich stref",
   "faktura_cena_strefy": "osobna cena w każdej strefie",
   "cena_strefy_jedna": "Jeśli faktura podaje jedną cenę dla wszystkich stref, wpisz ją w każde pole.",
+  "faktura_oplata_handlowa": "Jeśli na fakturze jest opłata handlowa, wpisz ją niżej, w opłatach stałych. Bez tej kwoty raport nie doliczy jej do kosztów obecnej umowy.",
   "faktura_oplaty": "Opłaty stałe (nieobowiązkowe)",
-  "faktura_oplaty_wstep": "Jeśli je przepiszesz, szybciej sprawdzimy obliczenia. Jeśli nie, weźmiemy je z cennika sprzedawcy i taryfy operatora.",
+  "faktura_oplaty_wstep": "Jeśli je przepiszesz, szybciej sprawdzimy obliczenia. Jeśli nie, weźmiemy z taryf operatora i sprzedawcy te, których stawki znamy.",
   "faktura_mocowa": "Opłata mocowa netto za miesiąc, zł",
   "faktura_abonamentowa": "Opłata abonamentowa netto za miesiąc, zł",
   "faktura_stala": "Stała przesyłowa (składnik stały stawki sieciowej) netto za miesiąc, zł",
@@ -430,7 +431,7 @@ export const TEKSTY = {
   "ogolny_jednostka": "W jakiej jednostce są ilości energii?",
   "faktura_wstep_ogolny": "Przepisz dane z najnowszej faktury rozliczeniowej, najlepiej za jeden miesiąc z okresu, który obejmuje plik z licznika. Faktura prognozowa się nie nadaje.",
   "pomoc_system_ogolny": "W net-billingu sprzedawca wycenia energię oddaną według rynkowej ceny energii: godzinowej (RCE) albo miesięcznej (RCEm). Kto zaczął rozliczać się w net-billingu przed 1 lipca 2024 r., ma zwykle RCEm, ale mógł przejść na RCE. W systemie opustów energię oddaną rozlicza się w kWh i na fakturze nie ma depozytu prosumenckiego.",
-  "pomoc_cena_dynamiczna_ogolny": "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Wpisz ją netto, a jeśli jest ujemna, z minusem. Jeśli jej nie znajdziesz, zostaw pole puste.",
+  "pomoc_cena_dynamiczna_ogolny": "Przy cenie dynamicznej faktura podaje średnią cenę za 1 kWh w okresie rozliczeniowym. Szukaj jej w części faktury o sprzedaży energii. Wpisz ją netto, a jeśli jest ujemna, z minusem. Bez tej ceny nie przygotujemy raportu. Jeśli jej nie znajdziesz, napisz na adres raporty@prosumentlab.pl, bez załącznika, a podpowiemy, gdzie jej szukać.",
   "pomoc_taryfa_ogolny": "Grupa taryfowa to oznaczenie w rodzaju G11 albo G12. Jest na fakturze przy danych punktu poboru.",
   "pomoc_okres_ogolny": "Daty, za które sprzedawca rozlicza energię na tej fakturze. Faktura obejmuje okres, który już się skończył.",
   "pomoc_cena_stala_ogolny": "Cena netto za 1 kWh z części faktury o sprzedaży energii.",
@@ -472,6 +473,7 @@ export const TEKSTY = {
   "opcje_rodzaj_umowy": { "taryfa_ure": "tak, z taryfy", "oferta": "nie, z oferty albo cennika sprzedawcy", "nie_wiem": "nie wiem" },
   "pomoc_rodzaj_umowy": "Od grudnia 2026 r. sprzedawca dolicza opłatę abonamentową, jeśli płacisz według taryfy zatwierdzonej przez Prezesa Urzędu Regulacji Energetyki. Jeśli na fakturze albo w umowie jest nazwa oferty lub cennika, wybierz drugą odpowiedź.",
   "strefy_nazwy_pomoc": "Nazwy stref pochodzą z taryfy na 2026 r. Jeśli na Twojej fakturze strefy nazywają się inaczej, wpisz najpierw cenę w droższej strefie, a potem w tańszej.",
+  "strefy_nazwy_pomoc_3": "Nazwy stref pochodzą z taryfy na 2026 r. Wpisz każdą cenę w polu strefy o tej samej nazwie. Jeśli na Twojej fakturze strefy nazywają się inaczej, dopasuj je po godzinach. W dni robocze szczyt przedpołudniowy trwa od 7 do 13, a popołudniowy od 19 do 22 (od października do marca od 16 do 21).",
   "taryfa_inna_pomoc": "Jeśli Twojej grupy taryfowej nie ma na liście, wybierz „inna” i wpisz jej nazwę z faktury.",
   "taryfa_przedplata_pomoc": "Jeśli masz licznik przedpłatowy i grupę G11p albo G12p, wybierz G11 albo G12.",
   "strefy_ogolne_2": ["strefa droższa (dzienna albo szczytowa)", "strefa tańsza (nocna albo pozaszczytowa)"],

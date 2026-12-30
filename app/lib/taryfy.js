@@ -51,6 +51,19 @@ export function kluczNazwStref(operator, taryfa) {
 }
 
 /**
+ * Klucz tekstu ze wskazówką pod polami stref albo null. Godziny w tekście trzystrefowym są z taryfy G13 Taurona
+ * (klucz nazw `strefy_g13`). Gdy pól jest więcej niż nazw w grupie, nie ma żadnej z nich. Ogólne nazwy stref
+ * operatora „inny” nie pochodzą z taryfy, więc wskazówki tam nie ma.
+ * @param {string|null} kluczNazw wynik kluczNazwStref
+ * @param {number} liczba liczba pól stref na ekranie
+ */
+export function kluczWskazowkiStref(kluczNazw, liczba) {
+  if (kluczNazw === "strefy_g13") return liczba === 3 ? "strefy_nazwy_pomoc_3" : null;
+  if (kluczNazw === "strefy_g12" || kluczNazw === "strefy_g12w") return liczba === 2 ? "strefy_nazwy_pomoc" : null;
+  return null;
+}
+
+/**
  * Układ pól ceny energii: jedno pole albo pola stref.
  * @param {object} p
  * @param {string} p.sprzedawca wartość z listy sprzedawców ("" bez wyboru)

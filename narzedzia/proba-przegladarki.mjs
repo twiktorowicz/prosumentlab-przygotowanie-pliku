@@ -489,8 +489,10 @@ async function proba() {
   // Jedyne adresy, jakie przeglądarka dostaje od skryptu, to about:blank, ADRES i ADRES_INNY.
   // Flagi wyłączają jej własny ruch w tle (aktualizacje składników, synchronizację, pingi) i dostęp
   // do pęku kluczy systemu, żeby nic nie wychodziło poza katalog tymczasowy i poza 127.0.0.1.
+  // Bez kopii stron w pamięci (BackForwardCache) powrót „wstecz” wczytuje stronę od nowa, a tylko wtedy
+  // przeglądarka mogłaby przywrócić zaznaczone opcje.
   chrome = spawn(CHROME, [
-    "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+    "--headless=new", "--disable-features=BackForwardCache", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
     "--disable-background-networking", "--disable-component-update", "--disable-sync", "--no-pings",
     "--use-mock-keychain", "--password-store=basic", "--host-resolver-rules=MAP proba.invalid 127.0.0.1",
     `--user-data-dir=${join(PRACA, "profil")}`, "--remote-debugging-port=0", "about:blank",
@@ -2259,7 +2261,7 @@ async function proba() {
     await szerokosc(px);
     await otworz();
     await zrzut(`${wariant}-stopka-wersji`);
-    sprawdz(w("stopka: wersja 0.3.6"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.6. "));
+    sprawdz(w("stopka: wersja 0.3.7"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.7. "));
     const numer = await numerStrony();
     const tekstSerii = TEKSTY.plik_serie_usuniete.replace("{serie}", SERIE_DODATKOWE.join(", "));
     await dodaj([plikSzescSerii], 1);
@@ -2297,8 +2299,8 @@ async function proba() {
     sprawdz(w("wysłany ZIP: pomiary_1.csv bajt w bajt jak dla pliku z samymi seriami „netto”, bez żadnej usuniętej serii"),
       Boolean(pomiary) && Buffer.compare(Buffer.from(pomiary), pomiaryStycznia) === 0, `${pomiary?.length} B, oczekiwane ${pomiaryStycznia.length} B`);
     const wyslanyJson = zip ? jsonZip(zip, "zgloszenie.json") : null;
-    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.6"),
-      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.6", JSON.stringify(wyslanyJson?.pliki?.[0]));
+    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.7"),
+      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.7", JSON.stringify(wyslanyJson?.pliki?.[0]));
     sprawdz(w("po przyjęciu: ekran z numerem zgłoszenia"), (await stan6()).wyslane);
   };
 
@@ -2503,14 +2505,14 @@ async function proba() {
   sprawdz("powód w kroku 6: brak plików", (await tekstEl("#zapis-powod")) === "Najpierw wybierz plik godzinowy.");
   sprawdz("bez uwagi o brakujących polach na pustej stronie", await js("document.querySelector('#faktura-brak').hidden"));
   const odnosniki = await js("[...document.querySelectorAll('#plik-instrukcja a, #zgoda-wiecej a, #wersja a')].map(a => [a.getAttribute('href'), a.target, a.rel])");
-  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.6", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.6"), String(odnosniki[2]?.[0]));
+  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.7", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.7"), String(odnosniki[2]?.[0]));
   sprawdz("odnośniki instrukcji, zgody i repozytorium w nowej karcie", odnosniki.length === 3 && odnosniki.every(([, t, r]) => t === "_blank" && r === "noopener noreferrer"), JSON.stringify(odnosniki));
   sprawdz("krok 1: „jak go pobrać od swojego operatora” prowadzi do /jak-pobrac-dane-z-licznika/, pod zdaniem o wyborze pliku", await js(`(() => { const p = document.querySelector('#plik-instrukcja'); const a = p.querySelector('a');
     return p.previousElementSibling.dataset.tekst === 'pliki_wybor' && !document.querySelector('[data-tekst="pliki_wybor_inny"]') &&
       p.textContent === 'Nie masz jeszcze pliku? Zobacz, jak go pobrać od swojego operatora.' && a.textContent === 'jak go pobrać od swojego operatora' && a.getAttribute('href') === '/jak-pobrac-dane-z-licznika/'; })()`));
   sprawdz("odnośnik zgody poza etykietą pola", await js("!document.querySelector('#zgoda-etykieta a') && document.querySelector('#zgoda-wiecej a').getAttribute('href') === '/prywatnosc/'"));
   sprawdz("zakres przed dodaniem pliku: zakres_pusty", (await tekstEl("#zakres")) === "Zakres pojawi się tu po dodaniu pliku.");
-  sprawdz("stopka: tekst wersji z numerem 0.3.6 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.6. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
+  sprawdz("stopka: tekst wersji z numerem 0.3.7 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.7. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
   const panel = await js(`(() => { const d = document.querySelector('#krok-pliki details.panel');
     return { otwarty: d.open, napis: d.querySelector('summary').textContent, trafia: [...d.querySelectorAll('ul')][1].children.length, ostatni: [...d.querySelectorAll('ul')][1].lastElementChild.textContent }; })()`);
   sprawdz("krok 1: „Co zostaje u Ciebie, a co trafia do nas?” zwinięte, adres e-mail na liście „Trafia do nas”",
@@ -2584,7 +2586,7 @@ async function proba() {
       (await js("document.querySelectorAll('.plik')[2].textContent")).includes("Otwórz go w arkuszu kalkulacyjnym, zapisz jeszcze raz jako XLSX albo CSV") &&
       JSON.stringify(await js("[...document.querySelectorAll('.plik')[2].querySelectorAll('button')].map((b) => b.textContent)")) === JSON.stringify(["Usuń plik", "Nie udało się dodać pliku? Napisz do nas"]));
     const zakres = await tekstEl("#zakres");
-    sprawdz(w("zakres w kroku 1: 13 miesięcy, jedna kropka po „r.”"), zakres.includes("Dane obejmują 13 pełnych miesięcy z rzędu, od stycznia 2025 r. do stycznia 2026 r. To wystarczy do pełnego raportu.") && !zakres.includes(".."), zakres.slice(0, 110));
+    sprawdz(w("zakres w kroku 1: 13 miesięcy, jedna kropka po „r.”"), zakres.includes("Dane obejmują 13 pełnych miesięcy z rzędu, od stycznia 2025 r. do stycznia 2026 r. Do pełnego raportu potrzeba 12, więc okres jest wystarczająco długi.") && !zakres.includes(".."), zakres.slice(0, 110));
     sprawdz(w("wczytane pliki: strona pyta przed opuszczeniem"), await pytaPrzedWyjsciem());
     sprawdz(w(`krok 1, ${px} px: bez poziomego przewijania`), await bezPrzewijaniaWPoziomie(px));
     await zrzut(`${wariant}-1-plik`);
@@ -2660,7 +2662,7 @@ async function proba() {
     const fokusPola = () => js("document.activeElement?.name || document.activeElement?.id || document.activeElement?.tagName || ''");
     let b2 = await brakKroku2();
     sprawdz(w("krok 2: uwaga faktura_brak_obowiazkowych pod ostatnim polem kroku, tylko z polami kroku 2 (bez grupy taryfowej, rodzaju ceny i ceny energii)"),
-      b2.widac && b2.ostatni && b2.tekst === `${POCZATEK_BRAKU}sposób wyceny energii oddanej, sprzedawca, początek okresu, koniec okresu${KONIEC_BRAKU}`, JSON.stringify(b2));
+      b2.widac && b2.ostatni && b2.tekst === `${POCZATEK_BRAKU}sposób wyceny energii oddanej, sprzedawca, miesiąc faktury${KONIEC_BRAKU}`, JSON.stringify(b2));
     sprawdz(w("krok 2: żaden sprzedawca nie jest zaznaczony z góry"), (await js("document.querySelectorAll('input[name=\"sprzedawca\"]:checked').length")) === 0);
 
     // Brak danych obowiązkowych zatrzymuje „Dalej” w kroku 2: krok zostaje, komunikat kreatora z polami tego kroku,
@@ -2668,25 +2670,25 @@ async function proba() {
     await dalej();
     st = await stanKreatora();
     sprawdz(w("„Dalej” bez danych z faktury: krok 2 zostaje, komunikat kreatora z polami kroku 2, fokus na pierwszym polu (sposób wyceny energii oddanej)"),
-      st.krok === 2 && st.komunikat === `${POCZATEK_BRAKU}sposób wyceny energii oddanej, sprzedawca, początek okresu, koniec okresu${KONIEC_BRAKU}` && (await fokusPola()) === "system_rozliczenia", `${JSON.stringify(st)} ${await fokusPola()}`);
+      st.krok === 2 && st.komunikat === `${POCZATEK_BRAKU}sposób wyceny energii oddanej, sprzedawca, miesiąc faktury${KONIEC_BRAKU}` && (await fokusPola()) === "system_rozliczenia", `${JSON.stringify(st)} ${await fokusPola()}`);
     await js("document.querySelector('input[name=\"system_rozliczenia\"][value=\"net_billing_rce\"]').click()");
     await poPrzeliczeniu();
     b2 = await brakKroku2();
     sprawdz(w("krok 2: po wyborze sposobu wyceny ostrzeżenie wymienia sprzedawcę i okres"),
-      b2.widac && b2.tekst === `${POCZATEK_BRAKU}sprzedawca, początek okresu, koniec okresu${KONIEC_BRAKU}`, JSON.stringify(b2));
+      b2.widac && b2.tekst === `${POCZATEK_BRAKU}sprzedawca, miesiąc faktury${KONIEC_BRAKU}`, JSON.stringify(b2));
     sprawdz(w("krok 2: po wyborze sposobu wyceny komunikat kreatora idzie za zmianą (bez sposobu wyceny)"),
-      (await stanKreatora()).komunikat === `${POCZATEK_BRAKU}sprzedawca, początek okresu, koniec okresu${KONIEC_BRAKU}`);
+      (await stanKreatora()).komunikat === `${POCZATEK_BRAKU}sprzedawca, miesiąc faktury${KONIEC_BRAKU}`);
     await dalej();
     sprawdz(w("„Dalej” bez sprzedawcy: krok 2 zostaje, fokus na sprzedawcy"), (await krok()) === 2 && (await fokusPola()) === "sprzedawca", await fokusPola());
     await js("document.querySelector('input[name=\"sprzedawca\"][value=\"tauron_sprzedaz\"]').click()");
     await poPrzeliczeniu();
     b2 = await brakKroku2();
     sprawdz(w("krok 2: po wyborze sprzedawcy ostrzeżenie wymienia już tylko okres"),
-      b2.widac && b2.tekst === `${POCZATEK_BRAKU}początek okresu, koniec okresu${KONIEC_BRAKU}`, JSON.stringify(b2));
+      b2.widac && b2.tekst === `${POCZATEK_BRAKU}miesiąc faktury${KONIEC_BRAKU}`, JSON.stringify(b2));
     await dalej();
     st = await stanKreatora();
     sprawdz(w("„Dalej” bez miesiąca faktury: krok 2 zostaje, fokus na liście miesięcy z pliku"),
-      st.krok === 2 && st.komunikat === `${POCZATEK_BRAKU}początek okresu, koniec okresu${KONIEC_BRAKU}` && (await fokusPola()) === "p-okres-lista", `${JSON.stringify(st)} ${await fokusPola()}`);
+      st.krok === 2 && st.komunikat === `${POCZATEK_BRAKU}miesiąc faktury${KONIEC_BRAKU}` && (await fokusPola()) === "p-okres-lista", `${JSON.stringify(st)} ${await fokusPola()}`);
     sprawdz(w("zatrzymanie brakiem: komunikat kreatora pod tytułem kroku, uwaga pod ostatnim polem zostaje"),
       (await js("document.querySelector('#krok-faktura h1').nextElementSibling.classList.contains('kreator-komunikat')")) && (await brakKroku2()).widac);
 
@@ -2756,7 +2758,7 @@ async function proba() {
     await spokoj();
     await dalej();
     sprawdz(w("krok 3 z kompletem, brak miesiąca w kroku 2: „Dalej” stoi w kroku 2 z komunikatem o okresie"),
-      (await krok()) === 2 && (await stanKreatora()).komunikat === `${POCZATEK_BRAKU}początek okresu, koniec okresu${KONIEC_BRAKU}` && (await fokusPola()) === "p-okres-lista", `${await krok()} ${await fokusPola()}`);
+      (await krok()) === 2 && (await stanKreatora()).komunikat === `${POCZATEK_BRAKU}miesiąc faktury${KONIEC_BRAKU}` && (await fokusPola()) === "p-okres-lista", `${await krok()} ${await fokusPola()}`);
     await wybierzZListy("2026-01");
     await spokoj();
     await dalej();
@@ -3113,7 +3115,7 @@ async function proba() {
         JSON.stringify(zawartosc.map((p) => [p.nazwa, p.metoda, p.skompresowany, p.rozmiar])));
       sprawdz(w("rozmiar w podglądzie równy rozmiarowi zapisanego ZIP-a"), (await tekstEl("#podglad-rozmiar")) === `Rozmiar zgłoszenia: ${rozmiarDoWyswietlenia(bajty.length)}.`, `${await tekstEl("#podglad-rozmiar")} / ${bajty.length} B`);
       const z = JSON.parse(new TextDecoder().decode(zawartosc[0].bajty));
-      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.6"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.6", JSON.stringify(z).slice(0, 200));
+      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.7"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.7", JSON.stringify(z).slice(0, 200));
       const tekstZip = bajty.toString("latin1");
       sprawdz(w("w ZIP-ie nie ma numerów PPE ani płatnika ani nazw plików ani adresu e-mail"), !tekstZip.includes(PPE_FIKCYJNE[0]) && !tekstZip.includes(PLATNICY_FIKCYJNI[0]) && !tekstZip.includes("eLicznik") && !tekstZip.includes(D));
       const fak = JSON.parse(new TextDecoder().decode(zawartosc[1].bajty));
@@ -3645,7 +3647,7 @@ async function proba() {
     sprawdz(w("cena dynamiczna i znów stała: nazwa pola faktura_taryfa"), (await nazwaPolaTaryfy()) === TEKST.faktura_taryfa, await nazwaPolaTaryfy());
     await klik('input[name="taryfa"][value="g12"]');
 
-    // Pstryk (krok 2) ustawia cenę dynamiczną; zmiana sprzedawcy niczego nie kasuje.
+    // Pstryk (krok 2) przy pierwszym wyborze ustawia cenę dynamiczną; po powrocie do innego sprzedawcy wraca jego odpowiedź.
     const cenaStan = () => js(`({ rodzaj: document.querySelector('input[name="rodzaj_ceny"]:checked')?.value ?? '', pola: document.querySelectorAll('#cena-pola input').length,
       tryb: !document.querySelector('#cena-tryb').hidden })`);
     sprawdz(w("przed Pstrykiem: cena stała, G12 z dwoma polami stref, bez wyboru"), JSON.stringify(await cenaStan()) === JSON.stringify({ rodzaj: "stala", pola: 2, tryb: false }), JSON.stringify(await cenaStan()));
@@ -3653,7 +3655,8 @@ async function proba() {
     sprawdz(w("Pstryk: zaznaczona cena dynamiczna, jedno pole ceny bez wyboru stref, pod grupą tylko podpowiedź Pstryka, nazwa pola dla ceny dynamicznej"),
       JSON.stringify(await cenaStan()) === JSON.stringify({ rodzaj: "dynamiczna", pola: 1, tryb: false }) && JSON.stringify(await zdanieTaryfy()) === JSON.stringify([TEKST.pstryk_taryfa]) && (await nazwaPolaTaryfy()) === TEKST.faktura_taryfa_dynamiczna, JSON.stringify(await zdanieTaryfy()));
     await klik('input[name="sprzedawca"][value="tauron_sprzedaz"]');
-    sprawdz(w("zmiana sprzedawcy z Pstryka: cena dynamiczna zostaje"), (await cenaStan()).rodzaj === "dynamiczna");
+    sprawdz(w("zmiana sprzedawcy z Pstryka: wraca poprzednia odpowiedź (cena stała z dwoma polami stref)"), (await cenaStan()).rodzaj === "stala" && (await cenaStan()).pola === 2, JSON.stringify(await cenaStan()));
+    await klik('input[name="rodzaj_ceny"][value="dynamiczna"]');
     await klik('input[name="rodzaj_ceny"][value="stala"]');
     sprawdz(w("cenę dynamiczną da się zmienić na stałą"), (await cenaStan()).rodzaj === "stala" && (await cenaStan()).pola === 2);
 
@@ -3723,6 +3726,8 @@ async function proba() {
       return p.widoczna === swoja && (!swoja || p.tekst === TEKST[k]);
     });
     await klik('input[name="sprzedawca"][value="pstryk"]');
+    // Pstryk pamięta cenę stałą zaznaczoną ręcznie wyżej; te widoki sprawdzamy przy cenie dynamicznej.
+    await klik('input[name="rodzaj_ceny"][value="dynamiczna"]');
     for (const n of [2, 3]) {
       const st = await widokKroku(n);
       sprawdz(w(`Pstryk, krok ${n}: rysunek faktury Taurona i numery pól schowane, pomoc, faktura_wstep, pomoc_system i pomoc_cena_dynamiczna bez odsyłacza do rysunku (brzmienie _ogolny), podpowiedzi Pstryka widoczne ze swoim tekstem`),
@@ -3788,12 +3793,13 @@ async function proba() {
     sprawdz(w("cena stała „-,5”: po wyjściu z pola „-0,5” (zero po minusie), błąd faktura_cena_ujemna, a nie błąd formatu"),
       (await wartoscPolaCeny()) === "-0,5" && (await bladCenyTekst()) === TEKST.faktura_cena_ujemna, await wartoscPolaCeny());
     await klik('input[name="rodzaj_ceny"][value="dynamiczna"]');
-    sprawdz(w("cena dynamiczna: pole ceny ma inputmode „text”, a wpisana wartość zostaje w polu"), (await trybKlawiatury()) === "text" && (await wartoscPolaCeny()) === "-0,5", await trybKlawiatury());
+    sprawdz(w("cena dynamiczna: pole ceny ma inputmode „text” i własną wartość (cena stała do niego nie przechodzi)"), (await trybKlawiatury()) === "text" && (await wartoscPolaCeny()) === "", `${await trybKlawiatury()} ${await wartoscPolaCeny()}`);
     await klik('input[name="rodzaj_ceny"][value="stala"]');
+    sprawdz(w("po powrocie do ceny stałej wraca wpisana w niej wartość „-0,5” z błędem faktura_cena_ujemna"), (await wartoscPolaCeny()) === "-0,5" && (await bladCenyTekst()) === TEKST.faktura_cena_ujemna, await wartoscPolaCeny());
     sprawdz(w("po powrocie do ceny stałej pole ceny znów ma inputmode „decimal”"), (await trybKlawiatury()) === "decimal", await trybKlawiatury());
-    await wpiszCene("-0,3");
     await klik('input[name="rodzaj_ceny"][value="dynamiczna"]');
-    sprawdz(w("po zmianie na cenę dynamiczną „-0,3” jest poprawne: bez błędu, w faktury.json \"-0.30\""),
+    await wpiszCene("-0,3");
+    sprawdz(w("przy cenie dynamicznej „-0,3” jest poprawne: bez błędu, w faktury.json \"-0.30\""),
       (await bladCenyTekst()) === "" && (await zapisPozaBrakami()) && (await tekstEl("#podglad")).includes('"cena_energii_netto_zl_kwh": "-0.30"'), await bladCenyTekst());
     for (const [wpis, pokazana, zapis] of [["− 0,351", "-0,351", "-0.351"], ["-0", "0,00", "0.00"], ["- 1,5", "-1,50", "-1.50"], ["-,5", "-0,50", "-0.50"], ["−,468", "-0,468", "-0.468"]]) {
       await wpiszCene(wpis);
@@ -4376,7 +4382,7 @@ async function proba() {
     await dalej();
     let st = await stanKreatora();
     sprawdz(w("tryb ogólny, krok 2 bez danych z faktury: „Dalej” stoi, komunikat z polami kroku 2"),
-      st.krok === 2 && st.komunikat === `${POCZATEK}sposób wyceny energii oddanej, sprzedawca, początek okresu, koniec okresu${KONIEC}`, JSON.stringify(st));
+      st.krok === 2 && st.komunikat === `${POCZATEK}sposób wyceny energii oddanej, sprzedawca, miesiąc faktury${KONIEC}`, JSON.stringify(st));
     await uzupelnijBraki([2]);
     await dalej();
     sprawdz(w("tryb ogólny: po uzupełnieniu kroku 2 „Dalej” przechodzi do kroku 3"), (await krok()) === 3);
@@ -4480,10 +4486,219 @@ async function proba() {
       st.krok === 1 && st.komunikat === TEKST.ogolny_zakres_kierunek && !(await zapisMozliwy()), JSON.stringify(st));
     sprawdz(w(`${px} px: bez poziomego przewijania`), await bezPrzewijaniaWPoziomie(px));
   };
+  // 6e. Pamięć odpowiedzi o cenie energii przy zmianach sprzedawcy, rodzaju ceny i grupy, komunikat o pustej cenie
+  // dynamicznej, wskazówki o nazwach stref i o opłacie handlowej. Raz, na zwykłym ekranie; nowe zdania także przy 390 px.
+  const probaStanuCeny = async () => {
+    const w = (opis) => `komputer, stan ceny: ${opis}`;
+    const radio = (nazwa, wartosc) => klik(`input[name="${nazwa}"][value="${wartosc}"]`);
+    const sprzedawca = (wartosc) => radio("sprzedawca", wartosc);
+    const rodzaj = (wartosc) => radio("rodzaj_ceny", wartosc);
+    const taryfa = (wartosc) => radio("taryfa", wartosc);
+    // Zaznaczony rodzaj ceny, źródło ceny i grupa oraz wartości pól ceny w kolejności.
+    const cena = () => js(`({ rodzaj: document.querySelector('input[name="rodzaj_ceny"]:checked')?.value ?? '', umowa: document.querySelector('input[name="rodzaj_umowy"]:checked')?.value ?? '',
+      grupa: document.querySelector('input[name="taryfa"]:checked')?.value ?? '', pola: [...document.querySelectorAll('#cena-pola input')].map((e) => e.value) })`);
+    const stan = (rodzajCeny, ...pola) => (c) => c.rodzaj === rodzajCeny && JSON.stringify(c.pola) === JSON.stringify(pola);
+    const sprawdzCene = async (opis, warunek) => {
+      const c = await cena();
+      sprawdz(w(opis), warunek(c), JSON.stringify(c));
+    };
+    const wpiszStrefy = async (...ceny) => {
+      for (const [i, c] of ceny.entries()) await wpisz(`#p-cena-${i}`, c, "input");
+    };
+    const G13 = ["0,71", "0,93", "0,42"];
+    const G13_JSON = JSON.stringify(["0.71", "0.93", "0.42"]);
+    const faktury = async () => JSON.parse((await zPodgladu("faktury.json")) || "{}").raport ?? {};
+    const plikDwaMiesiace = plik("eLicznik_dwa_miesiace.csv", generuj({ od: "2026-01-01", do: "2026-02-28", ziarno: 5 }).surowy);
+    biezacaSzerokosc = 1280;
+    await szerokosc(1280);
+
+    // P1: cena stała G11, po ostrzeżeniu o niezgodnej grupie G13 na tym samym ekranie, Pstryk i z powrotem Tauron.
+    await otworz();
+    await ustawPliki([plikDwaMiesiace]);
+    await naKrok(3);
+    await rodzaj("stala");
+    await taryfa("g11");
+    sprawdz(w("plik ze strefami G13 i grupa G11: przy liście grup faktura_taryfa_niezgodna"), (await tekstEl("#taryfa-blad")) === TEKST.faktura_taryfa_niezgodna, await tekstEl("#taryfa-blad"));
+    await wpisz("#p-cena", "0,61", "input");
+    await taryfa("g13");
+    await sprawdzCene("zmiana G11 na G13: trzy puste pola stref, bez ceny z G11", stan("stala", "", "", ""));
+    await wpiszStrefy(...G13);
+    await sprzedawca("pstryk");
+    await sprawdzCene("Pstryk po cenie stałej Taurona: cena dynamiczna i puste pole", stan("dynamiczna", ""));
+    await sprzedawca("tauron_sprzedaz");
+    await sprawdzCene("z powrotem Tauron: cena stała, G13 i trzy stawki na miejscach", (c) => stan("stala", ...G13)(c) && c.grupa === "g13");
+    sprawdz(w("krok 5 osiągnięty z trzema stawkami G13"), await naKrok(5));
+    let f = await faktury();
+    sprawdz(w("podgląd faktury.json: cena stała i trzy stawki G13"), f.rodzaj_ceny === "stala" && f.taryfa === "g13" && JSON.stringify(f.cena_energii_netto_zl_kwh) === G13_JSON, JSON.stringify(f));
+    await naKrok(6);
+    const wyslano = await wyslijZAdresem(`proba@${D}`);
+    const zip = await zipZadania();
+    const wZipie = zip ? jsonZip(zip, "faktury.json").raport : null;
+    sprawdz(w("wysłany ZIP: faktury.json z trzema stawkami G13"), wyslano === 1 && wZipie?.taryfa === "g13" && JSON.stringify(wZipie?.cena_energii_netto_zl_kwh) === G13_JSON, JSON.stringify([wyslano, wZipie]));
+
+    // Ciąg dalszy P1 na świeżej stronie: po wysłaniu formularz nie jest już dostępny.
+    await otworz();
+    await ustawPliki([plikDwaMiesiace]);
+    await naKrok(3);
+    await rodzaj("stala");
+    await taryfa("g11");
+    await wpisz("#p-cena", "0,61", "input");
+    await taryfa("g13");
+    await wpiszStrefy(...G13);
+    await sprzedawca("pstryk");
+    await sprzedawca("tauron_sprzedaz");
+    await taryfa("g11");
+    await sprawdzCene("u Taurona znów stała i G11: w polu 0,61", stan("stala", "0,61"));
+    await rodzaj("dynamiczna");
+    await sprawdzCene("cena dynamiczna u Taurona: pole puste", stan("dynamiczna", ""));
+
+    // P4: średnia dynamiczna osobno u każdego sprzedawcy.
+    await otworz();
+    await ustawPliki([plikDwaMiesiace]);
+    await naKrok(3);
+    await rodzaj("dynamiczna");
+    await taryfa("g13");
+    await wpisz("#p-cena", "0,37", "input");
+    await sprzedawca("pge_obrot");
+    await sprawdzCene("PGE po średniej Taurona: pole puste", stan("dynamiczna", ""));
+    await wpisz("#p-cena", "0,48", "input");
+    await sprzedawca("tauron_sprzedaz");
+    await sprawdzCene("z powrotem Tauron: wraca 0,37", stan("dynamiczna", "0,37"));
+    await sprzedawca("pge_obrot");
+    await sprawdzCene("z powrotem PGE: wraca 0,48", stan("dynamiczna", "0,48"));
+
+    // P5: brak odpowiedzi o rodzaju ceny wraca po Pstryku.
+    await otworz();
+    await ustawPliki([plikDwaMiesiace]);
+    await naKrok(3);
+    await sprzedawca("pstryk");
+    await sprawdzCene("Pstryk bez wcześniejszej odpowiedzi: cena dynamiczna", stan("dynamiczna", ""));
+    await sprzedawca("tauron_sprzedaz");
+    f = await faktury();
+    await sprawdzCene("z powrotem Tauron: żaden rodzaj ceny nie jest zaznaczony", (c) => c.rodzaj === "");
+    sprawdz(w("z powrotem Tauron: w faktury.json jest sprzedawca, a nie ma rodzaj_ceny"), f.sprzedawca === "tauron_sprzedaz" && !("rodzaj_ceny" in f), JSON.stringify(f));
+
+    // Pusta średnia dynamiczna zatrzymuje krok 3.
+    await taryfa("g13");
+    await rodzaj("dynamiczna");
+    await dalej();
+    sprawdz(w("pusta średnia dynamiczna: „Dalej” zostaje w kroku 3, fokus na polu ceny"), (await krok()) === 3 && (await fokusId()) === "p-cena", `${await krok()} ${await fokusId()}`);
+    await wpisz("#p-cena", "0,37", "input");
+    await dalej();
+    sprawdz(w("po wpisaniu średniej „Dalej” przechodzi"), (await krok()) === 4, String(await krok()));
+
+    // „Wstecz” i inny miesiąc faktury niczego nie zmieniają.
+    await wstecz();
+    await rodzaj("stala");
+    await radio("rodzaj_umowy", "oferta");
+    await wpiszStrefy(...G13);
+    const przed = JSON.stringify(await cena());
+    await wstecz();
+    const miesiace = await js("[...document.querySelector('#p-okres-lista').options].map((o) => o.value).filter((v) => /^\\d/.test(v))");
+    const wybrany = await js("document.querySelector('#p-okres-lista').value");
+    const inny = miesiace.find((m) => m !== wybrany);
+    await wpisz("#p-okres-lista", inny ?? "");
+    const okresOd = String((await faktury()).okres_od);
+    await dalej();
+    sprawdz(w("„Wstecz” i zmiana miesiąca faktury: rodzaj ceny, źródło, grupa i trzy stawki bez zmian"), Boolean(inny) && okresOd === `${inny}-01` && (await krok()) === 3 && JSON.stringify(await cena()) === przed,
+      JSON.stringify([miesiace, wybrany, okresOd, await cena()]));
+
+    // faktura_oplata_handlowa: przy cenie stałej bez źródła „taryfa”, nie u Pstryka.
+    const oplata = () => widoczny('[data-tekst="faktura_oplata_handlowa"]');
+    for (const [opis, umowa, widac] of [["oferta", "oferta", true], ["„nie wiem”", "nie_wiem", true], ["taryfa", "taryfa_ure", false]]) {
+      await radio("rodzaj_umowy", umowa);
+      sprawdz(w(`opłata handlowa, źródło ceny ${opis}: zdanie ${widac ? "widoczne" : "schowane"}`), (await oplata()) === widac && (!widac || (await tekstEl('[data-tekst="faktura_oplata_handlowa"]')) === TEKST.faktura_oplata_handlowa));
+    }
+    await radio("rodzaj_umowy", "oferta");
+    await sprzedawca("pstryk");
+    await sprzedawca("tauron_sprzedaz");
+    await sprawdzCene("Tauron, „oferta”, Pstryk i z powrotem Tauron: wraca „oferta”", (c) => c.rodzaj === "stala" && c.umowa === "oferta");
+    await rodzaj("dynamiczna");
+    sprawdz(w("opłata handlowa, cena dynamiczna: zdanie schowane"), !(await oplata()));
+    await sprzedawca("pstryk");
+    await rodzaj("stala");
+    sprawdz(w("opłata handlowa, Pstryk z ceną stałą: zdanie schowane"), (await krok()) === 3 && !(await oplata()) && (await widoczny('[data-pole="rodzaj_umowy"]')));
+    await otworz();
+    await ustawPliki([plikDwaMiesiace]);
+    await naKrok(3);
+    await rodzaj("stala");
+    sprawdz(w("opłata handlowa, brak odpowiedzi o źródle ceny: zdanie widoczne"), (await oplata()) && (await cena()).umowa === "");
+    await szerokosc(390);
+    sprawdz(w("390 px, zdanie o opłacie handlowej: bez poziomego przewijania"), (await oplata()) && (await bezPrzewijaniaWPoziomie(390)));
+    await szerokosc(1280);
+
+    // Zmiana operatora z Taurona na PGE przy G13: zostaje wszystko poza grupą.
+    await otworz();
+    await dodaj([plikNieznany], 1);
+    await ustawListe("#operator-pliku", "tauron_dystrybucja");
+    await naKrok(3);
+    await rodzaj("stala");
+    await radio("rodzaj_umowy", "oferta");
+    await taryfa("g13");
+    await wpiszStrefy(...G13);
+    await naKrok(1);
+    await ustawListe("#operator-pliku", "pge_dystrybucja");
+    await naKrok(3);
+    await sprawdzCene("operator PGE po G13: rodzaj ceny, źródło i trzy stawki zostają, grupa bez wyboru", (c) => stan("stala", ...G13)(c) && c.umowa === "oferta" && c.grupa === "");
+    sprawdz(w("operator PGE po G13: przy liście grup faktura_taryfa_po_zmianie"), (await tekstEl("#taryfa-blad")) === TEKST.faktura_taryfa_po_zmianie, await tekstEl("#taryfa-blad"));
+
+    // Wskazówki o nazwach stref (plik „Pobierz dane” z oznaczeniami G13).
+    const wskazowki = async () => [await widoczny("#strefy-nazwy-pomoc"), await widoczny("#strefy-nazwy-pomoc-3")];
+    const sprawdzWskazowki = async (opis, dwie, trzy, liczbaPol) => {
+      const stanWskazowek = await wskazowki();
+      const pola = (await cena()).pola.length;
+      sprawdz(w(opis), JSON.stringify(stanWskazowek) === JSON.stringify([dwie, trzy]) && pola === liczbaPol, JSON.stringify([stanWskazowek, pola]));
+    };
+    await otworz();
+    await dodaj([plikDaneT], 1);
+    await naKrok(3);
+    await rodzaj("stala");
+    await taryfa("g13");
+    await sprawdzWskazowki("G13: tylko strefy_nazwy_pomoc_3 przy trzech polach", false, true, 3);
+    sprawdz(w("G13: tekst wskazówki strefy_nazwy_pomoc_3"), (await tekstEl("#strefy-nazwy-pomoc-3")) === TEKST.strefy_nazwy_pomoc_3);
+    await szerokosc(390);
+    sprawdz(w("390 px, wskazówka stref G13: bez poziomego przewijania"), (await widoczny("#strefy-nazwy-pomoc-3")) && (await bezPrzewijaniaWPoziomie(390)));
+    await szerokosc(1280);
+    for (const grupa of ["g12", "g12w"]) {
+      await taryfa(grupa);
+      await sprawdzWskazowki(`${grupa}: tylko strefy_nazwy_pomoc przy dwóch polach`, true, false, 2);
+    }
+    await taryfa("g13");
+    await wpiszStrefy("0,71", "0,71", "0,71");
+    sprawdz(w("równe stawki w strefach: bez uwagi o kolejności cen"), !(await widoczny("#faktura-ceny-kolejnosc")) && (await cena()).pola.join(" ") === "0,71 0,71 0,71");
+    await wpiszStrefy(...G13);
+    await taryfa("g12");
+    await sprawdzWskazowki("G13 zmienione na G12 przy trzech cenach: żadnej z dwóch wskazówek", false, false, 3);
+
+    // Wyjście i powrót „wstecz”: przeglądarka nie zaznacza opcji z poprzedniej wizyty. Stronę trzeba wczytać
+    // od nowa (nie z kopii w pamięci przeglądarki), bo tylko wtedy przywracałaby stan formularza.
+    await otworz();
+    await ustawPliki([plikDwaMiesiace]);
+    await naKrok(3);
+    await sprzedawca("pstryk");
+    await rodzaj("stala");
+    await wpisz("#p-cena", "0,61", "input");
+    const wybory = () => js(`({ sprzedawca: document.querySelector('input[name="sprzedawca"]:checked')?.value ?? '',
+      rodzaj: document.querySelector('input[name="rodzaj_ceny"]:checked')?.value ?? '', pola: [...document.querySelectorAll('#cena-pola input')].map((e) => e.value) })`);
+    const przedWyjsciem = await wybory();
+    sprawdz(w("przed wyjściem ze strony: Pstryk, cena stała i wpisana cena"), JSON.stringify(przedWyjsciem) === JSON.stringify({ sprzedawca: "pstryk", rodzaj: "stala", pola: ["0,61"] }), JSON.stringify(przedWyjsciem));
+    await otworz(`${ADRES}style.css`);
+    const historia = await strona("Page.getNavigationHistory");
+    const odPowrotu = zdarzenia.length;
+    await strona("Page.navigateToHistoryEntry", { entryId: historia.entries[historia.currentIndex - 1].id });
+    if (!await czekajNa(async () => zdarzenia.slice(odPowrotu).some((z) => z.method === "Page.loadEventFired"), 15000)) przekroczenia["załadowanie strony"]++;
+    await spokoj(true);
+    const nawigacja = await js("performance.getEntriesByType('navigation')[0].type");
+    const poPowrocie = await wybory();
+    sprawdz(w("powrót „wstecz” wczytuje stronę od nowa"), nawigacja === "back_forward" && (await js("location.href")) === ADRES, nawigacja);
+    sprawdz(w("po powrocie „wstecz”: żaden sprzedawca ani rodzaj ceny nie jest zaznaczony, pole ceny puste"),
+      poPowrocie.sprzedawca === "" && poPowrocie.rodzaj === "" && poPowrocie.pola.every((v) => v === ""), JSON.stringify(poPowrocie));
+  };
   await proba014("komputer", 1280);
   await proba015("komputer", 1280);
   await probaMiesiacaFaktury("komputer", 1280);
   await probaBezRaportu("komputer", 1280);
+  await probaStanuCeny();
   if (CZESC !== "kreator") {
     await probaOgolna("komputer", 1280);
     await probaWiadomosci("komputer", 1280);

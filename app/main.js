@@ -23,8 +23,9 @@ import { losowyNumer } from "./lib/numer.js";
 import { LIMIT_BAJTOW } from "./lib/dekodowanie.js";
 import { liczbaZCyfr, czytajCene, zeroPrzedPrzecinkiem } from "./lib/kwoty.js";
 import { ROK_MIN, dwie } from "./lib/kalendarz.js";
-import { brakiKroku, kluczBrzmienia, okresMiesiaca, okresyProdukcji, rysunekFakturyWidoczny, sprzedawcaZListy, STREFY_KOLEJNOSC } from "./lib/formularz.js";
-import { grupyOperatora, kluczNazwStref, polaCen } from "./lib/taryfy.js";
+import { brakiKroku, kluczBrzmienia, okresMiesiaca, okresyProdukcji, rysunekFakturyWidoczny, sprzedawcaZListy, brakiDoKomunikatu, STREFY_KOLEJNOSC } from "./lib/formularz.js";
+import { grupyOperatora, kluczNazwStref, kluczWskazowkiStref, polaCen } from "./lib/taryfy.js";
+import { nowyStanCeny, przejscie, zapiszPola, narysujPole } from "./lib/stan-ceny.js";
 import { KROKI, nastepnyKrok, poprzedniKrok } from "./lib/kroki.js";
 import { miesiaceFaktury } from "./lib/zakres.js";
 import { sprawdzAdres, wysylkaDostepna, zipZaDuzy, wynikWysylki, wynikWysylkiKomentarza, sekundyCzekania, CZAS_WYSYLKI_MS } from "./lib/wysylka.js";
@@ -204,13 +205,15 @@ function zdanieZNumerem(klucz = "numer") {
 
 // --- Pola formularza -------------------------------------------------------------------------
 
+// Każda opcja radio (tu, w liście grup i w index.html) ma autocomplete="off": inaczej przeglądarka po „wstecz”
+// zaznacza ją z poprzedniej wizyty już po starcie strony, a stan formularza o tym nie wie.
 function zbudujOpcje() {
   for (const pole of $$("[data-opcje]")) {
     const nazwa = pole.dataset.pole;
     const opcje = TEKSTY[pole.dataset.opcje];
     $(".opcje", pole).replaceChildren(
       ...Object.entries(opcje).map(([wartosc, etykieta]) =>
-        el("label", { klasa: "opcja" }, el("input", { type: "radio", name: nazwa, value: wartosc }), el("span", { tekst: etykieta })),
+        el("label", { klasa: "opcja" }, el("input", { type: "radio", name: nazwa, value: wartosc, autocomplete: "off" }), el("span", { tekst: etykieta })),
       ),
     );
   }
@@ -328,7 +331,7 @@ function zbudujListeMiesiecy() {
 }
 
 let strefInnej = 1;
-const wartosciCen = { jedna: "", strefy: [] };
+const stanCeny = nowyStanCeny();
 // Liczba pól stref zbudowanych ostatnio: gdy zmiana operatora odbierze grupie taryfowej miejsce na liście,
 // pola z wpisanymi cenami zostają (z numerami zamiast nazw) do ponownego przypisania grupy.
 let ostatnioStref = 0;
@@ -348,11 +351,19 @@ function nazwyStref(taryfa, ile = strefInnej) {
 }
 
 function zapamietajCeny() {
-  const jedna = $("#p-cena");
-  if (jedna) wartosciCen.jedna = jedna.value;
-  $$("[data-strefa]").forEach((p) => {
-    wartosciCen.strefy[+p.dataset.strefa] = p.value;
-  });
+  zapiszPola(stanCeny, { jedna: $("#p-cena")?.value ?? null, strefy: $$("[data-strefa]").map((p) => p.value) });
+}
+
+// Zaznacza w grupie opcji podaną wartość; "" odznacza całą grupę.
+function zaznacz(nazwa, wartosc) {
+  for (const p of $$(`input[name="${nazwa}"]`)) p.checked = p.value === wartosc;
+}
+
+// Zmiana sprzedawcy albo rodzaju ceny: rodzaj ceny i rodzaj umowy według pamięci (lib/stan-ceny.js).
+function zmienStanCeny() {
+  const nowe = przejscie(stanCeny, { sprzedawca: wybrane("sprzedawca"), rodzajCeny: wybrane("rodzaj_ceny"), rodzajUmowy: wybrane("rodzaj_umowy") });
+  zaznacz("rodzaj_ceny", nowe.rodzajCeny);
+  zaznacz("rodzaj_umowy", nowe.rodzajUmowy);
 }
 
 // Lista grup taryfowych zależy od operatora (lib/taryfy.js). Zaznaczona grupa, której nowy operator nie ma
@@ -366,7 +377,7 @@ function zbudujGrupyTaryfowe() {
     grupyNaLiscie = grupy.join();
     const zaznaczona = wybrane("taryfa");
     $(".opcje", $('[data-pole="taryfa"]')).replaceChildren(
-      ...grupy.map((g) => el("label", { klasa: "opcja" }, el("input", { type: "radio", name: "taryfa", value: g, checked: g === zaznaczona }), el("span", { tekst: TEKSTY.opcje_taryfa[g] }))),
+      ...grupy.map((g) => el("label", { klasa: "opcja" }, el("input", { type: "radio", name: "taryfa", value: g, autocomplete: "off", checked: g === zaznaczona }), el("span", { tekst: TEKSTY.opcje_taryfa[g] }))),
     );
   }
   // Nazwy stref zależą też od operatora przy tej samej grupie.
@@ -378,7 +389,7 @@ function zbudujGrupyTaryfowe() {
 // w polach, które nowa grupa już by schowała albo które zostały po zmianie operatora bez grupy.
 function wyborStref() {
   const taryfa = wybrane("taryfa");
-  const wpisanychDo = wartosciCen.strefy.reduce((ostatnie, c, i) => (c.trim() !== "" ? i + 1 : ostatnie), 0);
+  const wpisanychDo = stanCeny.strefy.reduce((ostatnie, c, i) => (c.trim() !== "" ? i + 1 : ostatnie), 0);
   const uklad = polaCen({
     sprzedawca: wybrane("sprzedawca"), rodzajCeny: wybrane("rodzaj_ceny"), taryfa, wyborInnej: wybrane("cena_tryb"), wpisanychDo, ostatnioPokazane: ostatnioStref, strefInnej,
   });
@@ -397,7 +408,7 @@ function zbudujPolaCen() {
     kontener.replaceChildren(...nazwy.map((nazwa, i) => {
       const id = `p-cena-${i}`;
       const pole = el("input", { type: "text", id, inputmode: "decimal", autocomplete: "off", "data-strefa": String(i) });
-      pole.value = wartosciCen.strefy[i] ?? "";
+      pole.value = stanCeny.strefy[i] ?? "";
       return el("div", { klasa: "strefa" }, el("label", { for: id, tekst: nazwa }), pole);
     }));
   } else {
@@ -406,7 +417,7 @@ function zbudujPolaCen() {
     const dynamiczna = wybrane("rodzaj_ceny") === "dynamiczna";
     const etykieta = t(dynamiczna ? "faktura_cena_dynamiczna" : "faktura_cena");
     const pole = el("input", { type: "text", id: "p-cena", inputmode: dynamiczna ? "text" : "decimal", autocomplete: "off", "aria-label": etykieta });
-    pole.value = wartosciCen.jedna;
+    pole.value = narysujPole(stanCeny);
     kontener.replaceChildren(pole);
   }
   pokaz($("#dodaj-strefe"), strefy && taryfa === "inna" && strefInnej < 4);
@@ -1132,7 +1143,7 @@ function pokazPodglad() {
 const BLOKADA_POL = "blad_bezpiecznik_formularz";
 
 // Nazwy brakujących pól obowiązkowych do tekstu faktura_brak_obowiazkowych (pola_nazwy), po przecinku.
-const nazwyBrakow = (pola) => pola.map((p) => TEKSTY.pola_nazwy[p] ?? p).join(", ");
+const nazwyBrakow = (pola) => brakiDoKomunikatu(pola, $("#p-okres-inny").checked).map((p) => TEKSTY.pola_nazwy[p] ?? p).join(", ");
 
 // Nazwa pola do komunikatów (pola_nazwy).
 function nazwyPol(bledy) {
@@ -1779,9 +1790,8 @@ function zmianaPola(z) {
     obsluzAkcjePliku(pole);
     return;
   }
-  // Pstryk sprzedaje dziś tylko w cenie dynamicznej. Klient może ją zmienić, a zmiana sprzedawcy
-  // niczego nie kasuje.
-  if (pole.name === "sprzedawca" && pole.value === "pstryk") $('input[name="rodzaj_ceny"][value="dynamiczna"]').checked = true;
+  // Przed rysowaniem pól ceny, bo ich znaczenie zależy od sprzedawcy i rodzaju ceny.
+  if (["rodzaj_ceny", "sprzedawca"].includes(pole.name)) zmienStanCeny();
   if (pole.id === "p-okres-inny" && pole.checked) wpiszDatyZMiesiaca();
   // Pole ceny dynamicznej ma inputmode „text” (minus na klawiaturze iOS), a zero przed przecinkiem dostaje jak pola z „decimal”.
   if (pole.matches('input[inputmode="decimal"], #p-cena')) uzupelnijZero(pole);
@@ -1868,8 +1878,9 @@ function ustawTrybStrony() {
   // dotąd (operator to zawsze Tauron Dystrybucja, a jego strefy znamy z faktury na rysunku).
   pokaz($("#taryfa-inna-pomoc"), ogolny);
   pokaz($("#taryfa-przedplata-pomoc"), ogolny && operatorFormularza === "enea_operator");
-  // Ogólne nazwy stref operatora „inny” nie pochodzą z taryfy, więc zdania o taryfie na 2026 r. tam nie ma.
-  pokaz($("#strefy-nazwy-pomoc"), ogolny && wyborStref().znane && kluczNazwStref(operatorFormularza, wybrane("taryfa")) !== "strefy_ogolne_2");
+  const wskazowka = ogolny ? kluczWskazowkiStref(kluczNazwStref(operatorFormularza, wybrane("taryfa")), wyborStref().liczba) : null;
+  pokaz($("#strefy-nazwy-pomoc"), wskazowka === "strefy_nazwy_pomoc");
+  pokaz($("#strefy-nazwy-pomoc-3"), wskazowka === "strefy_nazwy_pomoc_3");
 }
 
 // Zmiana w liście kolumn kroku 1: pole wyboru kolumny (albo grupy), rola, jednostka i operator.
