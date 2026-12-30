@@ -180,9 +180,16 @@ nim napis „Krok 2 z 6” i pasek postępu.
    osobny tekst błędu. Gdy cena z oferty wynosi mniej niż 500 zł albo więcej niż 10 000 zł za 1 kWh
    pojemności, pod polem ceny pojawia się uwaga. Uwaga nie zatrzymuje przejścia do kroku 5, oferta
    trafia do `instalacja.json` bez zmian, a samej uwagi nie ma w plikach zgłoszenia.
-5. **Sprawdzenie i zgoda:** podgląd plików zgłoszenia z rozmiarem ZIP-a, potwierdzenie podglądu
-   (tryb ogólny, tylko plik o nieznanym układzie), nieobowiązkowe uwagi, zgoda na przypadek
-   testowy i numer zgłoszenia.
+5. **Sprawdzenie i zgoda:** „Twoje odpowiedzi” (podsumowanie z plików zgłoszenia, z przyciskiem
+   „Popraw” przy każdej części), podgląd plików zgłoszenia z rozmiarem ZIP-a, potwierdzenie
+   podglądu (tryb ogólny, tylko plik o nieznanym układzie), nieobowiązkowe uwagi, zgoda na
+   przypadek testowy i numer zgłoszenia.
+
+„Twoje odpowiedzi” powstają z `zgloszenie.json`, `faktury.json` i `instalacja.json` odczytanych
+z gotowych bajtów ZIP-a, a nie z pól formularza. „brak odpowiedzi”, „nie” i „nie wiem” to trzy
+różne wartości. Przy systemie opustów nie ma części „Cena energii”, a przy zgłoszeniu bez raportu
+część „Dodatkowe dane” ma tylko podane wartości. „Popraw” otwiera właściwy krok i niczego nie
+kasuje; do kroku 5 wraca się przyciskiem „Dalej”.
 6. **Wysyłka:** adres e-mail i przycisk „Wyślij zgłoszenie” albo droga zapasowa. Pod ramką z tym,
    co trafi do nas, stoi informacja o narzędziu programistycznym AI z odnośnikiem do punktu 2
    informacji o przetwarzaniu danych.
@@ -386,6 +393,10 @@ z atrapą przyjmowania zgłoszeń, a potem przechodzi narzędzie na plikach z ge
 - nowe pola kroków 3 i 4 (rodzaj umowy, produkcja z okresem i zdanie o okresie z plików, które
   znika przy krótszym zakresie i po zmianie daty, oferta na magazyn, tekst o za długiej liczbie
   i uwaga o cenie z oferty) i lista grup taryfowych według operatora;
+- „Twoje odpowiedzi” w kroku 5 (tryb Taurona i plik PGE): wiersze z plików zgłoszenia, „Popraw”
+  przy każdej części z fokusem na nagłówku kroku, nowa cena w podsumowaniu, w `faktury.json`
+  i w wysłanym ZIP-ie, zgoda zostaje, brak przewijania w poziomie przy 320 i 390 px, braki
+  odpowiedzi i system opustów;
 - raport z eLicznika z sześcioma seriami: tekst o usuniętych seriach w kroku 1 i w podglądzie,
   `usuniete_serie` i uwaga `SERIE_USUNIETE` w `zgloszenie.json`, pomiary w wysłanym ZIP-ie takie
   same jak dla pliku z samymi seriami „netto”.

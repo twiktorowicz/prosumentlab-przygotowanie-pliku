@@ -379,6 +379,18 @@ input[inputmode="decimal"], input[inputmode="numeric"] { font-family: var(--mono
 .dane-pliku dd { margin: 0; overflow-wrap: anywhere; }
 .podglad-rozmiar { font-weight: 500; margin: 8px 0 20px; }
 
+/* Krok 5, „Twoje odpowiedzi”: części z nazwami kroków, przy każdej „Popraw” (cel dotyku 44 px), pod nimi
+   pary etykieta i wartość w dwóch kolumnach. */
+#podsumowanie:not(:empty) { margin-bottom: 24px; }
+.podsumowanie-czesc { padding: 8px 0 12px; border-top: 1px solid var(--linia); }
+.podsumowanie-glowa { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.podsumowanie-glowa h3 { margin: 0; }
+.podsumowanie-glowa button { min-width: 44px; }
+.podsumowanie-czesc dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 16px; margin: 4px 0 0; font-size: 15px; }
+.podsumowanie-czesc dt { color: var(--pomocniczy); overflow-wrap: anywhere; }
+.podsumowanie-czesc dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+.podsumowanie-czesc dd.brak { font-weight: 400; color: var(--tekst-ostrzezenia); }
+
 /* Krok 6: wysyłka przez stronę albo droga zapasowa (zapis pliku i wiadomość) albo ekran po
    wysłaniu. Droga zapasowa ma dwa ponumerowane kroki z nagłówkami, rozdzielone linią. */
 input[type="email"] {

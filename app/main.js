@@ -27,6 +27,7 @@ import { brakiKroku, kluczBrzmienia, okresMiesiaca, okresyProdukcji, rysunekFakt
 import { grupyOperatora, kluczNazwStref, kluczWskazowkiStref, polaCen } from "./lib/taryfy.js";
 import { nowyStanCeny, przejscie, zapiszPola, narysujPole } from "./lib/stan-ceny.js";
 import { KROKI, nastepnyKrok, poprzedniKrok } from "./lib/kroki.js";
+import { podsumowanie } from "./lib/podsumowanie.js";
 import { miesiaceFaktury } from "./lib/zakres.js";
 import { sprawdzAdres, wysylkaDostepna, zipZaDuzy, wynikWysylki, wynikWysylkiKomentarza, sekundyCzekania, CZAS_WYSYLKI_MS } from "./lib/wysylka.js";
 
@@ -1154,6 +1155,30 @@ function pokazPodglad() {
   for (const d of $$("#podglad details[data-plik]")) if (otwarte.has(d.dataset.plik)) d.open = true;
 }
 
+// „Twoje odpowiedzi” nad listą plików. Powstają z plików JSON odczytanych z gotowych bajtów zawartości ZIP-a
+// (lib/podsumowanie.js), a nie z pól formularza. Wartości trafiają na stronę tylko jako tekst. „Popraw” otwiera
+// krok, z którego pochodzi część; niczego nie czyści.
+function pokazPodsumowanie() {
+  const dekoder = new TextDecoder();
+  const plikJson = (nazwa) => {
+    const z = wynik?.zawartosc.find((x) => x.nazwa === nazwa);
+    return z ? JSON.parse(dekoder.decode(z.bajty)) : null;
+  };
+  const czesci = podsumowanie(TEKSTY, {
+    zgloszenie: plikJson("zgloszenie.json"), faktury: plikJson("faktury.json"), instalacja: plikJson("instalacja.json"), bezRaportu: Boolean(wynik?.bezRaportu),
+  });
+  const elementy = czesci.map((c) => {
+    const popraw = el("button", { type: "button", klasa: "przycisk-tekstowy", "aria-label": t("podsumowanie_popraw_opis", { czesc: c.tytul }), "data-popraw": String(c.krok), tekst: t("podsumowanie_popraw") });
+    popraw.addEventListener("click", () => pokazKrok(c.krok));
+    return el("section", { klasa: "podsumowanie-czesc" },
+      el("div", { klasa: "podsumowanie-glowa" }, el("h3", { tekst: c.tytul }), popraw),
+      el("dl", {}, ...c.wiersze.flatMap((w) => [el("dt", { tekst: w.etykieta }), el("dd", { klasa: w.brak ? "brak" : "", tekst: w.wartosc })])));
+  });
+  $("#podsumowanie").replaceChildren(...(czesci.length > 0
+    ? [el("h2", { tekst: t("podsumowanie_tytul") }), el("p", { tekst: t("podsumowanie_wstep") }), ...elementy]
+    : []));
+}
+
 // Blokada z pól wpisanych ręcznie (bezpiecznik plików JSON).
 const BLOKADA_POL = "blad_bezpiecznik_formularz";
 
@@ -1707,6 +1732,7 @@ function przelicz() {
     if (bladWyboruOkresuProdukcji(wynik)) zbudujListeOkresuProdukcji();
     pokazZakres();
     pokazPola();
+    pokazPodsumowanie();
     pokazPodglad();
     pokazLicznik($("#p-komentarz"), $("#komentarz-licznik"));
   } catch (blad) {
@@ -1730,6 +1756,7 @@ let bladLogiki = false;
 function pokazBladLogiki() {
   wynik = null;
   bladLogiki = true;
+  $("#podsumowanie").replaceChildren();
   $("#blokady").replaceChildren(komunikat("blad", t(kluczBleduNieznanego())));
   schowajPotwierdzenieZapisu();
 }
