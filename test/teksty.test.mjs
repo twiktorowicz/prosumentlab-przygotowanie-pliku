@@ -71,8 +71,9 @@ test("N22: każdy kod, który moduły mogą pokazać klientowi, ma tekst", () =>
   // zakresu ogolny_zakres_kierunek zamiast ogolny_zakres.
   // blad_arkusz, blad_kodowanie i blad_inny_operator to kody techniczne pierwszego odczytu pliku z eLicznika
   // (wiersz poleceń wypisuje sam kod, a strona przechodzi od nich do odczytu w trybie ogólnym), więc
-  // strona nie pokazuje ich tekstów.
-  const BEZ_TEKSTU = new Set(["nakladanie_strefa", "nakladanie_kompletnosc", "zakres_brak_kierunku", "blad_arkusz", "blad_kodowanie", "blad_inny_operator"]);
+  // strona nie pokazuje ich tekstów. FAKTURA_OKRES_DLUGI trafia tylko do zgloszenie.json: o tym, która uwaga o okresie
+  // stoi na ekranie, decyduje osobny warunek (uwagaOkresuFaktury).
+  const BEZ_TEKSTU = new Set(["faktura_okres_dlugi", "nakladanie_strefa", "nakladanie_kompletnosc", "zakres_brak_kierunku", "blad_arkusz", "blad_kodowanie", "blad_inny_operator"]);
   const kody = new Set();
   for (const plik of readdirSync(join(APP, "lib"))) {
     const zrodlo = readFileSync(join(APP, "lib", plik), "utf8");
@@ -1022,4 +1023,19 @@ test("wersja 0.3.8: droga zapasowa mówi o e-mailu, a przy RCE nie ma „godzino
   }
   assert.doesNotMatch(ZRODLO, /go sam[.”" ]/);
   assert.doesNotMatch(ZRODLO, /cena godzinowa|godzinowej \(RCE\)/);
+});
+
+// Poprawki po recenzji 0.3.8: uwagi kroku 2, droga zapasowa, krok 4 bez raportu i wstęp podsumowania przy opustach.
+const TEKSTY_PO_RECENZJI = {
+  faktura_r_poza_zakresem: "Ta faktura dotyczy okresu, którego nie ma w całości w danych z licznika, więc raport nie pokaże, co powinno być na fakturze. Jeśli masz fakturę za pełny miesiąc z tych danych, przepisz ją zamiast tej.",
+  faktura_okres_inny: "Ta faktura nie obejmuje dokładnie jednego pełnego miesiąca, więc raport nie pokaże, co powinno być na fakturze. Jeśli masz fakturę za jeden miesiąc, przepisz ją zamiast tej.",
+  faktura_system_nie_wiem: "Dopóki nie wiemy, która to cena, raport nie pokaże kwot, oceny magazynu ani porównania umów. Napiszemy do Ciebie z pytaniem. Jak to sprawdzić na fakturze, przeczytasz wyżej, w „Co to znaczy?”.",
+  wysylka_ai_zapasowa: "Gdy przygotowujemy raport i sprawdzamy obliczenia, możemy używać narzędzia programistycznego AI. Trafiają do niego dane z licznika, z faktury i o instalacji, ale nie Twój adres e-mail ani uwagi. Więcej: informacja o przetwarzaniu danych, punkt 2.",
+  instalacja_oferta_bez_raportu: "Masz ofertę na magazyn energii? Wpisz pojemność i cenę z oferty.",
+  podsumowanie_wstep_opusty: "Sprawdź swoje odpowiedzi. Jeśli coś się nie zgadza, wybierz „Popraw” przy tej części.",
+};
+
+test("poprawki po recenzji 0.3.8: nowe i zmienione teksty słowo w słowo, stary klucz okresu znika", () => {
+  for (const [klucz, tekst] of Object.entries(TEKSTY_PO_RECENZJI)) assert.equal(TEKSTY[klucz], tekst, klucz);
+  assert.ok(!("faktura_okres_dlugi" in TEKSTY));
 });

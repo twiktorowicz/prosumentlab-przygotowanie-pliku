@@ -72,8 +72,11 @@
       <div class="opcje"></div>
       <p class="uwaga" data-tekst="faktura_opusty" data-tekst-bez-raportu="faktura_opusty_za_krotko" data-warunek="system_rozliczenia=opusty" hidden></p>
       <p class="podpowiedz" data-tekst="pstryk_system" data-warunek="sprzedawca=pstryk" hidden></p>
-      <div data-warunek="sprzedawca=pstryk" hidden>
-        <p class="uwaga" data-tekst="pstryk_rcem" data-warunek="system_rozliczenia=net_billing_rcem" hidden></p>
+      <div data-z-raportem>
+        <div data-warunek="sprzedawca=pstryk" hidden>
+          <p class="uwaga" data-tekst="pstryk_rcem" data-warunek="system_rozliczenia=net_billing_rcem" hidden></p>
+        </div>
+        <p class="uwaga" data-tekst="faktura_system_nie_wiem" data-warunek="system_rozliczenia=nie_wiem" hidden></p>
       </div>
       <p class="blad" hidden></p>
     </fieldset>
@@ -119,7 +122,7 @@
         <summary data-tekst="co_to_znaczy"></summary>
         <p data-tekst="pomoc_okres" data-tekst-bez-rysunku="pomoc_okres_ogolny"></p>
       </details>
-      <p class="uwaga" id="faktura-okres-dlugi" data-tekst="faktura_okres_dlugi" hidden></p>
+      <p class="uwaga" id="faktura-okres-inny" data-tekst="faktura_okres_inny" hidden></p>
       <p class="uwaga" id="faktura-poza-zakresem" data-tekst="faktura_r_poza_zakresem" hidden></p>
 
       <div class="pole" data-pole="rodzaj_faktury">
@@ -303,7 +306,7 @@
       <p class="blad" hidden></p>
     </fieldset>
     <div class="oferta" id="oferta-magazyn" role="group" aria-labelledby="oferta-opis" data-warunek="magazyn!=tak">
-      <p id="oferta-opis" data-tekst="instalacja_oferta"></p>
+      <p id="oferta-opis" data-tekst="instalacja_oferta" data-tekst-bez-raportu="instalacja_oferta_bez_raportu"></p>
       <div class="pole" data-pole="oferta_magazyn_pojemnosc_kwh">
         <label for="p-oferta_magazyn_pojemnosc_kwh" data-tekst="instalacja_oferta_pojemnosc"></label>
         <input type="text" id="p-oferta_magazyn_pojemnosc_kwh" inputmode="decimal" autocomplete="off">
@@ -395,6 +398,7 @@
         </div>
       </div>
       <button type="button" class="przycisk-tekstowy" id="zapasowa-wroc" data-tekst="zapasowa_wroc"></button>
+      <p class="podpowiedz" id="wysylka-ai-zapasowa"></p>
     </div>
     <div id="widok-wyslane" hidden>
       <h1 tabindex="-1" id="wyslane-tytul" data-tekst="wyslane_tytul"></h1>

@@ -18,8 +18,11 @@ function liczbaPolska(zapis, miejsc = 0) {
   return reszta ? `${calkowite},${reszta}` : calkowite;
 }
 
-// Cena z oferty (liczba całkowita w zł) z twardym odstępem co trzy cyfry.
+// Liczba całkowita (cena z oferty w zł, roczna produkcja w kWh) z twardym odstępem co trzy cyfry.
 const zTysiacami = (liczba) => String(liczba).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+
+// Zdanie pod nagłówkiem podsumowania: w systemie opustów nie ma w nim cen ani opłat, więc wstęp o nich nie mówi.
+export const kluczWstepu = (faktury) => (faktury?.raport?.system_rozliczenia === "opusty" ? "podsumowanie_wstep_opusty" : "podsumowanie_wstep");
 
 export function podsumowanie(TEKSTY, { zgloszenie, faktury, instalacja, bezRaportu }) {
   if (!zgloszenie) return [];
@@ -87,7 +90,9 @@ export function podsumowanie(TEKSTY, { zgloszenie, faktury, instalacja, bezRapor
     const inne = (raport.oplaty_stale_inne ?? []).map((o) => staly(P.oplaty_sprzedawcy, wypelnij(W.oplata_nazwana, { nazwa: o.nazwa, kwota: liczbaPolska(o.kwota_zl_mies, 2) })));
     return [
       staly(P.rodzaj_ceny, zListy("opcje_rodzaj_ceny", raport.rodzaj_ceny)),
-      ...(stala ? [staly(P.rodzaj_umowy, zListy("opcje_rodzaj_umowy", raport.rodzaj_umowy))] : []),
+      // U Pstryka źródło ceny stałej nie jest stałym wierszem: stoi tylko, gdy jest w pliku.
+      ...(stala ? [staly(P.rodzaj_umowy, zListy("opcje_rodzaj_umowy", raport.rodzaj_umowy))]
+        : raport.rodzaj_ceny === "stala" ? gdyJest(P.rodzaj_umowy, zListy("opcje_rodzaj_umowy", raport.rodzaj_umowy)) : []),
       staly(P.taryfa, nazwana("opcje_taryfa", raport.taryfa, "inna", raport.taryfa_nazwa)),
       ...ceny(),
       ...(inne.length === 0 && stala && raport.rodzaj_umowy !== "taryfa_ure" ? [staly(P.oplaty_sprzedawcy)] : inne),
@@ -108,7 +113,7 @@ export function podsumowanie(TEKSTY, { zgloszenie, faktury, instalacja, bezRapor
       : wypelnij(W.oferta, { pojemnosc: liczbaPolska(dane.oferta_magazyn_pojemnosc_kwh), cena: zTysiacami(dane.oferta_magazyn_cena_brutto_zl) });
     const wiersze = [
       staly(P.moc, moc === undefined ? undefined : wypelnij(W.moc, { moc: liczbaPolska(moc) })),
-      ...gdyJest(P.produkcja, produkcja === undefined ? undefined : wypelnij(W.produkcja, { produkcja, okres: okresProdukcji })),
+      ...gdyJest(P.produkcja, produkcja === undefined ? undefined : wypelnij(W.produkcja, { produkcja: zTysiacami(produkcja), okres: okresProdukcji })),
       staly(P.magazyn, zListy("opcje_magazyn", magazyn)),
       ...(magazyn === "tak"
         ? [staly(P.magazyn_pojemnosc, pojemnosc(dane.magazyn_pojemnosc_kwh)), staly(P.magazyn_od, dane.magazyn_od === undefined ? undefined : miesiac(dane.magazyn_od))]

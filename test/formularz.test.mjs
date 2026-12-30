@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { czytajFormularz as czytajFormularzZOpcjami, OBOWIAZKOWE_R, POLA_KROKU_2, brakujaceKroku2, brakujaceKroku3, STREFY_KOLEJNOSC, bladBudowyFormularza, okresMiesiaca, okresyProdukcji, sprzedawcaZListy, rysunekFakturyWidoczny, kluczBrzmienia, brakiDoKomunikatu } from "../app/lib/formularz.js";
+import { czytajFormularz as czytajFormularzZOpcjami, OBOWIAZKOWE_R, POLA_KROKU_2, brakujaceKroku2, brakujaceKroku3, STREFY_KOLEJNOSC, bladBudowyFormularza, okresMiesiaca, okresyProdukcji, sprzedawcaZListy, rysunekFakturyWidoczny, kluczBrzmienia, brakiDoKomunikatu, uwagaOkresuFaktury } from "../app/lib/formularz.js";
 
 // Strona i wiersz poleceń podają operatora z trybu (Tauron) i dzień z zegara urządzenia.
 const OPCJE = { operator: "tauron_dystrybucja", dzisiaj: "2026-11-20" };
@@ -1041,4 +1041,37 @@ test("braki okresu w komunikacie: przy miesiącu z listy jedna nazwa „miesiąc
   assert.deepEqual(brakiDoKomunikatu(BRAKI, true), BRAKI);
   assert.deepEqual(brakiDoKomunikatu(["okres_do"], true), ["okres_do"]);
   assert.deepEqual(brakiDoKomunikatu(["taryfa"], false), ["taryfa"]);
+});
+
+// Która uwaga o okresie faktury stoi na ekranie (osobno od kodów w zgloszenie.json). Ciąg pełnych miesięcy: maj–sierpień 2025.
+const CIAG = { pelne_miesiace: 6, ciag_od: "2025-05", ciag_do: "2025-08", ciag_miesiace: 4 };
+const uwagaOkresu = (od, doDnia, dane = {}) => uwagaOkresuFaktury({ od, doDnia, zakres: CIAG, bezRaportu: false, ...dane });
+const POZA = "faktura_r_poza_zakresem";
+const INNY = "faktura_okres_inny";
+
+test("uwaga o okresie faktury: jeden pełny miesiąc z ciągu bez uwagi, inny kształt albo miesiąc spoza ciągu z właściwą uwagą", () => {
+  for (const [od, doDnia] of [["2025-05-01", "2025-05-31"], ["2025-06-01", "2025-06-30"], ["2025-08-01", "2025-08-31"]]) assert.equal(uwagaOkresu(od, doDnia), null, od);
+  assert.equal(uwagaOkresu("2025-06-01", "2025-06-29"), INNY, "część miesiąca");
+  assert.equal(uwagaOkresu("2025-06-02", "2025-06-30"), INNY, "bez pierwszego dnia");
+  assert.equal(uwagaOkresu("2025-06-15", "2025-07-14"), INNY, "przełom miesięcy");
+  assert.equal(uwagaOkresu("2025-06-01", "2025-07-31"), INNY, "dwa miesiące");
+  assert.equal(uwagaOkresu("2025-04-01", "2025-04-30"), POZA, "miesiąc przed ciągiem (też pełny, sprzed przerwy w danych)");
+  assert.equal(uwagaOkresu("2025-09-01", "2025-09-30"), POZA, "miesiąc po ciągu");
+  assert.equal(uwagaOkresu("2025-04-15", "2025-05-14"), POZA, "okres spoza danych ma tylko tę uwagę");
+  assert.equal(uwagaOkresu("2025-08-15", "2025-09-14"), POZA);
+});
+
+test("uwaga o okresie faktury: bez zakresu tylko według kształtu; bez dat, przy 1–5 miesiącach żadnej; bez pełnego miesiąca poza danymi", () => {
+  // Plik o nieznanym układzie: z zakresem (liczonym z dni) ciąg obowiązuje jak w każdym trybie, bez zakresu tylko kształt.
+  const zDni = { ...CIAG, podstawa: "dni" };
+  assert.equal(uwagaOkresu("2024-01-01", "2024-01-31", { zakres: zDni }), POZA);
+  assert.equal(uwagaOkresu("2025-06-01", "2025-06-30", { zakres: zDni }), null);
+  assert.equal(uwagaOkresu("2024-01-01", "2024-01-31", { zakres: undefined }), null);
+  assert.equal(uwagaOkresu("2024-01-02", "2024-01-31", { zakres: undefined }), INNY);
+  assert.equal(uwagaOkresu("2025-06-01", "2025-06-30", { zakres: { pelne_miesiace: 0, ciag_miesiace: 0 } }), POZA);
+  assert.equal(uwagaOkresu("2025-06-02", "2025-06-30", { zakres: null }), INNY);
+  assert.equal(uwagaOkresu(undefined, "2025-06-30"), null);
+  assert.equal(uwagaOkresu("2025-06-01", undefined), null);
+  assert.equal(uwagaOkresu("2025-07-01", "2025-06-30"), null, "odwrócone daty to błąd pola, nie uwaga");
+  assert.equal(uwagaOkresu("2024-01-01", "2024-03-15", { bezRaportu: true }), null);
 });

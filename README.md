@@ -160,7 +160,11 @@ nim napis „Krok 2 z 6” i pasek postępu.
 2. **Faktura:** sposób rozliczenia energii oddanej, sprzedawca, miesiąc faktury i korekta,
    z rysunkiem faktury z numerami pól. Po wyborze Pstryka wstęp kroku nie mówi o rysunku ani
    o fakturze rozliczeniowej, a przy odpowiedzi z miesięczną ceną (RCEm) pod pytaniem o rozliczenie
-   stoi uwaga, która nie zatrzymuje „Dalej”.
+   stoi uwaga. Pod okresem faktury stoi najwyżej jedna uwaga: gdy okres nie mieści się w pełnych miesiącach
+   z rzędu w danych z licznika, albo gdy nie jest jednym pełnym miesiącem kalendarzowym (gdy narzędzie nie ma
+   zakresu danych, liczy się tylko to drugie). Przy odpowiedzi „nie wiem, która cena” pod pytaniem o rozliczenie stoi
+   uwaga, czego nie będzie w raporcie. Żadna z tych uwag nie zatrzymuje „Dalej”, a przy zgłoszeniu bez raportu
+   nie ma żadnej z nich. Kody uwag w `zgloszenie.json` mają własne warunki, niezależne od ekranu.
 3. **Cena energii:** rodzaj ceny, rodzaj umowy (przy cenie stałej), grupa taryfowa z listą zależną
    od operatora, ceny z nazwami stref z taryfy i nieobowiązkowe opłaty stałe. Kwota wpisana jako
    cena stała, średnia cena dynamiczna albo cena stała Pstryka nie przechodzi do pola o innym
@@ -179,20 +183,21 @@ nim napis „Krok 2 z 6” i pasek postępu.
    ma. Okresu na liście narzędzie nie wybiera za klienta. Gdy liczba ma za dużo cyfr przed przecinkiem, pod polem stoi
    osobny tekst błędu. Gdy cena z oferty wynosi mniej niż 500 zł albo więcej niż 10 000 zł za 1 kWh
    pojemności, pod polem ceny pojawia się uwaga. Uwaga nie zatrzymuje przejścia do kroku 5, oferta
-   trafia do `instalacja.json` bez zmian, a samej uwagi nie ma w plikach zgłoszenia.
+   trafia do `instalacja.json` bez zmian, a samej uwagi nie ma w plikach zgłoszenia. Przy zgłoszeniu bez raportu
+   podpowiedzi o mocy i cenie oferty są schowane, a zdanie o ofercie jest krótsze.
 5. **Sprawdzenie i zgoda:** „Twoje odpowiedzi” (podsumowanie z plików zgłoszenia, z przyciskiem
    „Popraw” przy każdej części), podgląd plików zgłoszenia z rozmiarem ZIP-a, potwierdzenie
    podglądu (tryb ogólny, tylko plik o nieznanym układzie), nieobowiązkowe uwagi, zgoda na
    przypadek testowy i numer zgłoszenia.
 
-„Twoje odpowiedzi” powstają z `zgloszenie.json`, `faktury.json` i `instalacja.json` odczytanych
-z gotowych bajtów ZIP-a, a nie z pól formularza. „brak odpowiedzi”, „nie” i „nie wiem” to trzy
-różne wartości. Przy systemie opustów nie ma części „Cena energii”, a przy zgłoszeniu bez raportu
-część „Dodatkowe dane” ma tylko podane wartości. „Popraw” otwiera właściwy krok i niczego nie
-kasuje; do kroku 5 wraca się przyciskiem „Dalej”.
+   „Twoje odpowiedzi” powstają z `zgloszenie.json`, `faktury.json` i `instalacja.json` odczytanych
+   z gotowych bajtów ZIP-a, a nie z pól formularza. „brak odpowiedzi”, „nie” i „nie wiem” to trzy
+   różne wartości. Przy systemie opustów nie ma części „Cena energii”, a przy zgłoszeniu bez raportu
+   część „Dodatkowe dane” ma tylko podane wartości. „Popraw” otwiera właściwy krok i niczego nie
+   kasuje; do kroku 5 wraca się przyciskiem „Dalej”.
 6. **Wysyłka:** adres e-mail i przycisk „Wyślij zgłoszenie” albo droga zapasowa. Pod ramką z tym,
    co trafi do nas, stoi informacja o narzędziu programistycznym AI z odnośnikiem do punktu 2
-   informacji o przetwarzaniu danych.
+   informacji o przetwarzaniu danych. Droga zapasowa ma na końcu taką samą informację.
 
 Przy sprzedawcach Pstryk, PGE Obrót i Enea narzędzie pokazuje przy polach, gdzie szukać danych na
 fakturze tego sprzedawcy. Rysunek faktury Taurona pokazuje tylko wtedy, gdy sprzedawca nie jest
@@ -203,9 +208,10 @@ nie odsyłają do jego numerów. Przy cenie dynamicznej przyjmuje cenę ujemną.
 braku danych z faktury, bez których nie przygotujemy raportu. „Wstecz” niczego nie sprawdza
 i niczego nie kasuje. Przycisk „wstecz” przeglądarki nie zmienia kroku. Dopóki są wczytane pliki,
 a zgłoszenie z aktualnymi danymi nie zostało wysłane ani zapisane, przeglądarka pyta przed
-opuszczeniem strony. Po powrocie na stronę przyciskiem „wstecz” przeglądarki pola do zaznaczenia
-(także zgoda), daty i listy wyboru mają stan początkowy (`autocomplete="off"`), więc zgodę
-zaznaczasz przy każdym zgłoszeniu. Pola adresu e-mail przeglądarka może podpowiadać.
+opuszczeniem strony. Gdy po powrocie przyciskiem „wstecz” przeglądarka wczytuje stronę od nowa, pola do
+zaznaczenia (także zgoda), daty i listy wyboru mają stan początkowy (`autocomplete="off"`), więc zgodę
+zaznaczasz przy każdym zgłoszeniu. Gdy przeglądarka przywróci całą stronę z pamięci, wracają razem pliki
+i odpowiedzi. Pola adresu e-mail przeglądarka może podpowiadać.
 
 ## Wysyłka zgłoszenia
 

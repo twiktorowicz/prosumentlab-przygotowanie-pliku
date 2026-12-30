@@ -344,7 +344,7 @@ test("wersja 0.3.8: wstęp kroku 2 przy Pstryku wybiera kluczBrzmienia, a uwaga 
   assert.match(HTML, /<p data-tekst="faktura_wstep" data-tekst-ogolny="faktura_wstep_ogolny" data-tekst-bez-rysunku="faktura_wstep_ogolny" data-tekst-pstryk="faktura_wstep_pstryk"><\/p>/);
   assert.match(funkcja("ustawTrybStrony"), /const pstryk = wybrane\("sprzedawca"\) === "pstryk";/);
   assert.equal(funkcja("ustawTrybStrony").split("tekstPstryk").length - 1, 0, "atrybuty czyta tylko kluczBrzmienia");
-  assert.match(HTML, /<p class="podpowiedz" data-tekst="pstryk_system" data-warunek="sprzedawca=pstryk" hidden><\/p>\s*<div data-warunek="sprzedawca=pstryk" hidden>\s*<p class="uwaga" data-tekst="pstryk_rcem" data-warunek="system_rozliczenia=net_billing_rcem" hidden><\/p>\s*<\/div>/);
+  assert.match(HTML, /<p class="podpowiedz" data-tekst="pstryk_system" data-warunek="sprzedawca=pstryk" hidden><\/p>\s*<div data-z-raportem>\s*<div data-warunek="sprzedawca=pstryk" hidden>\s*<p class="uwaga" data-tekst="pstryk_rcem" data-warunek="system_rozliczenia=net_billing_rcem" hidden><\/p>\s*<\/div>\s*<p class="uwaga" data-tekst="faktura_system_nie_wiem" data-warunek="system_rozliczenia=nie_wiem" hidden><\/p>\s*<\/div>/);
 });
 
 test("wersja 0.3.8: podpowiedzi mocy i ceny oferty są podpięte do pól, a wysylka_ai stoi pod ramką wysylka-co", () => {
@@ -352,4 +352,14 @@ test("wersja 0.3.8: podpowiedzi mocy i ceny oferty są podpięte do pól, a wysy
     assert.match(HTML, new RegExp(`<input type="text" id="${pole}"[^>]* aria-describedby="${id}">\\s*<p class="podpowiedz" id="${id}" data-tekst="${klucz}"></p>`), klucz);
   }
   assert.match(HTML, /<p class="ramka" id="wysylka-co"><\/p>\s*<p class="podpowiedz" id="wysylka-ai"><\/p>/);
+});
+
+test("poprawki po recenzji 0.3.8: uwagi o okresie, droga zapasowa i krok 4 bez raportu", () => {
+  assert.match(HTML, /<p class="uwaga" id="faktura-okres-inny" data-tekst="faktura_okres_inny" hidden><\/p>\s*<p class="uwaga" id="faktura-poza-zakresem" data-tekst="faktura_r_poza_zakresem" hidden><\/p>/);
+  assert.match(HTML, /id="zapasowa-wroc" data-tekst="zapasowa_wroc"><\/button>\s*<p class="podpowiedz" id="wysylka-ai-zapasowa"><\/p>\s*<\/div>/);
+  assert.match(HTML, /<p id="oferta-opis" data-tekst="instalacja_oferta" data-tekst-bez-raportu="instalacja_oferta_bez_raportu"><\/p>/);
+  assert.match(funkcja("pokazPola"), /uwagaOkresuFaktury\(/);
+  // Ekran nie czyta kodów uwag o okresie: ich warunki (pełne doby, 62 dni) są inne niż warunki uwag na stronie.
+  assert.doesNotMatch(funkcja("pokazPola"), /FAKTURA_R_POZA_ZAKRESEM|FAKTURA_OKRES_DLUGI/);
+  assert.match(funkcja("pokazBladLogiki"), /narysowanePodsumowanie = null;/);
 });

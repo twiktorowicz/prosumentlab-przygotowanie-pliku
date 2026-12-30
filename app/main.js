@@ -23,11 +23,11 @@ import { losowyNumer } from "./lib/numer.js";
 import { LIMIT_BAJTOW } from "./lib/dekodowanie.js";
 import { liczbaZCyfr, czytajCene, zeroPrzedPrzecinkiem } from "./lib/kwoty.js";
 import { ROK_MIN, dwie } from "./lib/kalendarz.js";
-import { brakiKroku, kluczBrzmienia, okresMiesiaca, okresyProdukcji, rysunekFakturyWidoczny, sprzedawcaZListy, brakiDoKomunikatu, STREFY_KOLEJNOSC } from "./lib/formularz.js";
+import { brakiKroku, kluczBrzmienia, okresMiesiaca, okresyProdukcji, rysunekFakturyWidoczny, sprzedawcaZListy, brakiDoKomunikatu, STREFY_KOLEJNOSC, uwagaOkresuFaktury } from "./lib/formularz.js";
 import { grupyOperatora, kluczNazwStref, kluczWskazowkiStref, polaCen } from "./lib/taryfy.js";
 import { nowyStanCeny, przejscie, zapiszPola, narysujPole } from "./lib/stan-ceny.js";
 import { KROKI, nastepnyKrok, poprzedniKrok } from "./lib/kroki.js";
-import { podsumowanie } from "./lib/podsumowanie.js";
+import { podsumowanie, kluczWstepu } from "./lib/podsumowanie.js";
 import { miesiaceFaktury } from "./lib/zakres.js";
 import { sprawdzAdres, wysylkaDostepna, zipZaDuzy, wynikWysylki, wynikWysylkiKomentarza, sekundyCzekania, CZAS_WYSYLKI_MS } from "./lib/wysylka.js";
 
@@ -157,14 +157,17 @@ function wstawTeksty() {
     zgoda.kropka,
   );
 
-  // Informacja o narzędziu programistycznym AI: odnośnik zbudowany tak samo, w tym samym zdaniu.
-  const ai = podzialNaWiecej(t("wysylka_ai"));
-  $("#wysylka-ai").replaceChildren(
-    ai.przed,
-    ai.etykieta,
-    el("a", { href: "/prywatnosc/#punkt-2", target: "_blank", rel: "noopener noreferrer", tekst: ai.fraza }),
-    ai.kropka,
-  );
+  // Informacja o narzędziu programistycznym AI, w kroku 6 i na drodze zapasowej: odnośnik zbudowany tak samo,
+  // w tym samym zdaniu.
+  for (const [id, klucz] of [["#wysylka-ai", "wysylka_ai"], ["#wysylka-ai-zapasowa", "wysylka_ai_zapasowa"]]) {
+    const ai = podzialNaWiecej(t(klucz));
+    $(id).replaceChildren(
+      ai.przed,
+      ai.etykieta,
+      el("a", { href: "/prywatnosc/#punkt-2", target: "_blank", rel: "noopener noreferrer", tekst: ai.fraza }),
+      ai.kropka,
+    );
+  }
 
   $("#numer").replaceChildren(...zdanieZNumerem());
   $("#wysylka-co").replaceChildren(...zdanieZNumerem("wysylka_co"));
@@ -1035,8 +1038,11 @@ function pokazPola() {
       miejsce.hidden = false;
     }
   }
-  pokaz($("#faktura-poza-zakresem"), wynik.uwagi.some((u) => u.kod === "FAKTURA_R_POZA_ZAKRESEM"));
-  pokaz($("#faktura-okres-dlugi"), wynik.uwagi.some((u) => u.kod === "FAKTURA_OKRES_DLUGI"));
+  // Uwaga o okresie faktury: z dat w faktury.json i z zakresu zgłoszenia, niezależnie od kodów w zgloszenie.json.
+  const { okres_od: od, okres_do: doDnia } = plikJsonZgloszenia("faktury.json")?.raport ?? {};
+  const uwagaOkresu = uwagaOkresuFaktury({ od, doDnia, zakres: wynik.zakres, bezRaportu: wynik.bezRaportu });
+  pokaz($("#faktura-poza-zakresem"), uwagaOkresu === "faktura_r_poza_zakresem");
+  pokaz($("#faktura-okres-inny"), uwagaOkresu === "faktura_okres_inny");
   pokaz($("#faktura-cena-nietypowa"), wynik.uwagi.some((u) => u.kod === "FAKTURA_CENA_NIETYPOWA"));
   // Ceny w strefach w odwrotnej kolejności: tylko uwaga, z nazwami strefy zwykle najdroższej
   // i najtańszej w tej taryfie.
@@ -1116,7 +1122,10 @@ function trescPliku(plikWZip, odczyt, dekoder) {
 
 // Podgląd zwarty: lista plików w kolejności z ZIP-a, każdy zwinięty, i osobno zwinięta tabela
 // miesięcy. Pozycje rozwinięte przez klienta zostają rozwinięte po przeliczeniu; kluczem jest
-// nazwa pliku w ZIP-ie, a dla tabeli miesięcy "miesiace".
+// nazwa pliku w ZIP-ie, a dla tabeli miesięcy "miesiace". Jak podsumowanie, lista o niezmienionej treści nie jest
+// rysowana od nowa, żeby przycisk nie znikał spod myszy w trakcie kliknięcia. `narysowanyPodglad` to kopie
+// elementów sprzed rozwinięcia przez klienta.
+let narysowanyPodglad = [];
 function pokazPodglad() {
   const otwarte = new Set($$("#podglad details[data-plik]").filter((d) => d.open).map((d) => d.dataset.plik));
   // pomiary_N.csv -> odczyt pliku (do pokazania) i nazwa pliku z listy, z którego powstał.
@@ -1151,22 +1160,33 @@ function pokazPodglad() {
         ["", "liczba", "liczba"],
       )));
   }
+  if (czesci.length === narysowanyPodglad.length && czesci.every((e, i) => e.isEqualNode(narysowanyPodglad[i]))) return;
+  narysowanyPodglad = czesci.map((e) => e.cloneNode(true));
   $("#podglad").replaceChildren(...czesci);
   for (const d of $$("#podglad details[data-plik]")) if (otwarte.has(d.dataset.plik)) d.open = true;
 }
 
+// Plik JSON odczytany z gotowych bajtów zawartości ZIP-a; null, gdy go tam nie ma.
+function plikJsonZgloszenia(nazwa) {
+  const z = wynik?.zawartosc.find((x) => x.nazwa === nazwa);
+  return z ? JSON.parse(new TextDecoder().decode(z.bajty)) : null;
+}
+
 // „Twoje odpowiedzi” nad listą plików. Powstają z plików JSON odczytanych z gotowych bajtów zawartości ZIP-a
 // (lib/podsumowanie.js), a nie z pól formularza. Wartości trafiają na stronę tylko jako tekst. „Popraw” otwiera
-// krok, z którego pochodzi część; niczego nie czyści.
+// krok, z którego pochodzi część; niczego nie czyści. Bez zmiany treści nie jest rysowane od nowa: wyjście z pola
+// (na przykład z uwag) przelicza zgłoszenie między naciśnięciem a puszczeniem przycisku myszy, a wymieniony
+// w tym czasie przycisk nie dostałby kliknięcia.
+let narysowanePodsumowanie = null;
 function pokazPodsumowanie() {
-  const dekoder = new TextDecoder();
-  const plikJson = (nazwa) => {
-    const z = wynik?.zawartosc.find((x) => x.nazwa === nazwa);
-    return z ? JSON.parse(dekoder.decode(z.bajty)) : null;
-  };
+  const faktury = plikJsonZgloszenia("faktury.json");
   const czesci = podsumowanie(TEKSTY, {
-    zgloszenie: plikJson("zgloszenie.json"), faktury: plikJson("faktury.json"), instalacja: plikJson("instalacja.json"), bezRaportu: Boolean(wynik?.bezRaportu),
+    zgloszenie: plikJsonZgloszenia("zgloszenie.json"), faktury, instalacja: plikJsonZgloszenia("instalacja.json"), bezRaportu: Boolean(wynik?.bezRaportu),
   });
+  const wstep = kluczWstepu(faktury);
+  const tresc = JSON.stringify([wstep, czesci]);
+  if (tresc === narysowanePodsumowanie) return;
+  narysowanePodsumowanie = tresc;
   const elementy = czesci.map((c) => {
     const popraw = el("button", { type: "button", klasa: "przycisk-tekstowy", "aria-label": t("podsumowanie_popraw_opis", { czesc: c.tytul }), "data-popraw": String(c.krok), tekst: t("podsumowanie_popraw") });
     popraw.addEventListener("click", () => pokazKrok(c.krok));
@@ -1175,7 +1195,7 @@ function pokazPodsumowanie() {
       el("dl", {}, ...c.wiersze.flatMap((w) => [el("dt", { tekst: w.etykieta }), el("dd", { klasa: w.brak ? "brak" : "", tekst: w.wartosc })])));
   });
   $("#podsumowanie").replaceChildren(...(czesci.length > 0
-    ? [el("h2", { tekst: t("podsumowanie_tytul") }), el("p", { tekst: t("podsumowanie_wstep") }), ...elementy]
+    ? [el("h2", { tekst: t("podsumowanie_tytul") }), el("p", { tekst: t(wstep) }), ...elementy]
     : []));
 }
 
@@ -1757,6 +1777,7 @@ function pokazBladLogiki() {
   wynik = null;
   bladLogiki = true;
   $("#podsumowanie").replaceChildren();
+  narysowanePodsumowanie = null;
   $("#blokady").replaceChildren(komunikat("blad", t(kluczBleduNieznanego())));
   schowajPotwierdzenieZapisu();
 }
@@ -1778,6 +1799,14 @@ function ustawTekstyBezRaportu() {
     e.textContent = TEKSTY[(bezRaportu && e.dataset.tekstBezRaportu) || (nieznany && e.dataset.tekstNieznany) || e.dataset.tekst];
   }
   pokaz($("#sprawdzenie-bez-raportu"), bezRaportu);
+  for (const e of $$("[data-z-raportem]")) pokaz(e, !bezRaportu);
+  // Podpowiedzi pól kroku 4, które mówią o raporcie. Czytnik ekranu czyta opis z aria-describedby także wtedy, gdy
+  // element jest schowany, więc razem z podpowiedzią znika powiązanie.
+  for (const [pole, id] of [["#p-moc_pv_kwp", "moc-pomoc"], ["#p-oferta_magazyn_cena_brutto_zl", "oferta-cena-pomoc"]]) {
+    pokaz($(`#${id}`), !bezRaportu);
+    if (bezRaportu) $(pole).removeAttribute("aria-describedby");
+    else $(pole).setAttribute("aria-describedby", id);
+  }
 }
 
 // Zmiana pola przelicza zgłoszenie po 250 ms, ale ZIP i potwierdzenie zapisu tracą ważność od

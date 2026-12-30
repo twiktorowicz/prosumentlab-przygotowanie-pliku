@@ -8,7 +8,7 @@ import { TEKSTY } from "../app/teksty.js";
 import { czytajFormularz } from "../app/lib/formularz.js";
 import { plikiFormularza } from "../app/lib/zgloszenie.js";
 import { doJson } from "../app/lib/json.js";
-import { podsumowanie } from "../app/lib/podsumowanie.js";
+import { podsumowanie, kluczWstepu } from "../app/lib/podsumowanie.js";
 
 const BRAK = "brak odpowiedzi";
 const zPliku = (obiekt) => (obiekt === null ? null : JSON.parse(new TextDecoder().decode(new TextEncoder().encode(doJson(obiekt)))));
@@ -155,7 +155,7 @@ test("opusty: bez części „Cena energii”, w fakturze tylko sposób rozlicze
   assert.deepEqual(pary(w, 2), [["Rozliczenie energii oddanej", "system opustów (net-metering)"]]);
   assert.deepEqual(pary(w, 4), [
     ["Moc instalacji", BRAK],
-    ["Roczna produkcja", "9200 kWh, rok 2025"],
+    ["Roczna produkcja", "9\u00a0200 kWh, rok 2025"],
     ["Masz już magazyn energii", "tak"],
     ["Pojemność magazynu", BRAK],
     ["Magazyn działa od", "maj 2025"],
@@ -192,4 +192,22 @@ test("nazwa opłaty ze znakami <b> zostaje w wartości bez zmian", () => {
   const faktury = { raport: { system_rozliczenia: "net_billing_rce", rodzaj_ceny: "stala", oplaty_stale_inne: [{ nazwa: "<b>x</b>", kwota_zl_mies: "1.00" }] } };
   const w = podsumowanie(TEKSTY, { zgloszenie: ZGLOSZENIE, faktury, instalacja: null, bezRaportu: false });
   assert.deepEqual(wartosci(w, "Opłata handlowa i inne opłaty sprzedawcy"), ["<b>x</b>: 1,00 zł netto za miesiąc"]);
+});
+
+test("Pstryk z ceną stałą: źródło ceny stoi tylko, gdy jest w pliku", () => {
+  const faktura = { system_rozliczenia: "net_billing_rce", sprzedawca: "pstryk", rodzaj_ceny: "stala", rodzaj_umowy: "oferta", taryfa: "g11", cena_energii_netto_zl_kwh: "0,5" };
+  assert.deepEqual(wartosci(zloz({ faktura }), "Cena z taryfy sprzedawcy"), [TEKSTY.opcje_rodzaj_umowy.oferta]);
+  assert.deepEqual(wartosci(zloz({ faktura: { ...faktura, rodzaj_umowy: undefined } }), "Cena z taryfy sprzedawcy"), []);
+});
+
+test("roczna produkcja ma odstęp co trzy cyfry, jak cena oferty", () => {
+  const w = zloz({ instalacja: { produkcja_roczna_kwh: "1234567", produkcja_okres: "2025" } });
+  assert.deepEqual(wartosci(w, "Roczna produkcja"), ["1\u00a0234\u00a0567 kWh, rok 2025"]);
+});
+
+test("wstęp: przy opustach bez zdania o cenach i opłatach", () => {
+  assert.equal(TEKSTY.podsumowanie_wstep_opusty, "Sprawdź swoje odpowiedzi. Jeśli coś się nie zgadza, wybierz „Popraw” przy tej części.");
+  assert.equal(kluczWstepu(pliki({ faktura: { system_rozliczenia: "opusty" } }).faktury), "podsumowanie_wstep_opusty");
+  assert.equal(kluczWstepu(pliki({ faktura: { system_rozliczenia: "net_billing_rce" } }).faktury), "podsumowanie_wstep");
+  assert.equal(kluczWstepu(null), "podsumowanie_wstep");
 });

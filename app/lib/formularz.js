@@ -663,3 +663,18 @@ export function czytajFormularz(dane = {}, { operator, dzisiaj } = {}) {
   const instalacja = czytajInstalacje(dane.instalacja ?? {}, bledy, wpisane, ostrzezenia, { dzisiaj });
   return { raport, instalacja, zgoda: dane.zgoda === true, bledy, brakujace, uwagi, ostrzezenia, wpisane };
 }
+
+/**
+ * Która uwaga o okresie faktury stoi na ekranie, najwyżej jedna: raport porównuje obliczenia tylko z fakturą za jeden
+ * pełny miesiąc kalendarzowy z ciągu pełnych miesięcy w danych z licznika (`zakres.ciag_od`–`zakres.ciag_do`). Okres
+ * spoza ciągu (także bez żadnego pełnego miesiąca) to `faktura_r_poza_zakresem`, a w ciągu, ale innego kształtu,
+ * `faktura_okres_inny`. Zakres obowiązuje w każdym trybie, także liczony z dni przy pliku o nieznanym układzie. Bez
+ * zakresu ciągu nie znamy, więc liczy się tylko kształt. Bez obu dat, przy odwróconych datach i przy zgłoszeniu bez raportu (`bezRaportu`) nie ma żadnej uwagi.
+ * To tylko ekran: kody uwag w zgloszenie.json mają własne warunki (FAKTURA_OKRES_DLUGI, FAKTURA_R_POZA_ZAKRESEM).
+ */
+export function uwagaOkresuFaktury({ od, doDnia, zakres, bezRaportu }) {
+  if (bezRaportu || !od || !doDnia || od > doDnia) return null;
+  if (zakres && !(od.slice(0, 7) >= zakres.ciag_od && doDnia.slice(0, 7) <= zakres.ciag_do)) return "faktura_r_poza_zakresem";
+  const miesiac = okresMiesiaca(od.slice(0, 7));
+  return miesiac?.od === od && miesiac.do === doDnia ? null : "faktura_okres_inny";
+}
