@@ -168,7 +168,8 @@ nim napis „Krok 2 z 6” i pasek postępu.
    z rysunkiem faktury z numerami pól. Po wyborze Pstryka wstęp kroku nie mówi o rysunku ani
    o fakturze rozliczeniowej, a przy odpowiedzi z miesięczną ceną (RCEm) pod pytaniem o rozliczenie
    stoi uwaga. Lista miesięcy faktury z pliku ma tylko miesiące, które narzędzie liczy, czyli ostatnie pełne miesiące z rzędu,
-   bez przerwy w danych i bez zmiany taryfy między nimi; inny miesiąc podaje się przez „inny miesiąc”. Pod okresem
+   bez przerwy w danych i bez zmiany taryfy między nimi; inny miesiąc podaje się przez „inny miesiąc”. Wyjątkiem jest
+   zmiana grupy taryfowej w plikach Taurona (patrz niżej). Pod okresem
    faktury stoi najwyżej jedna uwaga: gdy w danych z licznika nie ma żadnego pełnego miesiąca, gdy okres nie mieści
    się w liczonych miesiącach (brzmienie zależy od tego, czy lista jest na ekranie), albo gdy nie jest jednym pełnym
    miesiącem kalendarzowym (gdy narzędzie nie ma zakresu danych, liczy się tylko to ostatnie). Przy odpowiedzi „nie wiem, która cena” pod pytaniem o rozliczenie stoi
@@ -185,6 +186,12 @@ nim napis „Krok 2 z 6” i pasek postępu.
    grupie G11), przy liście grup stoi błąd, „Dalej” zostaje w tym kroku, a zapis i wysyłka są
    wstrzymane. Narzędzie nie zaznacza grupy samo i nie nazywa grupy z pliku. Przy pozostałych
    plikach trybu ogólnego tego nie sprawdza, bo etykiet innych operatorów nie zna.
+
+   **Po zmianie grupy taryfowej** (raport z eLicznika albo „Pobierz dane”, od miesiąca zmiany mniej niż 12 pełnych
+   miesięcy, a razem z wcześniejszymi co najmniej 6 z rzędu, od stycznia 2022 r. do grudnia 2027 r.) krok 1 nie podaje
+   jeszcze wyniku. Lista miesięcy faktury zaczyna się od miesiąca zmiany, a o tym, czy `zakres` w `zgloszenie.json`
+   obejmuje też miesiące sprzed niej, decydują odpowiedzi o systemie rozliczenia i grupie (`app/lib/zmiana-grupy.js`).
+   Pod pytaniem o grupę, a w opustach pod pytaniem o system, stoi tekst, co z tego wyniknie.
 4. **Dodatkowe dane:** nieobowiązkowe odpowiedzi o instalacji, w tym roczna produkcja z okresem
    i oferta na magazyn energii. Gdy ostatnie 12 pełnych miesięcy z rzędu w plikach to rok kalendarzowy
    z listy okresów albo 12 miesięcy zakończonych w poprzednim miesiącu, pod polem rocznej produkcji

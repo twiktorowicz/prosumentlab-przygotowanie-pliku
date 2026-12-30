@@ -295,12 +295,14 @@ test("wersja 0.3.3, opusty przy krótkich danych i jeden kierunek: „Dalej” s
   const blad = funkcja("bladKroku");
   // Krok 1: jeden kierunek energii w pliku układu z importem, tekst jak przy zakresie.
   assert.match(blad, /jedenKierunekEnergii\(zestaw\)\) return \{ tekst: t\("ogolny_zakres_kierunek"\), fokus: komunikat \}/);
-  // Krok 2: opusty przy 1–5 pełnych miesiącach, tekst faktura_opusty_za_krotko, fokus na pytaniu o system rozliczenia.
-  assert.match(blad, /wynik\?\.opustyZaKrotko\) return \{ tekst: t\("faktura_opusty_za_krotko"\), fokus: poleDoFokusu\(/);
+  // Krok 2: opusty przy 1–5 pełnych miesiącach, tekst faktura_opusty_za_krotko (po zmianie grupy wersja o okresie od
+  // zmiany stref), fokus na pytaniu o system rozliczenia.
+  assert.match(blad, /wynik\?\.opustyZaKrotko\) return \{ tekst: tekstOpustowZaKrotko\(\), fokus: poleDoFokusu\(/);
+  assert.match(funkcja("tekstOpustowZaKrotko"), /zmiana \? t\(zmiana\.klucz, wstawkiZmianyGrupy\(zmiana\.wstawki\)\) : t\("faktura_opusty_za_krotko"\)/);
   // Krok 6: te same teksty przy zapisie i wysyłce.
   const wysylka = funkcja("pokazWysylke");
   assert.match(wysylka, /wynik\.powod === "brak_kierunku"\) tresc = t\("ogolny_zakres_kierunek"\)/);
-  assert.match(wysylka, /wynik\.powod === "opusty_za_krotko"\) tresc = t\("faktura_opusty_za_krotko"\)/);
+  assert.match(wysylka, /wynik\.powod === "opusty_za_krotko"\) tresc = tekstOpustowZaKrotko\(\)/);
   // Warunków nie powtarza strona: stan i powód liczy zlozZgloszenieDoWyslania.
   assert.equal(KOD.includes("stanZakresu"), false);
   assert.equal(KOD.includes("opusty() &&"), false);

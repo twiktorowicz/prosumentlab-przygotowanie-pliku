@@ -130,8 +130,10 @@ function polacz(pliki) {
   return { godziny, konflikty, nakladanie };
 }
 
-export function analizujZakres(pliki) {
-  return analizujPolaczone(pliki, polacz(pliki), false);
+// `zmianaGrupy`: pliki pochodzą z Taurona (raport godzinowy albo „Pobierz dane” z eLicznika), więc po zmianie
+// stref analiza liczy też ciąg wydłużony (pole `zmianaGrupy` wyniku, tylko w pamięci).
+export function analizujZakres(pliki, { zmianaGrupy = false } = {}) {
+  return analizujPolaczone(pliki, polacz(pliki), false, zmianaGrupy);
 }
 
 /**
@@ -145,7 +147,29 @@ export function analizujZakresDni(pliki, polaczone) {
   return analizujPolaczone(pliki, polaczone, true);
 }
 
-function analizujPolaczone(pliki, { godziny, konflikty, nakladanie }, dzienne) {
+// Zakres dat, dla których raport zna strefy Tauron Dystrybucji: od stycznia 2022 r. do grudnia 2027 r. Gdy raport
+// dostanie strefy na dalszy rok, trzeba przesunąć te stałe razem z nimi.
+const PIERWSZY_MIESIAC_STREF = numerMiesiaca(2022, 1);
+const OSTATNI_MIESIAC_STREF = numerMiesiaca(2027, 12);
+
+// Miesiąc mieszany: jakaś doba ma w obu seriach tylko „T1”, a inna ma „T2”. Tak wygląda zmiana grupy jednostrefowej
+// na dwustrefową w środku miesiąca w pliku „Pobierz dane” (w grupie dwustrefowej każda doba ma „T2”).
+function miesiacMieszany(godziny, nrMiesiaca) {
+  const doby = new Map();
+  for (const p of godzinyMiesiaca(nrMiesiaca)) {
+    const { dzien } = zPorzadku(p).doba;
+    for (const s of AKTYWNE) {
+      const w = godziny[s].get(p);
+      if (!w) continue;
+      if (!doby.has(dzien)) doby.set(dzien, new Set());
+      doby.get(dzien).add(w.strefa);
+    }
+  }
+  const zbiory = [...doby.values()];
+  return zbiory.some((z) => z.size === 1 && z.has("T1")) && zbiory.some((z) => z.has("T2"));
+}
+
+function analizujPolaczone(pliki, { godziny, konflikty, nakladanie }, dzienne, liczZmianeGrupy = false) {
   const blokady = [];
   const punkty = porownajPunkty(pliki);
   if (punkty.rozne) blokady.push({ kod: "blad_rozne_ppe" });
@@ -196,8 +220,35 @@ function analizujPolaczone(pliki, { godziny, konflikty, nakladanie }, dzienne) {
   }
   const pelneMiesiace = [...pelny].filter(([, p]) => p).map(([m]) => m);
 
+  // Luka albo przerwa tuż przed ciągiem, który zaczyna się w miesiącu `poczatek`: najpóźniejsza brakująca godzina
+  // przed nim; jeśli jest przed początkiem danych, ciąg zaczyna się po prostu tam, gdzie dane (wynik null).
+  const uwagaLuki = (poczatek) => {
+    const przed = poczatek - 1 >= pierwszyMiesiac ? godzinyMiesiaca(poczatek - 1, dzienne) : [];
+    const koniecLuki = [...przed].reverse().find((p) => !obecna(p));
+    if (koniecLuki === undefined || koniecLuki <= minP) return null;
+    let poczatekLuki = koniecLuki;
+    let m = poczatek - 1;
+    let godzinyM = godzinyMiesiaca(m, dzienne);
+    let i = godzinyM.indexOf(koniecLuki);
+    for (;;) {
+      i -= 1;
+      if (i < 0) {
+        m -= 1;
+        if (m < pierwszyMiesiac) break;
+        godzinyM = godzinyMiesiaca(m, dzienne);
+        i = godzinyM.length - 1;
+      }
+      const p = godzinyM[i];
+      if (obecna(p) || p < minP) break;
+      poczatekLuki = p;
+    }
+    const wPliku = pliki.some((pl) => pl.pierwszyPorzadek < poczatekLuki && pl.ostatniPorzadek > koniecLuki);
+    return { kod: wPliku ? "ZAKRES_LUKA" : "ZAKRES_PRZERWA", od: zPorzadku(poczatekLuki).doba, do: zPorzadku(koniecLuki).doba };
+  };
+
   // Ciąg kończący się na ostatnim pełnym miesiącu.
   let ciag = null;
+  let zmianaGrupy = null;
   if (pelneMiesiace.length > 0) {
     const koniec = Math.max(...pelneMiesiace);
     let poczatek = koniec;
@@ -219,33 +270,31 @@ function analizujPolaczone(pliki, { godziny, konflikty, nakladanie }, dzienne) {
     if (powod === "taryfa") {
       uwagi.push({ kod: "ZAKRES_TARYFA", od: miesiacZNumeru(poczatek) });
     } else {
-      // Najpóźniejsza brakująca godzina przed ciągiem; jeśli jest przed początkiem danych,
-      // ciąg zaczyna się po prostu tam, gdzie dane.
-      const przed = poczatek - 1 >= pierwszyMiesiac ? godzinyMiesiaca(poczatek - 1, dzienne) : [];
-      const koniecLuki = [...przed].reverse().find((p) => !obecna(p));
-      if (koniecLuki !== undefined && koniecLuki > minP) {
-        let poczatekLuki = koniecLuki;
-        let m = poczatek - 1;
-        let godzinyM = godzinyMiesiaca(m, dzienne);
-        let i = godzinyM.indexOf(koniecLuki);
-        for (;;) {
-          i -= 1;
-          if (i < 0) {
-            m -= 1;
-            if (m < pierwszyMiesiac) break;
-            godzinyM = godzinyMiesiaca(m, dzienne);
-            i = godzinyM.length - 1;
-          }
-          const p = godzinyM[i];
-          if (obecna(p) || p < minP) break;
-          poczatekLuki = p;
-        }
-        const wPliku = pliki.some((pl) => pl.pierwszyPorzadek < poczatekLuki && pl.ostatniPorzadek > koniecLuki);
-        uwagi.push({
-          kod: wPliku ? "ZAKRES_LUKA" : "ZAKRES_PRZERWA",
-          od: zPorzadku(poczatekLuki).doba,
-          do: zPorzadku(koniecLuki).doba,
-        });
+      const luka = uwagaLuki(poczatek);
+      if (luka) uwagi.push(luka);
+    }
+
+    // Zmiana grupy: ciąg przerwała zmiana stref, a pełnych miesięcy z rzędu bez względu na strefy jest co najmniej 6
+    // i więcej niż od zmiany (przy danych sprzed pierwszego miesiąca stref bywa ich mniej; zostaje wtedy ciąg od zmiany).
+    // Raport liczy je wtedy wstecz, jeśli zna strefy obecnej grupy, a o tym decyduje odpowiedź klienta o grupie.
+    if (liczZmianeGrupy && powod === "taryfa" && ciag.n < 12 && koniec <= OSTATNI_MIESIAC_STREF) {
+      let od = koniec;
+      while (od - 1 >= PIERWSZY_MIESIAC_STREF && pelny.get(od - 1)) od -= 1;
+      const r = koniec - od + 1;
+      if (r >= 6 && r > ciag.n) {
+        const mieszany = ciag.n > 1 && miesiacMieszany(godziny, poczatek);
+        zmianaGrupy = {
+          miesiac: tekstMiesiaca(miesiacZNumeru(mieszany ? poczatek + 1 : poczatek)),
+          zakres: {
+            pelne_miesiace: pelneMiesiace.length,
+            ciag_od: tekstMiesiaca(miesiacZNumeru(od)),
+            ciag_do: tekstMiesiaca(miesiacZNumeru(koniec)),
+            ciag_miesiace: r,
+            klasyfikacja: klasyfikacja(r),
+          },
+        };
+        const luka = od > PIERWSZY_MIESIAC_STREF ? uwagaLuki(od) : null;
+        if (luka) uwagi.push(luka);
       }
     }
   }
@@ -298,6 +347,7 @@ function analizujPolaczone(pliki, { godziny, konflikty, nakladanie }, dzienne) {
     // Etykiety stref (obie serie) ostatniego miesiąca ciągu, posortowane; null bez ciągu. Tylko do sprawdzenia
     // grupy taryfowej z formularza, nie trafiają do plików zgłoszenia.
     etykietyCiagu: ciag ? etykiety.get(ciag.koniec) : null,
+    ...(zmianaGrupy && { zmianaGrupy }),
   };
 }
 
@@ -307,7 +357,9 @@ function analizujPolaczone(pliki, { godziny, konflikty, nakladanie }, dzienne) {
 // w listach miesiąca i roku, żeby wybór z tej listy dało się zawsze tam przenieść. Bez analizy, zakresu albo pełnego
 // miesiąca lista jest pusta.
 export function miesiaceFaktury(analiza, { odRoku = -Infinity, doRoku = Infinity } = {}) {
-  const { ciag_od: od, ciag_do: doMiesiaca } = analiza?.zakres ?? {};
+  const { ciag_od, ciag_do: doMiesiaca } = analiza?.zakres ?? {};
+  // Po zmianie grupy lista zaczyna się od miesiąca zmiany, także gdy zakres zgłoszenia sięga dalej wstecz.
+  const od = analiza?.zmianaGrupy?.miesiac ?? ciag_od;
   if (!od) return [];
   const numer = (tekst) => numerMiesiaca(liczbaZCyfr(tekst.slice(0, 4)), liczbaZCyfr(tekst.slice(5)));
   const wynik = [];

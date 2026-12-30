@@ -5,7 +5,7 @@
 import { liczbaZCyfr } from "./kwoty.js";
 import { dwie } from "./kalendarz.js";
 
-export const WSTAWKI = new Set(["n", "m", "od", "do", "numer", "plik", "nazwa", "wiersz", "kolumna", "data", "pola", "kolumny", "wersja", "rozmiar", "adres", "sekundy", "najdrozsza", "najtansza", "przed", "po", "rok", "serie", "rola", "czesc", "strefa", "kwota", "moc", "produkcja", "okres", "pojemnosc", "cena", "zmiana", "miesiac"]);
+export const WSTAWKI = new Set(["n", "m", "od", "do", "numer", "plik", "nazwa", "wiersz", "kolumna", "data", "pola", "kolumny", "wersja", "rozmiar", "adres", "sekundy", "najdrozsza", "najtansza", "przed", "po", "rok", "serie", "rola", "czesc", "strefa", "kwota", "moc", "produkcja", "okres", "pojemnosc", "cena", "zmiana", "miesiac", "grupa"]);
 
 // Pełna reguła polska: 1 miesiąc; 2–4 miesiące (także 22–24, 32–34…, ale nie 12–14);
 // pozostałe: miesięcy.

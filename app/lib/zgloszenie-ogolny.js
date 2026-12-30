@@ -33,6 +33,7 @@ import { uwagiZestawu, zgloszenieOgolne } from "./ogolny-opis.js";
 import { bezRaportu, jedenKierunekEnergii, przygotujZestaw, stanZakresu } from "./ogolny-zestaw.js";
 import { taryfaNiezgodnaZEtykietami } from "./taryfy.js";
 import { okresWPelnychDobach } from "./zakres.js";
+import { stanZmianyGrupy } from "./zmiana-grupy.js";
 import {
   blokadaPlikowJson, LIMIT_PLIKU_JSON, naglowekZgloszenia, nazwaZip, plikiFormularza, polaBezpiecznika, przygotujPliki, utworzZipZgloszenia,
   uwagiFormularza, zawartoscZip, zlozZgloszenie,
@@ -68,7 +69,10 @@ export function zlozZgloszenieOgolne({ zestaw, formularz, numer, utworzono, kome
   const pelneDoby = zestaw.analiza?.pelneDoby ?? null;
   const fakturaPozaZakresem = pelneDoby !== null && Boolean(r.okres_od && r.okres_do) && !okresWPelnychDobach(zestaw.analiza, dobaZTekstu(r.okres_od), dobaZTekstu(r.okres_do));
   const uwagi = [...uwagiZestawu(zestaw), ...uwagiFormularza(form, { miesiacePlikow: zestaw.analiza?.miesiacePlikow ?? null, fakturaPozaZakresem })];
-  const zgloszenie = zgloszenieOgolne({ zestaw, numer, utworzono, zgoda: form.zgoda, uwagi });
+  // Po zmianie grupy (tylko plik „Pobierz dane”) zakres zgłoszenia zależy od odpowiedzi klienta (zmiana-grupy.js).
+  const zmianaGrupy = stanZmianyGrupy(zestaw.analiza, form.raport);
+  const zakres = zmianaGrupy?.zakres ?? zestaw.zakres;
+  const zgloszenie = zgloszenieOgolne({ zestaw: { ...zestaw, zakres }, numer, utworzono, zgoda: form.zgoda, uwagi });
   const { faktury, instalacja } = plikiFormularza(form);
   const zawartosc = zawartoscZip({
     zgloszenie, faktury, instalacja, pomiary: zestaw.przyjete.map((p) => ({ bajty: p.wyjscie.bajty, crc: p.wyjscie.crc })), komentarz: kom.bajty,
@@ -102,7 +106,8 @@ export function zlozZgloszenieOgolne({ zestaw, formularz, numer, utworzono, kome
     ostrzezeniaPol: form.ostrzezenia,
     brakujace: form.brakujace,
     uwagi,
-    zakres: zestaw.zakres,
+    zakres,
+    zmianaGrupy,
     zgoda: form.zgoda,
     zatrzymania,
     zawartosc,
@@ -213,7 +218,8 @@ export function zlozZgloszenieZestawu({ zestaw, formularz, numer, utworzono, kom
 export function zlozZgloszenieDoWyslania(opcje) {
   const wynik = zlozZgloszenieZestawu(opcje);
   const stan = stanZakresu(opcje.zestaw, wynik.zakres);
-  const bez = bezRaportu(opcje.zestaw, wynik.zakres);
+  // Po zmianie grupy, dopóki nie ma odpowiedzi o systemie i grupie, nie wiemy jeszcze, czy raport powstanie.
+  const bez = wynik.zmianaGrupy?.stan !== "nieustalony" && bezRaportu(opcje.zestaw, wynik.zakres);
   const opusty = opcje.formularz?.faktura?.system_rozliczenia === "opusty";
   const z = { ...wynik, bezRaportu: bez, opustyZaKrotko: bez && opusty };
   if (!z.moznaZapisac) return z;

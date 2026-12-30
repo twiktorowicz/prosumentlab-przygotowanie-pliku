@@ -1154,7 +1154,8 @@ const RODZAJE_ELICZNIK_DANE = { pobrana: "pobrana po zbilansowaniu [kWh]", oddan
  * 6–12 i 15–21 oraz T2 w pozostałych; "G12" tylko z oznaczeniami "T"),
  * godzinaDwie (godzina GG zamiast G), kolejnosc ("bloki": najpierw cała seria pobrana, potem
  * oddana; "czas": obie obok siebie w każdej godzinie), srednikNaKoncu (domyślnie true; w postaci
- * surowej zawsze jest średnik i spacja), postac ("uproszczona" domyślnie albo "surowa"),
+ * surowej zawsze jest średnik i spacja), postac ("uproszczona" domyślnie albo "surowa"), zmianaTaryfy
+ * ({ od: "RRRR-MM-DD", taryfa }: od tej doby strefy są z innej grupy),
  * kodowanie i koniecLinii (domyślnie utf-8 i LF).
  */
 export function generujElicznikDane(opcje = {}) {
@@ -1168,11 +1169,17 @@ export function generujElicznikDane(opcje = {}) {
   if (!["nazwy", "T"].includes(oznaczenia)) throw new Error("oznaczenia: nazwy albo T");
   if (taryfa === "G12" && oznaczenia !== "T") throw new Error("taryfa G12 tylko z oznaczeniami T");
   if (!TARYFY.has(taryfa) && taryfa !== "G12") throw new Error(`nieznana taryfa: ${taryfa} (generator zna G11, G12 i G13)`);
-  const lista = listaGodzin({ od, do: doTekst, ziarno, taryfa: taryfa === "G12" ? "G13" : taryfa });
-  // Oznaczenia T1–T3 z pliku eLicznika zamiast nazw stref; wartości i godziny bez zmian.
-  const godziny = oznaczenia === "T"
-    ? lista.map((g) => ({ ...g, strefa: taryfa === "G12" ? ((g.start >= 6 && g.start < 13) || (g.start >= 15 && g.start < 22) ? "T1" : "T2") : OZNACZENIA_T[g.strefa] }))
-    : lista;
+  // Zmiana grupy w trakcie danych: od doby `zmiana.od` strefy są z grupy `zmiana.taryfa`.
+  const zmiana = opcje.zmianaTaryfy ?? null;
+  if (zmiana && zmiana.taryfa === "G12" && oznaczenia !== "T") throw new Error("taryfa G12 tylko z oznaczeniami T");
+  const lista = listaGodzin({ od, do: doTekst, ziarno, taryfa: "G13" });
+  // Strefa godziny według grupy z jej doby; oznaczenia T1–T3 z pliku eLicznika zamiast nazw stref. Wartości i godziny bez zmian.
+  const godziny = lista.map((g) => {
+    const grupa = zmiana && dzienTekst(g.dzien) >= zmiana.od ? zmiana.taryfa : taryfa;
+    if (grupa === "G12") return { ...g, strefa: (g.start >= 6 && g.start < 13) || (g.start >= 15 && g.start < 22) ? "T1" : "T2" };
+    const nazwa = grupa === "G11" ? STREFA_CALA_DOBA : g.strefa;
+    return { ...g, strefa: oznaczenia === "T" ? OZNACZENIA_T[nazwa] : nazwa };
+  });
   const koniec = srednikNaKoncu || surowa ? ";" : "";
   const koniecWiersza = surowa ? "; " : koniec;
   const dataGodzina = (g) => {

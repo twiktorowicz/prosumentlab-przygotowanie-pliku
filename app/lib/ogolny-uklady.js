@@ -429,7 +429,8 @@ const jestDobaZObomaKierunkami = ({ godziny }) => [...godziny.pobor.keys()].some
  * `uklad`: układ wszystkich plików; `pliki`: [{ ppe, dane }], gdzie `ppe` to numer punktu poboru
  * (tylko w pamięci) albo null, a `dane` to wynik daneZakresu (układy rozpoznane) albo daneZakresuNieznany
  * (plik `nieznany`; null, gdy plik nie spełnia warunków zakresu, a wtedy zakresu zestawu nie ma i `dane`
- * innych plików nie są czytane). Zwraca { blokady, ppePorownane, uwagi, zakres, pelneDoby, miesiacePlikow, etykietyCiagu }:
+ * innych plików nie są czytane). Zwraca { blokady, ppePorownane, uwagi, zakres, pelneDoby, miesiacePlikow, etykietyCiagu }
+ * (przy zmianie grupy w pliku „Pobierz dane” także `zmianaGrupy`, zakres.js):
  * `zakres` to obiekt z kluczem `podstawa` albo null (zakresu nie liczymy, brak kierunku, brak danych);
  * `pelneDoby` to zbiór numerów dób z pełnymi danymi (dla pge_ebok i `nieznany` z dób liczonych do zakresu, dla
  * pozostałych z godzin) albo null, gdy zakresu nie ma.
@@ -454,7 +455,7 @@ export function analizujZestaw(uklad, pliki) {
     brakKierunku = !jestDobaZObomaKierunkami(polaczone);
     bezDni = uklad === "nieznany" && polaczone.godziny.pobor.size === 0 && polaczone.godziny.oddanie.size === 0;
   } else {
-    analiza = analizujZakres(opis.map((o, i) => ({ ...o, wiersze: pliki[i].dane.wiersze })));
+    analiza = analizujZakres(opis.map((o, i) => ({ ...o, wiersze: pliki[i].dane.wiersze })), { zmianaGrupy: uklad === "elicznik_dane" });
     brakKierunku = !jestObaKierunki(pliki);
   }
   const wspolne = { blokady: analiza.blokady, ppePorownane: analiza.ppePorownane };
@@ -476,5 +477,6 @@ export function analizujZestaw(uklad, pliki) {
     // z formularza. Tylko plik „Pobierz dane” ma etykiety stref, które znamy; PGE (zakres z dób), Enea (kolumny bez stref)
     // i plik `nieznany` dają null, nie zbiór pustych etykiet. Null także bez ciągu pełnych miesięcy.
     etykietyCiagu: uklad === "elicznik_dane" ? analiza.etykietyCiagu ?? null : null,
+    ...(analiza.zmianaGrupy && { zmianaGrupy: analiza.zmianaGrupy }),
   };
 }

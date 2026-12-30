@@ -23,6 +23,7 @@ import { dekoduj } from "./dekodowanie.js";
 import { czytajTauron } from "./tauron.js";
 import { analizujZakres, okresWPelnychDobach } from "./zakres.js";
 import { czytajFormularz } from "./formularz.js";
+import { stanZmianyGrupy } from "./zmiana-grupy.js";
 import { taryfaNiezgodnaZEtykietami } from "./taryfy.js";
 import { numerMiesiaca, dobaZTekstu } from "./kalendarz.js";
 import { liczbaZCyfr } from "./kwoty.js";
@@ -34,7 +35,7 @@ import { przygotujKomentarz } from "./komentarz.js";
 
 // Wersja narzędzia w zgloszenie.json, w tekście wersji i w adresie wydania na GitHubie. Skrypt
 // przyjmujący zgłoszenia odrzuca wersje starsze niż 0.2.0 (pierwsza z wysyłką przez stronę).
-export const WERSJA = "0.3.10";
+export const WERSJA = "0.3.11";
 export const ADRES = "raporty@prosumentlab.pl";
 // Najwięcej plików w jednym zgłoszeniu, w każdym trybie: miesięczny plik z portalu operatora daje
 // rok dopiero w dwunastu plikach. Skrypt przyjmujący ma ten sam limit (pomiary_1.csv … pomiary_12.csv).
@@ -220,7 +221,7 @@ export function przygotujPliki(bajtyPlikow, odczytane) {
     p.nazwa = `pomiary_${i + 1}.csv`;
   });
 
-  const analiza = przyjete.length > 0 ? analizujZakres(przyjete.map((p) => p.odczyt)) : null;
+  const analiza = przyjete.length > 0 ? analizujZakres(przyjete.map((p) => p.odczyt), { zmianaGrupy: true }) : null;
   if (analiza) blokady.push(...analiza.blokady);
   return { pliki, przyjete, analiza, blokady };
 }
@@ -293,6 +294,8 @@ export function zlozZgloszenie({ przygotowane, formularz, numer, utworzono, kome
   const fakturaPozaZakresem = Boolean(analiza && r.okres_od && r.okres_do && !okresWPelnychDobach(analiza, dobaZTekstu(r.okres_od), dobaZTekstu(r.okres_do)));
   uwagi.push(...uwagiFormularza(form, { miesiacePlikow: analiza?.miesiacePlikow ?? null, fakturaPozaZakresem }));
 
+  // Po zmianie grupy zakres zgłoszenia zależy od odpowiedzi klienta (zmiana-grupy.js).
+  const zmianaGrupy = stanZmianyGrupy(analiza, form.raport);
   const zgloszenie = {
     ...naglowekZgloszenia({ numer, utworzono, zgoda: form.zgoda, tryb: TRYB }),
     ppe_porownane: analiza ? analiza.ppePorownane : false,
@@ -312,7 +315,7 @@ export function zlozZgloszenie({ przygotowane, formularz, numer, utworzono, kome
       if (o.usunieteSerie.length > 0) opis.usuniete_serie = [...o.usunieteSerie];
       return opis;
     }),
-    zakres: analiza ? analiza.zakres : { pelne_miesiace: 0, ciag_miesiace: 0, klasyfikacja: "za_krotki" },
+    zakres: analiza ? zmianaGrupy?.zakres ?? analiza.zakres : { pelne_miesiace: 0, ciag_miesiace: 0, klasyfikacja: "za_krotki" },
   };
   if (uwagi.length > 0) zgloszenie.uwagi = uwagi.map(({ kod, gdzie }) => ({ kod, gdzie }));
 
@@ -354,6 +357,7 @@ export function zlozZgloszenie({ przygotowane, formularz, numer, utworzono, kome
     brakujace: form.brakujace,
     uwagi,
     zakres: zgloszenie.zakres,
+    zmianaGrupy,
     miesiace: analiza ? analiza.miesiace : [],
     zgoda: form.zgoda,
     // Kilka plików, a punktów poboru nie da się porównać (plik bez numerów): tylko informacja na

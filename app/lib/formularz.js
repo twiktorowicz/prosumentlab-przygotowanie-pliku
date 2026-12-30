@@ -676,8 +676,15 @@ export function czytajFormularz(dane = {}, { operator, dzisiaj } = {}) {
  * odwróconych datach i przy zgłoszeniu bez raportu (`bezRaportu`) nie ma żadnej uwagi.
  * To tylko ekran: kody uwag w zgloszenie.json mają własne warunki (FAKTURA_OKRES_DLUGI, FAKTURA_R_POZA_ZAKRESEM).
  */
-export function uwagaOkresuFaktury({ od, doDnia, zakres, bezRaportu, listaWidoczna }) {
+export function uwagaOkresuFaktury({ od, doDnia, zakres, bezRaportu, listaWidoczna, zmianaGrupy }) {
   if (bezRaportu || !od || !doDnia || od > doDnia) return null;
+  // Po zmianie grupy (stanZmianyGrupy) liczą się miesiące od miesiąca zmiany, a faktura, która zaczyna się
+  // wcześniej, ma własne brzmienie zamiast uwag o okresie spoza danych i o innym okresie niż miesiąc. Faktura, która
+  // kończy się przed pierwszym miesiącem z danymi, idzie zwykłymi uwagami: o strefach z tamtego czasu pliki nic nie mówią.
+  if (zmianaGrupy) {
+    if (od.slice(0, 7) < zmianaGrupy.miesiac && doDnia.slice(0, 7) >= zmianaGrupy.odDanych) return zmianaGrupy.bezCen ? "faktura_r_przed_zmiana_grupy_bez_cen" : "faktura_r_przed_zmiana_grupy";
+    zakres = { ...zakres, ciag_od: zmianaGrupy.miesiac };
+  }
   if (zakres && !zakres.ciag_od) return "faktura_r_poza_zakresem_bez_miesiaca";
   if (zakres && !(od.slice(0, 7) >= zakres.ciag_od && doDnia.slice(0, 7) <= zakres.ciag_do)) {
     return listaWidoczna ? "faktura_r_poza_zakresem" : "faktura_r_poza_zakresem_bez_listy";

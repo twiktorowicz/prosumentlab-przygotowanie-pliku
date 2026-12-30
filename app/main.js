@@ -29,6 +29,7 @@ import { nowyStanCeny, przejscie, zapiszPola, narysujPole } from "./lib/stan-cen
 import { KROKI, nastepnyKrok, poprzedniKrok } from "./lib/kroki.js";
 import { podsumowanie, kluczWstepu } from "./lib/podsumowanie.js";
 import { miesiaceFaktury } from "./lib/zakres.js";
+import { kluczPomocyMiesiecy, zapowiedzKroku1 } from "./lib/zmiana-grupy.js";
 import { sprawdzAdres, wysylkaDostepna, zipZaDuzy, wynikWysylki, wynikWysylkiKomentarza, sekundyCzekania, CZAS_WYSYLKI_MS } from "./lib/wysylka.js";
 
 const t = (klucz, wstawki) => tekst(TEKSTY, klucz, wstawki);
@@ -958,6 +959,24 @@ const miesiacTekst = (rokMiesiac) => {
   return miesiacZRokiem(r, m, TEKSTY.miesiace_dopelniacz);
 };
 
+// Wstawki tekstów o zmianie grupy (lib/zmiana-grupy.js): miesiące „RRRR-MM” w dopełniaczu, grupa nazwą z listy.
+function wstawkiZmianyGrupy({ n, od, do: doMiesiaca, zmiana, grupa }) {
+  return {
+    n,
+    ...(od && { od: miesiacTekst(od) }),
+    ...(doMiesiaca && { do: miesiacTekst(doMiesiaca) }),
+    ...(zmiana && { zmiana: miesiacTekst(zmiana) }),
+    ...(grupa && { grupa: TEKSTY.opcje_taryfa[grupa] }),
+  };
+}
+
+// Zatrzymanie kroku 2 i zapisu w opustach przy za krótkich danych; po zmianie grupy tekst mówi, że za krótki
+// jest okres od zmiany stref.
+function tekstOpustowZaKrotko() {
+  const zmiana = wynik.zmianaGrupy;
+  return zmiana ? t(zmiana.klucz, wstawkiZmianyGrupy(zmiana.wstawki)) : t("faktura_opusty_za_krotko");
+}
+
 // Zakres w kroku 1. Tryb Taurona: raport, wynik wstępny, za krótki zakres albo brak pełnego miesiąca. Tryb ogólny:
 // tekst wskazany przez zestaw: przy układzie z importem w silniku (pge_ebok, elicznik_dane, enea_portal) te same teksty co w trybie
 // Taurona, w pozostałych układach pełne miesiące bez obietnicy raportu, brak pełnego miesiąca, jeden kierunek
@@ -971,7 +990,10 @@ function pokazZakres() {
   const z = wynik.zakres;
   const elementy = [];
   if (wynik.uwagaBezNumerow) elementy.push(komunikat("uwaga", t("uwaga_bez_numerow")));
-  if (zestaw.tryb === "ogolny") {
+  // Po zmianie grupy krok 1 nie podaje wyniku, bo grupy jeszcze nie zna.
+  const zapowiedz = zapowiedzKroku1(analizaZestawu());
+  if (zapowiedz) elementy.push(komunikat("", t(zapowiedz.klucz, wstawkiZmianyGrupy(zapowiedz.wstawki))));
+  else if (zestaw.tryb === "ogolny") {
     elementy.push(komunikat("", t(zestaw.zakresKlucz, wstawkiZakresu(z, TEKSTY.miesiace_dopelniacz))));
   } else if (z.ciag_miesiace === 0) elementy.push(komunikat("", t("zakres_brak")));
   else {
@@ -980,6 +1002,8 @@ function pokazZakres() {
   }
   for (const u of wynik.uwagi.filter((x) => x.gdzie === "zakres")) {
     if (u.kod === "ZAKRES_TARYFA") {
+      // Zapowiedź po zmianie grupy mówi o innych strefach sama.
+      if (zapowiedz) continue;
       elementy.push(komunikat("uwaga", t("zakres_taryfa", { od: miesiacZRokiem(u.od.rok, u.od.miesiac, TEKSTY.miesiace_dopelniacz) })));
     } else if (UWAGI_ZAKRESU_Z_DATAMI.has(u.kod)) {
       elementy.push(komunikat("uwaga", t(u.kod.toLowerCase(), { od: dataPolska(u.od), do: dataPolska(u.do) })));
@@ -1049,10 +1073,10 @@ function pokazPola() {
   const { okres_od: od, okres_do: doDnia } = plikJsonZgloszenia("faktury.json")?.raport ?? {};
   // Lista miesięcy z pliku jest na ekranie, gdy ma pozycje, a okres nie jest wpisywany datami (jak w warunki()).
   const listaWidoczna = miesiaceZPliku.length > 0 && !$("#p-okres-inny").checked;
-  const uwagaOkresu = uwagaOkresuFaktury({ od, doDnia, zakres: wynik.zakres, bezRaportu: wynik.bezRaportu, listaWidoczna });
-  // Okres spoza danych ma trzy brzmienia w jednym elemencie (uwagaOkresuFaktury).
-  const pozaDanymi = Boolean(uwagaOkresu?.startsWith("faktura_r_poza_zakresem"));
-  if (pozaDanymi) $("#faktura-poza-zakresem").textContent = t(uwagaOkresu);
+  const uwagaOkresu = uwagaOkresuFaktury({ od, doDnia, zakres: wynik.zakres, bezRaportu: wynik.bezRaportu, listaWidoczna, zmianaGrupy: wynik.zmianaGrupy });
+  // Okres spoza danych i okres sprzed zmiany grupy mają kilka brzmień w jednym elemencie (uwagaOkresuFaktury).
+  const pozaDanymi = Boolean(uwagaOkresu) && uwagaOkresu !== "faktura_okres_inny";
+  if (pozaDanymi) $("#faktura-poza-zakresem").textContent = t(uwagaOkresu, wynik.zmianaGrupy ? { zmiana: miesiacTekst(wynik.zmianaGrupy.miesiac) } : undefined);
   pokaz($("#faktura-poza-zakresem"), pozaDanymi);
   pokaz($("#faktura-okres-inny"), uwagaOkresu === "faktura_okres_inny");
   pokaz($("#faktura-cena-nietypowa"), wynik.uwagi.some((u) => u.kod === "FAKTURA_CENA_NIETYPOWA"));
@@ -1390,7 +1414,7 @@ function bladKroku(n) {
   if (n >= 2 && n <= 4) {
     // Opusty przy 1–5 pełnych miesiącach: w opustach nie ma danych z faktury do porównania, a raport potrzebuje co
     // najmniej 6 miesięcy. Przy opustach pola kroku 2 poza systemem rozliczenia nie są czytane, więc nic ich nie zasłania.
-    if (n === 2 && wynik?.opustyZaKrotko) return { tekst: t("faktura_opusty_za_krotko"), fokus: poleDoFokusu({ pole: "system_rozliczenia", kontener: kontenerPola("system_rozliczenia") }) };
+    if (n === 2 && wynik?.opustyZaKrotko) return { tekst: tekstOpustowZaKrotko(), fokus: poleDoFokusu({ pole: "system_rozliczenia", kontener: kontenerPola("system_rozliczenia") }) };
     const bledne = wKroku(n, wynik?.bledyPol ?? []);
     const blokada = wKroku(n, (wynik?.polaBezpiecznika ?? []).map((pole) => ({ pole })));
     const brakujace = brakiKroku(wynik?.brakujace ?? [], n);
@@ -1537,7 +1561,7 @@ function pokazWysylke() {
   // z faktury: te same teksty co w „Dalej” w krokach 1, 2 i 3.
   else if (wynik.powod === "brak_zakresu") tresc = t("zakres_brak");
   else if (wynik.powod === "brak_kierunku") tresc = t("ogolny_zakres_kierunek");
-  else if (wynik.powod === "opusty_za_krotko") tresc = t("faktura_opusty_za_krotko");
+  else if (wynik.powod === "opusty_za_krotko") tresc = tekstOpustowZaKrotko();
   else if (wynik.powod === "brak_danych") tresc = t("faktura_brak_obowiazkowych", { pola: nazwyBrakow(wynik.brakujace) });
   // Tryb ogólny: za mało kolumn, brak operatora, za duży opis plików albo brak potwierdzenia klienta.
   else if (wynik.powod === "zatrzymanie") tresc = t(wynik.zatrzymania.find((z) => z !== "ogolny_potwierdzenie_brak") ?? "zapis_blokada");
@@ -1849,6 +1873,7 @@ function ustawTekstyBezRaportu() {
   for (const e of $$("[data-tekst-bez-raportu], [data-tekst-nieznany]")) {
     e.textContent = TEKSTY[(bezRaportu && e.dataset.tekstBezRaportu) || (nieznany && e.dataset.tekstNieznany) || (systemNieWiem && e.dataset.tekstSystemNieWiem) || e.dataset.tekst];
   }
+  ustawTekstyZmianyGrupy(bezRaportu);
   pokaz($("#sprawdzenie-bez-raportu"), bezRaportu);
   for (const e of $$("[data-z-raportem]")) pokaz(e, !bezRaportu);
   // Podpowiedzi pól kroku 4, które mówią o raporcie. Czytnik ekranu czyta opis z aria-describedby także wtedy, gdy
@@ -1858,6 +1883,24 @@ function ustawTekstyBezRaportu() {
     if (bezRaportu) $(pole).removeAttribute("aria-describedby");
     else $(pole).setAttribute("aria-describedby", id);
   }
+}
+
+// Teksty po zmianie grupy (lib/zmiana-grupy.js). Wywoływane po pętli brzmień, przy każdym przeliczeniu: pomoc pod
+// listą miesięcy i tekst pod opustami wracają z niej do zwykłego brzmienia, a ramka kroku 5 ma je ustawiane tutaj.
+function ustawTekstyZmianyGrupy(bezRaportu) {
+  const zmiana = wynik?.zmianaGrupy ?? null;
+  const wstawki = zmiana ? wstawkiZmianyGrupy(zmiana.wstawki) : null;
+  if (zmiana) {
+    $("#faktura-miesiac-pomoc").textContent = t(kluczPomocyMiesiecy(zmiana, bezRaportu), { zmiana: miesiacTekst(zmiana.miesiac) });
+  }
+  // Tekst o wyniku: w opustach w miejscu zwykłego tekstu o opustach (zwykły obiecuje to, co zmieniłby magazyn, a przy
+  // tak krótkim okresie raport magazynu nie ocenia), inaczej pod pytaniem o grupę.
+  const opusty = wybrane("system_rozliczenia") === "opusty";
+  if (zmiana && opusty) $('[data-tekst="faktura_opusty"]').textContent = t(zmiana.klucz, wstawki);
+  $("#sprawdzenie-bez-raportu").textContent = t(zmiana?.stan === "od_zmiany" ? "sprawdzenie_bez_raportu_zmiana_grupy" : "sprawdzenie_bez_raportu");
+  const tresc = zmiana?.klucz && !opusty ? t(zmiana.klucz, wstawki) : "";
+  $("#taryfa-zmiana-grupy").textContent = tresc;
+  pokaz($("#taryfa-zmiana-grupy"), Boolean(tresc));
 }
 
 // Zmiana pola przelicza zgłoszenie po 250 ms, ale ZIP i potwierdzenie zapisu tracą ważność od

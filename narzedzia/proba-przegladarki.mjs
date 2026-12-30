@@ -110,7 +110,7 @@ import { czytajZip } from "../test/pomoc/czytnik-zip.mjs";
 import { czesciZip, zbudujZip } from "../test/pomoc/zip-warianty.mjs";
 import { TEKSTY } from "../app/teksty.js";
 import { CZAS_WYSYLKI_MS } from "../app/lib/wysylka.js";
-import { rozmiarDoWyswietlenia } from "../app/lib/odmiana.js";
+import { rozmiarDoWyswietlenia, tekst } from "../app/lib/odmiana.js";
 import { ROK_MIN, ROK_MAKS } from "../app/lib/kalendarz.js";
 
 const { values } = parseArgs({
@@ -175,7 +175,7 @@ async function sprzataj() {
   if (!PRACA) return;
   if (values["zrzuty-do"]) {
     mkdirSync(values["zrzuty-do"], { recursive: true });
-    for (const nazwa of readdirSync(join(PRACA, "zrzuty")).filter((n) => ["-nowe-pola-", "-serie-", "-przed-bilansem-", "-stopka-", "-podsumowanie-", "-uwagi-", "-zapasowa-ai-"].some((m) => n.includes(m)))) cpSync(join(PRACA, "zrzuty", nazwa), join(values["zrzuty-do"], nazwa));
+    for (const nazwa of readdirSync(join(PRACA, "zrzuty")).filter((n) => ["-nowe-pola-", "-serie-", "-przed-bilansem-", "-stopka-", "-podsumowanie-", "-uwagi-", "-zapasowa-ai-", "-zmiana-grupy-"].some((m) => n.includes(m)))) cpSync(join(PRACA, "zrzuty", nazwa), join(values["zrzuty-do"], nazwa));
   }
   if (values.zostaw) process.stdout.write(`Zrzuty i pliki: ${PRACA}\n`);
   else rmSync(PRACA, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -230,8 +230,8 @@ function strukturaStrony() {
   ciag("okres: lista z pliku, dwie listy, podpowiedź, błąd", q("fieldset[data-pole='okres_miesiac']"), ["legend", "select#p-okres-lista", "div[data-miesiac='okres_miesiac']", "p#faktura-miesiac-pomoc", "p.blad"]);
   ciag("okres: pole miesiąca, daty, pole „inny okres”", q("#faktura-pola"), ["fieldset[data-pole='okres_miesiac']", "#okres-daty", "label.opcja:has(#p-okres-inny)"]);
   ciag("sprzedawca_nazwa: etykieta, pole, podpowiedź, uwaga, błąd", q("[data-pole='sprzedawca_nazwa']"), ["label[for='p-sprzedawca_nazwa']", "input#p-sprzedawca_nazwa", "p.podpowiedz", "p#sprzedawca-na-liscie.uwaga", "p.blad"]);
-  ciag("taryfa: opcje, zdanie przy cenie stałej, podpowiedzi sprzedawców, podpowiedzi o grupie „inna” i o przedpłacie, błąd", q("[data-pole='taryfa']"),
-    ["div.opcje", "p.podpowiedz[data-warunek='rodzaj_ceny=stala']", "p.podpowiedz[data-tekst='pstryk_taryfa'][data-warunek='sprzedawca=pstryk']", "p.podpowiedz[data-tekst='pge_taryfa'][data-warunek='sprzedawca=pge_obrot']", "p.podpowiedz[data-tekst='enea_taryfa'][data-warunek='sprzedawca=enea']", "p#taryfa-inna-pomoc.podpowiedz", "p#taryfa-przedplata-pomoc.podpowiedz", "p.blad"]);
+  ciag("taryfa: opcje, zdanie przy cenie stałej, podpowiedzi sprzedawców, podpowiedzi o grupie „inna” i o przedpłacie, tekst po zmianie grupy, błąd", q("[data-pole='taryfa']"),
+    ["div.opcje", "p.podpowiedz[data-warunek='rodzaj_ceny=stala']", "p.podpowiedz[data-tekst='pstryk_taryfa'][data-warunek='sprzedawca=pstryk']", "p.podpowiedz[data-tekst='pge_taryfa'][data-warunek='sprzedawca=pge_obrot']", "p.podpowiedz[data-tekst='enea_taryfa'][data-warunek='sprzedawca=enea']", "p#taryfa-inna-pomoc.podpowiedz", "p#taryfa-przedplata-pomoc.podpowiedz", "p#taryfa-zmiana-grupy.uwaga", "p.blad"]);
   ciag("rodzaj ceny: legenda, pomoc, opcje, obwoluta z warunkiem sprzedawcy z uwagą o cenie stałej Pstryka (warunek rodzaju ceny), błąd", q("[data-pole='rodzaj_ceny']"),
     ["legend", "details.pomoc", "div.opcje", "div[data-warunek='sprzedawca=pstryk']:has(> p.uwaga[data-tekst='pstryk_cena_stala'][data-warunek='rodzaj_ceny=stala'])", "p.blad"]);
   ciag("taryfa: legenda z numerem i dwiema nazwami (zwykła, przy cenie dynamicznej)", q("[data-pole='taryfa'] > legend"),
@@ -2291,6 +2291,167 @@ async function proba() {
     await js("window.Date = window.__probaDate");
   };
 
+  // Zapowiedź wyniku po zmianie grupy taryfowej: krok 1 nie podaje wyniku, lista miesięcy zaczyna się od miesiąca zmiany,
+  // a tekst o wyniku stoi pod pytaniem o grupę (w opustach w miejscu zwykłego tekstu o opustach) i idzie za odpowiedziami w obie strony.
+  const probaZmianyGrupy = async (wariant, px) => {
+    const w = (opis) => `${wariant}, zmiana grupy: ${opis}`;
+    const szer = px > 500 ? px : 375;
+    const ROK = { od: "2025-11-01", do: "2026-10-31", ziarno: 5, taryfa: "G11" };
+    const zmiana = (od, taryfa = "G13") => ({ zmianaTaryfy: { od, taryfa } });
+    const plikOdMaja = plik("zmiana_od_maja.csv", generuj({ ...ROK, ...zmiana("2026-05-01") }).surowy);
+    const plikOdLipca = plik("zmiana_od_lipca.csv", generuj({ ...ROK, ...zmiana("2026-07-01") }).surowy);
+    const plikDanych = plik("zmiana_dane.csv", generujElicznikDane({ ...ROK, oznaczenia: "T", ...zmiana("2026-10-01", "G12") }).bajty);
+    const plikOdMarca = plik("zmiana_8_miesiecy.csv", generuj({ ...ROK, od: "2026-03-01", ...zmiana("2026-07-01") }).surowy);
+    const od = (miesiac) => ({ zmiana: `${miesiac} 2026 r.` });
+    const lipiec = od("lipca");
+    const wybierz = async (nazwa, wartosc) => {
+      await js(`document.querySelector('input[name="${nazwa}"][value="${wartosc}"]').click()`);
+      await poPrzeliczeniu();
+    };
+    const zdania = () => js("[...document.querySelectorAll('#zakres > *')].map((e) => e.textContent)");
+    const tresc = async (wybor) => (await widoczny(wybor)) ? tekstEl(wybor) : "";
+    const oczekuj = async (opis, wybor, klucz, wstawki) => {
+      const jest = await tresc(wybor);
+      const ma = klucz ? tekst(TEKSTY, klucz, wstawki) : "";
+      sprawdz(w(opis), jest === ma, `${JSON.stringify(jest)} zamiast ${JSON.stringify(ma)}`);
+    };
+    biezacaSzerokosc = szer;
+    await szerokosc(szer);
+
+    // G2: od kroku 1 do wysłania.
+    await otworz();
+    await dodaj([plikOdLipca], 1);
+    const krok1 = tekst(TEKSTY, "zakres_zmiana_grupy", { n: 12, od: "listopada 2025 r.", do: "października 2026 r.", ...lipiec });
+    sprawdz(w("krok 1: sama zapowiedź, bez wyniku i bez zakres_taryfa"), JSON.stringify(await zdania()) === JSON.stringify([krok1]), JSON.stringify(await zdania()));
+    await zrzut(`${wariant}-zmiana-grupy-g2-krok1`);
+    await naKrok(2);
+    await wybierz("system_rozliczenia", "net_billing_rce");
+    await wybierz("sprzedawca", "tauron_sprzedaz");
+    const lista = await js("[...document.querySelector('#p-okres-lista').options].map((o) => o.value).filter((v) => /^\\d/.test(v))");
+    sprawdz(w("krok 2: lista miesięcy od miesiąca zmiany"), JSON.stringify(lista) === JSON.stringify(["2026-10", "2026-09", "2026-08", "2026-07"]), JSON.stringify(lista));
+    await oczekuj("krok 2: pomoc pod listą", "#faktura-miesiac-pomoc", "faktura_miesiac_pomoc_zmiana_grupy", lipiec);
+    await wpisz("#p-okres-lista", "2026-10");
+    await zrzut(`${wariant}-zmiana-grupy-g2-krok2`);
+    await naKrok(3);
+    await oczekuj("krok 3: bez grupy nie ma tekstu o wyniku", "#taryfa-zmiana-grupy", null);
+    await wybierz("rodzaj_ceny", "stala");
+    await wybierz("taryfa", "g13");
+    await oczekuj("krok 3: G13, tekst o raporcie", "#taryfa-zmiana-grupy", "zmiana_grupy_raport", { n: 12, grupa: "G13", ...lipiec });
+    sprawdz(w("krok 3: bez poziomego przewijania"), await bezPrzewijaniaWPoziomie(szer));
+    await zrzut(`${wariant}-zmiana-grupy-g2-krok3`);
+    await naKrok(1);
+    sprawdz(w("powrót do kroku 1 po podaniu grupy: ten sam tekst"), JSON.stringify(await zdania()) === JSON.stringify([krok1]), JSON.stringify(await zdania()));
+    await naKrok(5);
+    sprawdz(w("krok 5: bez ramki „bez raportu”"), !(await widoczny("#sprawdzenie-bez-raportu")));
+    await naKrok(6);
+    const wyslane = await wyslijZAdresem(`jan@${D}`);
+    const zip = await zipZadania();
+    const zgl = zip ? jsonZip(zip, "zgloszenie.json") : null;
+    sprawdz(w("wysłane: zakres z miesiącami sprzed zmiany"), wyslane === 1 && zgl?.zakres.ciag_od === "2025-11" && zgl.zakres.ciag_miesiace === 12 && zgl.zakres.klasyfikacja === "raport", JSON.stringify(zgl?.zakres));
+
+    // G3 i G5 na tym samym pliku: grupa „inna”, potem faktura sprzed zmiany.
+    await otworz();
+    await dodaj([plikOdLipca], 1);
+    await naKrok(2);
+    await wybierz("system_rozliczenia", "net_billing_rce");
+    await wybierz("sprzedawca", "tauron_sprzedaz");
+    await wpisz("#p-okres-lista", "2026-10");
+    await naKrok(3);
+    await wybierz("rodzaj_ceny", "stala");
+    await wybierz("taryfa", "inna");
+    await oczekuj("G3: grupa „inna”", "#taryfa-zmiana-grupy", "zmiana_grupy_inna_za_krotki", lipiec);
+    await zrzut(`${wariant}-zmiana-grupy-g3-krok3`);
+    await naKrok(5);
+    await oczekuj("G3: ramka kroku 5", "#sprawdzenie-bez-raportu", "sprawdzenie_bez_raportu_zmiana_grupy");
+    await zrzut(`${wariant}-zmiana-grupy-g3-krok5`);
+    await naKrok(2);
+    await oczekuj("G3: po powrocie do kroku 2 pomoc pod listą bez zdań o cenach", "#faktura-miesiac-pomoc", "faktura_miesiac_pomoc_zmiana_grupy_bez_cen", lipiec);
+    await naKrok(3);
+    await wybierz("taryfa", "g13");
+    await naKrok(2);
+    await oczekuj("G3 zmienione na G13: pomoc pod listą znów ze zdaniem o cenach", "#faktura-miesiac-pomoc", "faktura_miesiac_pomoc_zmiana_grupy", lipiec);
+    await wpisz("#p-okres-lista", "inny");
+    await js(`(() => { const d = document.querySelector('[data-miesiac="okres_miesiac"]'); d.querySelector('[data-czesc="miesiac"]').value = "03";
+      d.querySelector('[data-czesc="rok"]').value = "2026"; d.querySelector('select').dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await poPrzeliczeniu();
+    await oczekuj("G5: uwaga o fakturze sprzed zmiany", "#faktura-poza-zakresem", "faktura_r_przed_zmiana_grupy", lipiec);
+    await zrzut(`${wariant}-zmiana-grupy-g5-krok2`);
+    await naKrok(3);
+    await oczekuj("G5: cena stała", "#taryfa-zmiana-grupy", "zmiana_grupy_stara_cena", { grupa: "G13", ...lipiec });
+    await zrzut(`${wariant}-zmiana-grupy-g5-krok3`);
+    await wybierz("rodzaj_ceny", "dynamiczna");
+    await oczekuj("G5: cena dynamiczna", "#taryfa-zmiana-grupy", "zmiana_grupy_raport", { n: 12, grupa: "G13", ...lipiec });
+    await naKrok(2);
+    await oczekuj("G5: po powrocie z ceną dynamiczną uwaga bez zdań o cenach", "#faktura-poza-zakresem", "faktura_r_przed_zmiana_grupy_bez_cen", lipiec);
+    await oczekuj("G5: i pomoc pod listą też", "#faktura-miesiac-pomoc", "faktura_miesiac_pomoc_zmiana_grupy_bez_cen", lipiec);
+
+    // G7: „Pobierz dane”, G12 od października.
+    await otworz();
+    await dodaj([plikDanych], 1);
+    await naKrok(2);
+    await wybierz("system_rozliczenia", "net_billing_rce");
+    await wybierz("sprzedawca", "tauron_sprzedaz");
+    await wpisz("#p-okres-lista", "2026-10");
+    await naKrok(3);
+    await wybierz("rodzaj_ceny", "stala");
+    await wybierz("taryfa", "g12");
+    await oczekuj("G7: jeden miesiąc od zmiany", "#taryfa-zmiana-grupy", "zmiana_grupy_jeden_miesiac", { grupa: "G12" });
+    await zrzut(`${wariant}-zmiana-grupy-g7-krok3`);
+
+    // G19: opusty w obu wariantach. Pod pytaniem o system stoi jeden tekst, w miejscu zwykłego.
+    const uwagiSystemu = () => js(`[...document.querySelectorAll('[data-pole="system_rozliczenia"] p.uwaga')].filter((e) => e.getClientRects().length > 0).map((e) => e.textContent)`);
+    const jedenTekst = async (opis, klucz, wstawki) => {
+      const jest = await uwagiSystemu();
+      sprawdz(w(opis), JSON.stringify(jest) === JSON.stringify([tekst(TEKSTY, klucz, wstawki)]), JSON.stringify(jest));
+    };
+    await otworz();
+    await dodaj([plikOdMaja], 1);
+    await naKrok(2);
+    await wybierz("system_rozliczenia", "opusty");
+    await jedenTekst("G19: 6 miesięcy od zmiany, jeden tekst pod pytaniem o system, zwykłego nie ma", "faktura_opusty_zmiana_grupy", od("maja"));
+    await zrzut(`${wariant}-zmiana-grupy-g19-wstepny-krok2`);
+    await zamienPliki([plikOdLipca]);
+    await naKrok(2);
+    await jedenTekst("G19: za krótko, jeden tekst w miejscu zwykłego", "faktura_opusty_za_krotko_zmiana_grupy", lipiec);
+    await zrzut(`${wariant}-zmiana-grupy-g19-za-krotko-krok2`);
+    await dalej();
+    const stan = await stanKreatora();
+    sprawdz(w("G19: „Dalej” stoi w kroku 2 z tym samym tekstem"), stan.krok === 2 && stan.komunikat === tekst(TEKSTY, "faktura_opusty_za_krotko_zmiana_grupy", lipiec), JSON.stringify(stan));
+    sprawdz(w("krok 2: bez poziomego przewijania"), await bezPrzewijaniaWPoziomie(szer));
+    await wybierz("system_rozliczenia", "net_billing_rce");
+    const poPowrocie = await uwagiSystemu();
+    sprawdz(w("G19: po powrocie do net-billingu pod pytaniem o system nie ma tekstu o opustach"), poPowrocie.length === 0, JSON.stringify(poPowrocie));
+
+    // G26: faktura sprzed danych z pliku. G29: cena sprzed zmiany przy wyniku wstępnym.
+    const fakturaZa = async (plikDoDodania, miesiac, rok) => {
+      await otworz();
+      await dodaj([plikDoDodania], 1);
+      await naKrok(2);
+      await wybierz("system_rozliczenia", "net_billing_rce");
+      await wybierz("sprzedawca", "tauron_sprzedaz");
+      await wpisz("#p-okres-lista", "inny");
+      await js(`(() => { const d = document.querySelector('[data-miesiac="okres_miesiac"]'); d.querySelector('[data-czesc="miesiac"]').value = "${miesiac}";
+        d.querySelector('[data-czesc="rok"]').value = "${rok}"; d.querySelector('select').dispatchEvent(new Event("change", { bubbles: true })); })()`);
+      await poPrzeliczeniu();
+    };
+    const naKrok3ZG13 = async () => {
+      await naKrok(3);
+      await wybierz("rodzaj_ceny", "stala");
+      await wybierz("taryfa", "g13");
+    };
+    await fakturaZa(plikOdLipca, "03", "2025");
+    await oczekuj("G26: faktura sprzed danych, zwykła uwaga o okresie spoza danych", "#faktura-poza-zakresem", "faktura_r_poza_zakresem");
+    await naKrok3ZG13();
+    await oczekuj("G26: tekst o cenach w kroku 3 zostaje", "#taryfa-zmiana-grupy", "zmiana_grupy_stara_cena", { grupa: "G13", ...lipiec });
+    await fakturaZa(plikOdMarca, "05", "2026");
+    await naKrok3ZG13();
+    await oczekuj("G29: cena sprzed zmiany przy wyniku wstępnym", "#taryfa-zmiana-grupy", "zmiana_grupy_stara_cena_wstepny", { n: 8, grupa: "G13", ...lipiec });
+    sprawdz(w("G29: bez poziomego przewijania"), await bezPrzewijaniaWPoziomie(szer));
+    await zrzut(`${wariant}-zmiana-grupy-g29-krok3`);
+    await szerokosc(px);
+    biezacaSzerokosc = px;
+  };
+
   // Raport z eLicznika z sześcioma seriami: dwie „netto” i cztery dodatkowe (energia czynna bez zbilansowania i energia
   // bierna). Narzędzie usuwa serie dodatkowe z pliku, mówi o tym tekstem plik_serie_usuniete w kroku 1 i w podglądzie
   // (plik jest przyjęty „z uwagą”), zapisuje ich nazwy w zgloszenie.json i wysyła pomiary takie same jak dla pliku
@@ -2301,7 +2462,7 @@ async function proba() {
     await szerokosc(px);
     await otworz();
     await zrzut(`${wariant}-stopka-wersji`);
-    sprawdz(w("stopka: wersja 0.3.10"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.10. "));
+    sprawdz(w("stopka: wersja 0.3.11"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.11. "));
     const numer = await numerStrony();
     const tekstSerii = TEKSTY.plik_serie_usuniete.replace("{serie}", SERIE_DODATKOWE.join(", "));
     await dodaj([plikSzescSerii], 1);
@@ -2339,8 +2500,8 @@ async function proba() {
     sprawdz(w("wysłany ZIP: pomiary_1.csv bajt w bajt jak dla pliku z samymi seriami „netto”, bez żadnej usuniętej serii"),
       Boolean(pomiary) && Buffer.compare(Buffer.from(pomiary), pomiaryStycznia) === 0, `${pomiary?.length} B, oczekiwane ${pomiaryStycznia.length} B`);
     const wyslanyJson = zip ? jsonZip(zip, "zgloszenie.json") : null;
-    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.10"),
-      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.10", JSON.stringify(wyslanyJson?.pliki?.[0]));
+    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.11"),
+      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.11", JSON.stringify(wyslanyJson?.pliki?.[0]));
     sprawdz(w("po przyjęciu: ekran z numerem zgłoszenia"), (await stan6()).wyslane);
   };
 
@@ -2991,6 +3152,7 @@ async function proba() {
       await probaNowychPol(wariant, px);
       await probaSerii(wariant, px);
       await probaPrzedBilansem(wariant, px);
+      await probaZmianyGrupy(wariant, px);
       await probaUwagNieznanego(wariant, px);
       await probaOdpowiedzi(wariant, px, { nazwa: "pge", plikDanych: plikPge, operator: "PGE Dystrybucja", grupa: "g12", strefy: TEKSTY.strefy_g12 });
       if (!dotyk) {
@@ -3025,6 +3187,7 @@ async function proba() {
       await probaNowychPol(wariant, px);
       await probaSerii(wariant, px);
       await probaPrzedBilansem(wariant, px);
+      await probaZmianyGrupy(wariant, px);
       if (!dotyk) await probaWyscigu();
       if (dotyk) await strona("Emulation.setTouchEmulationEnabled", { enabled: false });
     }
@@ -3044,14 +3207,14 @@ async function proba() {
   sprawdz("powód w kroku 6: brak plików", (await tekstEl("#zapis-powod")) === "Najpierw wybierz plik godzinowy.");
   sprawdz("bez uwagi o brakujących polach na pustej stronie", await js("document.querySelector('#faktura-brak').hidden"));
   const odnosniki = await js("[...document.querySelectorAll('#plik-instrukcja a, #zgoda-wiecej a, #wersja a')].map(a => [a.getAttribute('href'), a.target, a.rel])");
-  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.10", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.10"), String(odnosniki[2]?.[0]));
+  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.11", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.11"), String(odnosniki[2]?.[0]));
   sprawdz("odnośniki instrukcji, zgody i repozytorium w nowej karcie", odnosniki.length === 3 && odnosniki.every(([, t, r]) => t === "_blank" && r === "noopener noreferrer"), JSON.stringify(odnosniki));
   sprawdz("krok 1: „jak go pobrać od swojego operatora” prowadzi do /jak-pobrac-dane-z-licznika/, pod zdaniem o wyborze pliku", await js(`(() => { const p = document.querySelector('#plik-instrukcja'); const a = p.querySelector('a');
     return p.previousElementSibling.dataset.tekst === 'pliki_wybor' && !document.querySelector('[data-tekst="pliki_wybor_inny"]') &&
       p.textContent === 'Nie masz jeszcze pliku? Zobacz, jak go pobrać od swojego operatora.' && a.textContent === 'jak go pobrać od swojego operatora' && a.getAttribute('href') === '/jak-pobrac-dane-z-licznika/'; })()`));
   sprawdz("odnośnik zgody poza etykietą pola", await js("!document.querySelector('#zgoda-etykieta a') && document.querySelector('#zgoda-wiecej a').getAttribute('href') === '/prywatnosc/#punkt-3'"));
   sprawdz("zakres przed dodaniem pliku: zakres_pusty", (await tekstEl("#zakres")) === "Zakres pojawi się tu po dodaniu pliku.");
-  sprawdz("stopka: tekst wersji z numerem 0.3.10 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.10. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
+  sprawdz("stopka: tekst wersji z numerem 0.3.11 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.11. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
   const panel = await js(`(() => { const d = document.querySelector('#krok-pliki details.panel');
     return { otwarty: d.open, napis: d.querySelector('summary').textContent, trafia: [...d.querySelectorAll('ul')][1].children.length, ostatni: [...d.querySelectorAll('ul')][1].lastElementChild.textContent }; })()`);
   sprawdz("krok 1: „Co zostaje u Ciebie, a co trafia do nas?” zwinięte, adres e-mail na liście „Trafia do nas”",
@@ -3663,7 +3826,7 @@ async function proba() {
         JSON.stringify(zawartosc.map((p) => [p.nazwa, p.metoda, p.skompresowany, p.rozmiar])));
       sprawdz(w("rozmiar w podglądzie równy rozmiarowi zapisanego ZIP-a"), (await tekstEl("#podglad-rozmiar")) === `Rozmiar zgłoszenia: ${rozmiarDoWyswietlenia(bajty.length)}.`, `${await tekstEl("#podglad-rozmiar")} / ${bajty.length} B`);
       const z = JSON.parse(new TextDecoder().decode(zawartosc[0].bajty));
-      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.10"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.10", JSON.stringify(z).slice(0, 200));
+      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.11"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.11", JSON.stringify(z).slice(0, 200));
       const tekstZip = bajty.toString("latin1");
       sprawdz(w("w ZIP-ie nie ma numerów PPE ani płatnika ani nazw plików ani adresu e-mail"), !tekstZip.includes(PPE_FIKCYJNE[0]) && !tekstZip.includes(PLATNICY_FIKCYJNI[0]) && !tekstZip.includes("eLicznik") && !tekstZip.includes(D));
       const fak = JSON.parse(new TextDecoder().decode(zawartosc[1].bajty));
@@ -5351,6 +5514,7 @@ async function proba() {
     await probaNowychPol("komputer", 1280);
     await probaSerii("komputer", 1280);
     await probaPrzedBilansem("komputer", 1280);
+    await probaZmianyGrupy("komputer", 1280);
     await probaUwagNieznanego("komputer", 1280);
     await probaOdpowiedzi("komputer", 1280, { nazwa: "pge", plikDanych: plikPge, operator: "PGE Dystrybucja", grupa: "g12", strefy: TEKSTY.strefy_g12 });
     await probaWyscigu();
@@ -5378,6 +5542,7 @@ async function proba() {
     await probaNowychPol("telefon", 390);
     await probaSerii("telefon", 390);
     await probaPrzedBilansem("telefon", 390);
+    await probaZmianyGrupy("telefon", 390);
     await probaUwagNieznanego("telefon", 390);
     await probaOdpowiedzi("telefon", 390, { nazwa: "pge", plikDanych: plikPge, operator: "PGE Dystrybucja", grupa: "g12", strefy: TEKSTY.strefy_g12 });
   }
