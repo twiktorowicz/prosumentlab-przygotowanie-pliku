@@ -946,7 +946,7 @@ test("wersja 0.3.6: oba nowe klucze stoją na stronie raz, w elemencie ze swoim 
   const wstep = html.match(/<[^>]*data-tekst="instalacja_wstep"[^>]*>/g);
   assert.equal(wstep?.length, 1);
   assert.doesNotMatch(wstep[0], /data-tekst-nieznany/);
-  assert.equal(html.match(/data-tekst-nieznany=/g)?.length, 3, "trzy elementy z brzmieniem dla nieznanego układu");
+  assert.equal(html.match(/data-tekst-nieznany=/g)?.length, 4, "cztery elementy z brzmieniem dla nieznanego układu");
 });
 
 test("wersja 0.3.7: nowe i zmienione teksty słowo w słowo", () => {

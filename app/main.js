@@ -1863,8 +1863,9 @@ function pokazBladLogiki() {
 // - „bez raportu” (od 1 do 5 pełnych miesięcy w trybie Taurona albo przy układzie z importem w silniku): wstęp kroku 4,
 //   zdanie przy zgodzie i pomoc pola adresu zamieniają brzmienie (data-tekst-bez-raportu), a ramka na górze kroku 5 jest
 //   widoczna;
-// - plik o nieznanym układzie (zestawNieznanegoUkladu, bez względu na liczbę miesięcy): zdanie przy zgodzie i pomoc pola
-//   adresu nie obiecują raportu (data-tekst-nieznany), wstęp kroku 4 zostaje podstawowy, a ramka jest schowana;
+// - plik o nieznanym układzie (zestawNieznanegoUkladu, bez względu na liczbę miesięcy): uwaga o opustach pod pytaniem
+//   o rozliczenie, pomoc pod listą miesięcy, zdanie przy zgodzie i pomoc pola adresu nie obiecują raportu
+//   (data-tekst-nieznany), wstęp kroku 4 zostaje podstawowy, a ramka jest schowana;
 // - podstawowe: tryb Taurona i układy z importem od 6 miesięcy, a także brak plików.
 // Pomoc pod listą miesięcy ma to samo krótkie brzmienie także przy odpowiedzi „net-billing, nie wiem, która cena”
 // (data-tekst-system-nie-wiem), bo raport nie pokaże wtedy kwot.
@@ -1882,12 +1883,18 @@ function ustawTekstyBezRaportu() {
   ustawTekstyZmianyGrupy(bezRaportu);
   pokaz($("#sprawdzenie-bez-raportu"), bezRaportu);
   for (const e of $$("[data-z-raportem]")) pokaz(e, !bezRaportu);
-  // Raport z wynikiem wstępnym i zgłoszenie bez raportu nie szacują produkcji z mocy ani nie oceniają magazynu.
+  // Podpowiedzi pól kroku 4. Produkcja: bez raportu i przy wyniku wstępnym raport jej nie używa (tylko przy 12 pełnych
+  // miesiącach), a przy pliku o nieznanym układzie pomoc nie obiecuje szacunku; system rozliczenia tego nie zmienia.
+  // Moc: bez raportu schowana; w opustach zdanie o energii do odebrania, także przy wyniku wstępnym, bo bilans liczy się
+  // z tym samym współczynnikiem; w net-billingu przy wyniku wstępnym schowana, bo raport nie ocenia magazynu. Cena
+  // z oferty: schowana bez raportu, przy wyniku wstępnym i w opustach, gdzie raport jej nie używa.
   const krotko = bezRaportu || Boolean(wynik?.wynikWstepny);
-  $("#produkcja-pomoc").textContent = t(krotko ? "instalacja_produkcja_pomoc_krotko" : "instalacja_produkcja_pomoc");
-  // Podpowiedzi pól kroku 4, które mówią o raporcie. Czytnik ekranu czyta opis z aria-describedby także wtedy, gdy
-  // element jest schowany, więc razem z podpowiedzią znika powiązanie.
-  for (const [pole, id, schowana] of [["#p-moc_pv_kwp", "moc-pomoc", krotko], ["#p-oferta_magazyn_cena_brutto_zl", "oferta-cena-pomoc", bezRaportu]]) {
+  const opusty = wybrane("system_rozliczenia") === "opusty";
+  $("#produkcja-pomoc").textContent = t(krotko ? "instalacja_produkcja_pomoc_niepotrzebna" : nieznany ? "instalacja_produkcja_pomoc_krotko" : "instalacja_produkcja_pomoc");
+  $("#moc-pomoc").textContent = t(opusty ? "instalacja_moc_pomoc_opusty" : "instalacja_moc_pomoc");
+  // Czytnik ekranu czyta opis z aria-describedby także wtedy, gdy element jest schowany, więc razem z podpowiedzią
+  // znika powiązanie.
+  for (const [pole, id, schowana] of [["#p-moc_pv_kwp", "moc-pomoc", bezRaportu || (krotko && !opusty)], ["#p-oferta_magazyn_cena_brutto_zl", "oferta-cena-pomoc", krotko || opusty]]) {
     pokaz($(`#${id}`), !schowana);
     if (schowana) $(pole).removeAttribute("aria-describedby");
     else $(pole).setAttribute("aria-describedby", id);

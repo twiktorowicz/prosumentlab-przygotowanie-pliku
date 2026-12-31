@@ -1935,7 +1935,7 @@ async function proba() {
     const okresy = [["", ""], ["ostatnie_12_miesiecy", TEKST.opcje_produkcja_okres.ostatnie_12_miesiecy], ...[1, 2, 3].map((i) => [String(rok - i), TEKST.opcje_produkcja_okres.rok.replace("{rok}", String(rok - i))])];
     sprawdz(w("krok 4: produkcja i okres po mocy instalacji, oferta po pytaniu o magazyn, przed zmianami; etykiety i podpowiedź z tekstów"),
       pola4.kolejnosc === "moc_pv_kwp,produkcja_roczna_kwh,produkcja_okres,magazyn,magazyn_pojemnosc_kwh,magazyn_od,oferta_magazyn_pojemnosc_kwh,oferta_magazyn_cena_brutto_zl,zmiany" &&
-      pola4.produkcja === TEKST.instalacja_produkcja && pola4.pomoc === TEKST.instalacja_produkcja_pomoc_krotko && pola4.okresEtykieta === TEKST.instalacja_produkcja_okres && pola4.opis === TEKST.instalacja_oferta_bez_raportu &&
+      pola4.produkcja === TEKST.instalacja_produkcja && pola4.pomoc === TEKST.instalacja_produkcja_pomoc_niepotrzebna && pola4.okresEtykieta === TEKST.instalacja_produkcja_okres && pola4.opis === TEKST.instalacja_oferta_bez_raportu &&
       pola4.pojemnosc === TEKST.instalacja_oferta_pojemnosc && pola4.cena === TEKST.instalacja_oferta_cena, JSON.stringify(pola4));
     sprawdz(w("krok 4: lista okresu: pusta pozycja, ostatnie 12 miesięcy i trzy ostatnie zakończone lata od dzisiejszej daty; bez wyboru z góry, produkcja pusta"),
       razem(pola4.okresy, okresy) && pola4.okresWartosc === "" && pola4.produkcjaPusta, JSON.stringify(pola4.okresy));
@@ -2375,6 +2375,7 @@ async function proba() {
       d.querySelector('[data-czesc="rok"]').value = "2026"; d.querySelector('select').dispatchEvent(new Event("change", { bubbles: true })); })()`);
     await poPrzeliczeniu();
     await oczekuj("G5: uwaga o fakturze sprzed zmiany", "#faktura-poza-zakresem", "faktura_r_przed_zmiana_grupy", lipiec);
+    sprawdz(w("G5, cena stała: uwaga zaczyna się od miesiąca zmiany w dopełniaczu"), (await tekstEl("#faktura-poza-zakresem")).startsWith("Od lipca 2026 r. w Twoim pliku są inne strefy niż wcześniej."));
     await zrzut(`${wariant}-zmiana-grupy-g5-krok2`);
     await naKrok(3);
     await oczekuj("G5: cena stała", "#taryfa-zmiana-grupy", "zmiana_grupy_stara_cena", { grupa: "G13", ...lipiec });
@@ -2383,6 +2384,7 @@ async function proba() {
     await oczekuj("G5: cena dynamiczna", "#taryfa-zmiana-grupy", "zmiana_grupy_raport", { n: 12, grupa: "G13", ...lipiec });
     await naKrok(2);
     await oczekuj("G5: po powrocie z ceną dynamiczną uwaga bez zdań o cenach", "#faktura-poza-zakresem", "faktura_r_przed_zmiana_grupy_bez_cen", lipiec);
+    sprawdz(w("G5, cena dynamiczna: uwaga zaczyna się od miesiąca zmiany w dopełniaczu"), (await tekstEl("#faktura-poza-zakresem")).startsWith("Od lipca 2026 r. w Twoim pliku są inne strefy niż wcześniej."));
     await oczekuj("G5: i pomoc pod listą też", "#faktura-miesiac-pomoc", "faktura_miesiac_pomoc_zmiana_grupy_bez_cen", lipiec);
 
     // G7: „Pobierz dane”, G12 od października.
@@ -2544,22 +2546,82 @@ async function proba() {
       await rowny(`${opis}, z powrotem net-billing: ${zwykly}`, WSTEP, zwykly);
     }
 
-    // Krok 4: przy 3 i 8 miesiącach bez podpowiedzi mocy i z krótszą o produkcji, przy 12 obie zwykłe; zmiana plików w obie strony.
-    const krok4 = () => js(`(() => { const e = (s) => document.querySelector(s); return { moc: !e('#moc-pomoc').hidden, mocOpis: e('#p-moc_pv_kwp').getAttribute('aria-describedby'),
+    // Opusty: wstęp kroku 2 ten sam przy 3, 8 i 12 miesiącach, a „Dalej” zatrzymuje się tylko przy 3.
+    for (const [ile, plikOpustow] of [[3, trzy], [8, osiem], [12, dwanascie]]) {
+      await otworz();
+      await dodaj([plikOpustow], 1);
+      await naKrok(2);
+      await wybierz("system_rozliczenia", "opusty");
+      await rowny(`opusty, ${ile} mies.: faktura_wstep_opusty`, WSTEP, "faktura_wstep_opusty");
+      await dalej();
+      const stan = await stanKreatora();
+      sprawdz(w(`opusty, ${ile} mies.: „Dalej” ${ile === 3 ? "zostaje w kroku 2" : "przechodzi"}`),
+        ile === 3 ? stan.krok === 2 && stan.komunikat === TEKSTY.faktura_opusty_za_krotko : stan.krok === 4, JSON.stringify(stan));
+    }
+
+    // Plik o nieznanym układzie w opustach: tekst bez zapowiedzi oceny magazynu; po podmianie na plik Taurona wracają jego teksty.
+    const nieznanyOsiem = plikNieznanyNaDni("trzy_nieznany_8.csv", "2025-01-01", "2025-08-31");
+    await otworz();
+    await dodaj([nieznanyOsiem], 1);
+    await naKrok(2);
+    await wybierz("system_rozliczenia", "opusty");
+    await rowny("opusty, plik nieznany, 8 mies.: faktura_opusty_nieznany", OPUSTY, "faktura_opusty_nieznany");
+    await zrzut(`${wariant}-opusty-nieznany`);
+    await zamienPliki([plikNieznanyRok2025]);
+    await rowny("opusty, plik nieznany, 12 mies.: faktura_opusty_nieznany", OPUSTY, "faktura_opusty_nieznany");
+    await zamienPliki([dwanascie]);
+    await rowny("opusty, po podmianie na Taurona z 12 mies.: faktura_opusty", OPUSTY, "faktura_opusty");
+    await zamienPliki([nieznanyOsiem]);
+    await rowny("opusty, znów plik nieznany: faktura_opusty_nieznany", OPUSTY, "faktura_opusty_nieznany");
+    await zamienPliki([osiem]);
+    await rowny("opusty, po podmianie na Taurona z 8 mies.: faktura_opusty_wstepny", OPUSTY, "faktura_opusty_wstepny");
+
+    // Krok 4: podpowiedzi pod mocą, produkcją i ceną z oferty. Każdy wiersz to pliki, system i oczekiwane klucze
+    // (moc `null`: schowana); zmiana plików i systemu w obie strony. Stan czytany z elementów strony, więc także przy
+    // opustach z 3 miesiącami, gdzie „Dalej” nie dopuszcza do kroku 4.
+    const krok4 = () => js(`(() => { const e = (s) => document.querySelector(s); return { moc: e('#moc-pomoc').hidden ? null : e('#moc-pomoc').textContent, mocOpis: e('#p-moc_pv_kwp').getAttribute('aria-describedby'),
       oferta: !e('#oferta-cena-pomoc').hidden, ofertaOpis: e('#p-oferta_magazyn_cena_brutto_zl').getAttribute('aria-describedby'),
       produkcja: e('#produkcja-pomoc').textContent, produkcjaOpis: e('#p-produkcja_roczna_kwh').getAttribute('aria-describedby') }; })()`);
+    const sprawdzKrok4 = async (opis, [moc, produkcja, oferta]) => {
+      const jest = await krok4();
+      const ma = { moc: moc && TEKSTY[moc], mocOpis: moc ? "moc-pomoc" : null, oferta, ofertaOpis: oferta ? "oferta-cena-pomoc" : null,
+        produkcja: TEKSTY[produkcja], produkcjaOpis: "produkcja-pomoc produkcja-podpowiedz" };
+      sprawdz(w(`krok 4, ${opis}: podpowiedzi mocy, produkcji i ceny z oferty`), JSON.stringify(jest) === JSON.stringify(ma), JSON.stringify(jest));
+    };
+    const KROTKIE = [null, "instalacja_produkcja_pomoc_niepotrzebna", false];
+    const ZWYKLE = ["instalacja_moc_pomoc", "instalacja_produkcja_pomoc", true];
+    const NIEZNANE = ["instalacja_moc_pomoc", "instalacja_produkcja_pomoc_krotko", true];
     await otworz();
     await dodaj([trzy], 1);
     await naKrok(2);
     await wybierz("system_rozliczenia", "net_billing_rce");
     await naKrok(4);
-    for (const [i, [opis, plikKroku, moc, oferta]] of [["3 miesiące", trzy, false, false], ["8 miesięcy", osiem, false, true], ["12 miesięcy", dwanascie, true, true], ["znów 8 miesięcy", osiem, false, true], ["znów 3 miesiące", trzy, false, false]].entries()) {
+    for (const [i, [opis, plikKroku, oczekiwane]] of [["3 miesiące", trzy, KROTKIE], ["8 miesięcy", osiem, KROTKIE], ["12 miesięcy", dwanascie, ZWYKLE], ["znów 8 miesięcy", osiem, KROTKIE], ["plik nieznany, 8 mies.", nieznanyOsiem, NIEZNANE], ["plik nieznany, 12 mies.", plikNieznanyRok2025, NIEZNANE], ["znów 3 miesiące", trzy, KROTKIE]].entries()) {
       if (i > 0) await zamienPliki([plikKroku]);
-      const jest = await krok4();
-      const ma = { moc, mocOpis: moc ? "moc-pomoc" : null, oferta, ofertaOpis: oferta ? "oferta-cena-pomoc" : null,
-        produkcja: TEKSTY[moc ? "instalacja_produkcja_pomoc" : "instalacja_produkcja_pomoc_krotko"], produkcjaOpis: "produkcja-pomoc produkcja-podpowiedz" };
-      sprawdz(w(`krok 4, ${opis}: podpowiedzi mocy, produkcji i ceny z oferty`), (await krok()) === 4 && JSON.stringify(jest) === JSON.stringify(ma), JSON.stringify(jest));
-      if (i < 2) await zrzut(`${wariant}-krok4-krotko-${i === 0 ? 3 : 8}-miesiecy`);
+      sprawdz(w(`krok 4, ${opis}: na ekranie`), (await krok()) === 4);
+      await sprawdzKrok4(opis, oczekiwane);
+      if (i < 3) await zrzut(`${wariant}-krok4-${[3, 8, 12][i]}-miesiecy`);
+    }
+    for (const [opis, plikKroku, wOpustach, poPowrocie] of [
+      ["12 miesięcy", dwanascie, ["instalacja_moc_pomoc_opusty", "instalacja_produkcja_pomoc", false], ZWYKLE],
+      ["plik nieznany, 8 mies.", nieznanyOsiem, ["instalacja_moc_pomoc_opusty", "instalacja_produkcja_pomoc_krotko", false], NIEZNANE],
+      ["3 miesiące", trzy, KROTKIE, KROTKIE],
+      // Wynik wstępny: w opustach zdanie o mocy stoi, po powrocie do net-billingu znika.
+      ["8 miesięcy", osiem, ["instalacja_moc_pomoc_opusty", "instalacja_produkcja_pomoc_niepotrzebna", false], KROTKIE],
+    ]) {
+      await otworz();
+      await dodaj([plikKroku], 1);
+      await naKrok(2);
+      await wybierz("system_rozliczenia", "opusty");
+      await sprawdzKrok4(`opusty, ${opis}`, wOpustach);
+      if (opis !== "3 miesiące") {
+        sprawdz(w(`krok 4, opusty, ${opis}: na ekranie`), await naKrok(4));
+        await sprawdzKrok4(`opusty na ekranie, ${opis}`, wOpustach);
+        if (opis === "12 miesięcy") await zrzut(`${wariant}-krok4-opusty`);
+        await naKrok(2);
+      }
+      await wybierz("system_rozliczenia", "net_billing_rce");
+      await sprawdzKrok4(`z powrotem net-billing, ${opis}`, poPowrocie);
     }
 
     // Telefon: prawdziwe kliknięcie „system opustów” przy pytaniu na ekranie (okno 375 × 667).
@@ -2602,7 +2664,7 @@ async function proba() {
     await szerokosc(px);
     await otworz();
     await zrzut(`${wariant}-stopka-wersji`);
-    sprawdz(w("stopka: wersja 0.3.11"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.11. "));
+    sprawdz(w("stopka: wersja 0.3.12"), (await tekstEl("#wersja")).startsWith("To jest wersja 0.3.12. "));
     const numer = await numerStrony();
     const tekstSerii = TEKSTY.plik_serie_usuniete.replace("{serie}", SERIE_DODATKOWE.join(", "));
     await dodaj([plikSzescSerii], 1);
@@ -2640,8 +2702,8 @@ async function proba() {
     sprawdz(w("wysłany ZIP: pomiary_1.csv bajt w bajt jak dla pliku z samymi seriami „netto”, bez żadnej usuniętej serii"),
       Boolean(pomiary) && Buffer.compare(Buffer.from(pomiary), pomiaryStycznia) === 0, `${pomiary?.length} B, oczekiwane ${pomiaryStycznia.length} B`);
     const wyslanyJson = zip ? jsonZip(zip, "zgloszenie.json") : null;
-    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.11"),
-      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.11", JSON.stringify(wyslanyJson?.pliki?.[0]));
+    sprawdz(w("wysłany ZIP: zgloszenie.json z usuniete_serie, numer i wersja 0.3.12"),
+      JSON.stringify(wyslanyJson?.pliki?.[0]?.usuniete_serie) === JSON.stringify(SERIE_DODATKOWE) && wyslanyJson.numer === numer && wyslanyJson.narzedzie === "0.3.12", JSON.stringify(wyslanyJson?.pliki?.[0]));
     sprawdz(w("po przyjęciu: ekran z numerem zgłoszenia"), (await stan6()).wyslane);
   };
 
@@ -3349,14 +3411,14 @@ async function proba() {
   sprawdz("powód w kroku 6: brak plików", (await tekstEl("#zapis-powod")) === "Najpierw wybierz plik godzinowy.");
   sprawdz("bez uwagi o brakujących polach na pustej stronie", await js("document.querySelector('#faktura-brak').hidden"));
   const odnosniki = await js("[...document.querySelectorAll('#plik-instrukcja a, #zgoda-wiecej a, #wersja a')].map(a => [a.getAttribute('href'), a.target, a.rel])");
-  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.11", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.11"), String(odnosniki[2]?.[0]));
+  sprawdz("odnośnik do repozytorium prowadzi do wydania v0.3.12", odnosniki[2]?.[0]?.endsWith("/releases/tag/v0.3.12"), String(odnosniki[2]?.[0]));
   sprawdz("odnośniki instrukcji, zgody i repozytorium w nowej karcie", odnosniki.length === 3 && odnosniki.every(([, t, r]) => t === "_blank" && r === "noopener noreferrer"), JSON.stringify(odnosniki));
   sprawdz("krok 1: „jak go pobrać od swojego operatora” prowadzi do /jak-pobrac-dane-z-licznika/, pod zdaniem o wyborze pliku", await js(`(() => { const p = document.querySelector('#plik-instrukcja'); const a = p.querySelector('a');
     return p.previousElementSibling.dataset.tekst === 'pliki_wybor' && !document.querySelector('[data-tekst="pliki_wybor_inny"]') &&
       p.textContent === 'Nie masz jeszcze pliku? Zobacz, jak go pobrać od swojego operatora.' && a.textContent === 'jak go pobrać od swojego operatora' && a.getAttribute('href') === '/jak-pobrac-dane-z-licznika/'; })()`));
   sprawdz("odnośnik zgody poza etykietą pola", await js("!document.querySelector('#zgoda-etykieta a') && document.querySelector('#zgoda-wiecej a').getAttribute('href') === '/prywatnosc/#punkt-3'"));
   sprawdz("zakres przed dodaniem pliku: zakres_pusty", (await tekstEl("#zakres")) === "Zakres pojawi się tu po dodaniu pliku.");
-  sprawdz("stopka: tekst wersji z numerem 0.3.11 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.11. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
+  sprawdz("stopka: tekst wersji z numerem 0.3.12 i z obu przyciskami wysyłki", (await tekstEl("#wersja")) === "To jest wersja 0.3.12. Kod tej wersji jest publiczny na GitHubie. Narzędzie wysyła dane dopiero po wybraniu „Wyślij zgłoszenie” albo „Wyślij wiadomość”. Nie wysyła niczego do usług AI.");
   const panel = await js(`(() => { const d = document.querySelector('#krok-pliki details.panel');
     return { otwarty: d.open, napis: d.querySelector('summary').textContent, trafia: [...d.querySelectorAll('ul')][1].children.length, ostatni: [...d.querySelectorAll('ul')][1].lastElementChild.textContent }; })()`);
   sprawdz("krok 1: „Co zostaje u Ciebie, a co trafia do nas?” zwinięte, adres e-mail na liście „Trafia do nas”",
@@ -3968,7 +4030,7 @@ async function proba() {
         JSON.stringify(zawartosc.map((p) => [p.nazwa, p.metoda, p.skompresowany, p.rozmiar])));
       sprawdz(w("rozmiar w podglądzie równy rozmiarowi zapisanego ZIP-a"), (await tekstEl("#podglad-rozmiar")) === `Rozmiar zgłoszenia: ${rozmiarDoWyswietlenia(bajty.length)}.`, `${await tekstEl("#podglad-rozmiar")} / ${bajty.length} B`);
       const z = JSON.parse(new TextDecoder().decode(zawartosc[0].bajty));
-      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.11"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.11", JSON.stringify(z).slice(0, 200));
+      sprawdz(w("zgloszenie.json: numer, zgoda niezaznaczona po drugiej zmianie, klasyfikacja, wersja 0.3.12"), z.numer === numer && z.zgoda_przypadek_testowy === false && z.zakres.klasyfikacja === "raport" && z.narzedzie === "0.3.12", JSON.stringify(z).slice(0, 200));
       const tekstZip = bajty.toString("latin1");
       sprawdz(w("w ZIP-ie nie ma numerów PPE ani płatnika ani nazw plików ani adresu e-mail"), !tekstZip.includes(PPE_FIKCYJNE[0]) && !tekstZip.includes(PLATNICY_FIKCYJNI[0]) && !tekstZip.includes("eLicznik") && !tekstZip.includes(D));
       const fak = JSON.parse(new TextDecoder().decode(zawartosc[1].bajty));
@@ -5378,7 +5440,7 @@ async function proba() {
     await plikPierwszy([plikNieznanyMiesiac], 1);
     await wybierzSystem("opusty");
     await dalej();
-    sprawdz(w("opusty, plik o nieznanym układzie, jeden miesiąc: „Dalej” przechodzi, tekst faktura_opusty"), (await krok()) === 4 && (await tekstEl(OPUSTY_TEKST)) === TEKST.faktura_opusty);
+    sprawdz(w("opusty, plik o nieznanym układzie, jeden miesiąc: „Dalej” przechodzi, tekst faktura_opusty_nieznany"), (await krok()) === 4 && (await tekstEl(OPUSTY_TEKST)) === TEKST.faktura_opusty_nieznany);
 
     // 9. Plik pge_ebok albo enea_portal z jednym kierunkiem energii: „Dalej” stoi w kroku 1 z tekstem ogolny_zakres_kierunek, zapisu i
     // wysyłki nie ma; po dodaniu drugiego kierunku w drugim pliku „Dalej” przechodzi.

@@ -199,8 +199,14 @@ nim napis „Krok 2 z 6” i pasek postępu.
    ma. Okresu na liście narzędzie nie wybiera za klienta. Gdy liczba ma za dużo cyfr przed przecinkiem, pod polem stoi
    osobny tekst błędu. Gdy cena z oferty wynosi mniej niż 500 zł albo więcej niż 10 000 zł za 1 kWh
    pojemności, pod polem ceny pojawia się uwaga. Uwaga nie zatrzymuje przejścia do kroku 5, oferta
-   trafia do `instalacja.json` bez zmian, a samej uwagi nie ma w plikach zgłoszenia. Przy zgłoszeniu bez raportu
-   podpowiedzi o mocy i cenie oferty są schowane, a zdanie o ofercie jest krótsze.
+   trafia do `instalacja.json` bez zmian, a samej uwagi nie ma w plikach zgłoszenia.
+
+   Podpowiedzi w tym kroku zależą od tego, jaki raport powstanie. Przy zgłoszeniu bez raportu i przy wyniku wstępnym
+   zdanie pod roczną produkcją mówi, że raport używa jej tylko wtedy, gdy jest liczony z 12 pełnych miesięcy. Przy
+   pliku o nieznanym układzie to zdanie nie obiecuje szacunku produkcji. Podpowiedź o cenie oferty jest schowana przy
+   zgłoszeniu bez raportu, przy wyniku wstępnym i w systemie opustów. Przy zgłoszeniu bez raportu podpowiedź o mocy
+   jest schowana, a zdanie o ofercie krótsze. Poza tym w systemie opustów pod mocą stoi zdanie o energii, którą można
+   odebrać z sieci. W net-billingu przy wyniku wstępnym podpowiedź o mocy jest schowana.
 5. **Sprawdzenie i zgoda:** „Twoje odpowiedzi” (podsumowanie z plików zgłoszenia, z przyciskiem
    „Popraw” przy każdej części), podgląd plików zgłoszenia z rozmiarem ZIP-a, potwierdzenie
    podglądu (tryb ogólny, tylko plik o nieznanym układzie), nieobowiązkowe uwagi, zgoda na

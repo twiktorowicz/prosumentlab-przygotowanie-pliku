@@ -93,7 +93,7 @@ test("wstęp kroku 2 przy opustach ma pierwszeństwo przed Pstrykiem, trybem og�
 test("trzy brzmienia słowo w słowo", () => {
   assert.equal(TEKSTY.faktura_opusty_wstepny, "W systemie opustów przygotujemy z tych danych raport z wynikiem wstępnym. Raport pokaże bilans energii w kWh, bez kwot w złotych i bez oceny magazynu. Dlatego pozostałych danych z faktury nie wpisuj. W kroku „Dodatkowe dane” podaj moc instalacji, bo od niej zależy, ile energii możesz odebrać z sieci.");
   assert.equal(TEKSTY.faktura_brak_obowiazkowych_bez_raportu, "Bez tych danych nie sprawdzimy obliczeń: {pola}. Uzupełnij je, żeby przejść dalej.");
-  assert.equal(TEKSTY.faktura_wstep_opusty, "W systemie opustów w tym kroku wystarczy odpowiedź na pytanie, jak sprzedawca rozlicza energię oddaną do sieci.");
+  assert.equal(TEKSTY.faktura_wstep_opusty, "W systemie opustów odpowiadasz w tym kroku tylko na pytanie, jak sprzedawca rozlicza energię oddaną do sieci.");
 });
 
 test("krok 4: wynik wstępny przy 6 i 11 miesiącach, bez względu na system rozliczenia; 5 i 12 nie", async () => {
@@ -114,9 +114,9 @@ test("krok 4: po zmianie grupy wynik wstępny wynika z zakresu w zgłoszeniu", a
   assert.equal(inna.wynikWstepny, true);
 });
 
-test("krok 4: podpowiedź mocy znika przy wyniku wstępnym i bez raportu, cena z oferty tylko bez raportu, produkcja ma krótszy tekst", () => {
+test("krok 4: cena z oferty znika przy wyniku wstępnym, bez raportu i w opustach, moc przy wyniku wstępnym tylko w net-billingu, produkcja ma tekst o 12 miesiącach", () => {
   assert.equal(TEKSTY.instalacja_produkcja_pomoc_krotko, "Znajdziesz ją w aplikacji falownika. Wpisz, jeśli ją znasz.");
   assert.match(KOD, /const krotko = bezRaportu \|\| Boolean\(wynik\?\.wynikWstepny\);/);
-  assert.match(KOD, /\[\["#p-moc_pv_kwp", "moc-pomoc", krotko\], \["#p-oferta_magazyn_cena_brutto_zl", "oferta-cena-pomoc", bezRaportu\]\]/);
-  assert.match(KOD, /\$\("#produkcja-pomoc"\)\.textContent = t\(krotko \? "instalacja_produkcja_pomoc_krotko" : "instalacja_produkcja_pomoc"\);/);
+  assert.match(KOD, /\[\["#p-moc_pv_kwp", "moc-pomoc", bezRaportu \|\| \(krotko && !opusty\)\], \["#p-oferta_magazyn_cena_brutto_zl", "oferta-cena-pomoc", krotko \|\| opusty\]\]/);
+  assert.match(KOD, /\$\("#produkcja-pomoc"\)\.textContent = t\(krotko \? "instalacja_produkcja_pomoc_niepotrzebna" : nieznany \? "instalacja_produkcja_pomoc_krotko" : "instalacja_produkcja_pomoc"\);/);
 });
